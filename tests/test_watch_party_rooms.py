@@ -437,6 +437,13 @@ class TestWatchPartyRoomsAndSharedStream(unittest.TestCase):
         self.assertEqual(r_seg.status_code, 200)
         self.assertIn('max-age=120', r_seg.headers.get('Cache-Control', ''))
 
+        # Si la sala no convierte el video, el invitado lee el archivo directamente
+        direct = f'/api/watch-party/guest-direct-stream?code={room_code}&guest_token={guest_tok}'
+        r_dir = self.client.get(direct, headers={'Range': 'bytes=0-3'})
+        self.assertEqual((r_dir.status_code, len(r_dir.data)), (206, 4))
+        self.assertTrue(r_dir.mimetype.startswith('video/'))
+        self.assertEqual(self.client.get(direct + 'x').status_code, 403)
+
         # 3. Invitado intenta pausar (sin auth Kraken) -> bloqueado (401/403)
         r_bad = self.client.post('/api/watch-party/control', json={
             'room_id': room_id, 'sid': guest_sid, 'kind': 'sync', 'action': 'pause', 'time': 50,

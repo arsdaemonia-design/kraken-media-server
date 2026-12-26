@@ -88,9 +88,16 @@ def extract_video_metadata(file_path):
             file_path
         ], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=config.FFPROBE_TIMEOUT, **kwargs)
 
-        data = json.loads(ffprobe_result.stdout)
+        try:
+            data = json.loads(ffprobe_result.stdout)
+        except ValueError:
+            data = {}
         streams = data.get('streams', [])
         fmt = data.get('format', {})
+        if not streams:
+            print(f"⚠️  No se pudo leer el video: {file_path}. Puede que el disco no respondiera o que el archivo "
+                  f"esté incompleto. Se reintentará al sincronizar (ffprobe: {ffprobe_result.returncode}).")
+            return result
 
         # File format (container)
         result['file_format'] = os.path.splitext(file_path)[1].lower().lstrip('.')

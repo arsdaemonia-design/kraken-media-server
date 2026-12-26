@@ -12,7 +12,7 @@ from pathlib import Path
 import yt_dlp
 from PIL import Image
 from mutagen.id3 import ID3, USLT
-from mutagen.mp4 import MP4
+from mutagen.mp4 import MP4, MP4Cover
 from mutagen.easyid3 import EasyID3
 from mutagen.mp3 import MP3
 from mutagen import File as MutagenFile

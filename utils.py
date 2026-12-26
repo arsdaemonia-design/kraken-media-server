@@ -1,3 +1,4 @@
+import logging
 import os
 import json
 import re
@@ -211,6 +212,11 @@ def get_lan_ip():
         s.close()
 
 
+def _is_useful_waitress_log(record):
+    """En macOS, waitress avisa cada vez que alguien cierra una conexión. Es normal y tapaba los errores reales."""
+    return 'unhandled incoming priority event' not in record.getMessage()
+
+
 def serve_waitress(app, port, host='0.0.0.0'):
     """
     Arranca el servidor web (bloquea hasta que termina).
@@ -219,6 +225,7 @@ def serve_waitress(app, port, host='0.0.0.0'):
     """
     from waitress import serve
     from state import SERVER_THREADS
+    logging.getLogger('waitress').addFilter(_is_useful_waitress_log)
     try:
         # macOS abre las apps con solo 256 archivos/conexiones permitidos.
         import resource

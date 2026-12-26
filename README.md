@@ -1,4 +1,4 @@
-# 🐙 Kraken Media Server (`v5.0.2.44.25`)
+# 🐙 Kraken Media Server (`v5.0.2.44.26`)
 
 Kraken es un servidor de medios para tu casa. Organiza tu **música, películas, series y anime**, y los reproduce en la computadora, el celular, Android TV y Roku. Tus archivos se quedan en tu disco.
 
@@ -10,7 +10,7 @@ Kraken es un servidor de medios para tu casa. Organiza tu **música, películas,
 
 | Parte | Versión | Archivo |
 | :--- | :--- | :--- |
-| Servidor, web y app de Mac (Apple Silicon) | `5.0.2.44.25` | `Kraken_Media_Server_macOS_Apple-Silicon_v5.0.2.44.25.dmg` |
+| Servidor, web y app de Mac (Apple Silicon) | `5.0.2.44.26` | `Kraken_Media_Server_macOS_Apple-Silicon_v5.0.2.44.26.dmg` |
 | Android TV y Google TV | `5.0.2.44.24` | `KrakenTV.apk` (`KrakenMS.apk` es la misma app) |
 | Teléfono Android | `5.0.2.44.24` | `KrakenMobile.apk` |
 | Roku | `5.0.50` | `KrakenRoku.zip` |
@@ -261,7 +261,7 @@ En iPhone se usa la web, con **Agregar a pantalla de inicio**.
 
 | Qué | Cómo |
 | :--- | :--- |
-| App de Mac (`.dmg`) | `bash generar_dmg_mac.command 5.0.2.44.25` |
+| App de Mac (`.dmg`) | `bash generar_dmg_mac.command 5.0.2.44.26` |
 | App de Windows (`.exe`) | `generar_exe_windows.bat`, en Windows |
 | Android TV y teléfono | `bash generar_apk_android.command` |
 | Roku | `KrakenRoku.zip` contiene la carpeta `KrakenRoku/` empaquetada |

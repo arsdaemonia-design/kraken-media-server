@@ -186,6 +186,10 @@ class TestShareVideoAndAudioSaver(unittest.TestCase):
             self.assertEqual(pb['url'], f'/share/{tok}/stream')
             self.assertEqual(pb['subtitle_tracks'][0]['url'], f'/share/{tok}/subtitle/0.vtt')
 
+            # El enlace entrega el contenido, no solo la dirección
+            r_st = self.client.get(pb['url'], headers={'Range': 'bytes=0-9'})
+            self.assertEqual((r_st.status_code, r_st.mimetype, r_st.data), (206, 'video/mp4', b'FAKE_MP4_D'))
+
             # Safe VTT subtitle serving
             r_sub = self.client.get(f'/share/{tok}/subtitle/0.vtt')
             self.assertEqual(r_sub.status_code, 200)
@@ -203,6 +207,13 @@ class TestShareVideoAndAudioSaver(unittest.TestCase):
         self.assertEqual(self.client.get(f'/share/{tok}').status_code, 410)
         self.assertEqual(self.client.get(f'/share/{tok}/playback').status_code, 410)
         self.assertEqual(self.client.get(f'/share/{tok}/subtitle/0.vtt').status_code, 410)
+
+    def test_shared_song_is_playable(self):
+        tok = self._share(self.audio_id)
+        r = self.client.get(f'/share/{tok}/stream')
+        self.assertEqual((r.status_code, r.mimetype), (200, 'audio/mpeg'))
+        self.assertTrue(r.data.startswith(b'ID3FAKEAUDIO_'))
+        r.close()
 
     def test_audio_saver_stream_range_206(self):
         # Original quality -> 206 Partial Content

@@ -10,6 +10,10 @@ Kraken es un servidor multimedia local con modo online/offline. Permite:
 - Acceso via LAN o Cloudflare tunnel
 
 ## Versión Actual
+- **v5.0.2.44.26** (2026-12-26)
+  - La consola ya no se llena de avisos "unhandled incoming priority event", que solo indicaban conexiones cerradas.
+  - Los enlaces compartidos y los invitados sin cuenta vuelven a recibir canciones y videos que no necesitan conversión.
+  - Las portadas buscadas también se guardan dentro de los `.m4a`.
 - **v5.0.2.44.25** (2026-12-26)
   - Reproductor de música a pantalla completa rediseñado: portada más grande, barra superior fija y sin barras de desplazamiento a la vista.
   - La letra se ve mucho más grande, en el reproductor y a pantalla completa, y tocar un verso salta a él también al controlar otro aparato.

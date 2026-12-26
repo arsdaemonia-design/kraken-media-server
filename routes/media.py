@@ -313,19 +313,6 @@ def serve_file(filename):
             resp.headers['Cache-Control'] = 'no-cache'
             return resp
 
-        def _resolve_media_mime(p: Path) -> str:
-            ext = p.suffix.lower()
-            override = {
-                '.m4a': 'audio/mp4',
-                '.mp3': 'audio/mpeg',
-                '.aac': 'audio/aac',
-                '.ogg': 'audio/ogg',
-                '.opus': 'audio/ogg',
-                '.flac': 'audio/flac',
-                '.wav': 'audio/wav',
-            }.get(ext)
-            return override or mimetypes.guess_type(str(p))[0] or 'application/octet-stream'
-
         mime_type = _resolve_media_mime(requested)
         return serve_file_with_range(requested, mime_type)
     except OSError as e:
@@ -334,6 +321,21 @@ def serve_file(filename):
     except Exception as e:
         print("Error inesperado en serve_file:", e)
         return "Error interno de streaming", 500
+
+
+def _resolve_media_mime(p: Path) -> str:
+    """Tipo del archivo. También lo usan los enlaces compartidos y los invitados de las Salas (routes/api.py)."""
+    ext = p.suffix.lower()
+    override = {
+        '.m4a': 'audio/mp4',
+        '.mp3': 'audio/mpeg',
+        '.aac': 'audio/aac',
+        '.ogg': 'audio/ogg',
+        '.opus': 'audio/ogg',
+        '.flac': 'audio/flac',
+        '.wav': 'audio/wav',
+    }.get(ext)
+    return override or mimetypes.guess_type(str(p))[0] or 'application/octet-stream'
 
 
 def serve_file_with_range(requested: Path, mime_type: str):
