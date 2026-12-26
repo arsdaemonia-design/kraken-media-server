@@ -111,8 +111,186 @@ function _krkEnsureStartedAt(sid, path, seconds) {
 }
 
 // ---------------------------------------------------------------------------
+// Barra de música: adopta lo que suena en el aparato que se controla
+// ---------------------------------------------------------------------------
+const _krkMirror = { sid: '', path: '', local: null, pending: null, queueRev: '', fetching: false, modes: {} };
+
+/** Segundo, duración y estado de lo que muestra la barra: suene aquí o en el otro aparato. */
+window.krkPlaybackClock = function () {
+    const r = _getActiveRemoteTarget();
+    if (r) return { cur: Number(r.time) || 0, dur: Number(r.duration) || 0, playing: Boolean(r.is_playing) };
+    const a = typeof audioElement !== 'undefined' ? audioElement : null;
+    return { cur: a?.currentTime || 0, dur: Number.isFinite(a?.duration) ? a.duration : 0, playing: Boolean(a && !a.paused) };
+};
+
+window.krkSeekPlayback = function (sec) {
+    const s = Math.max(0, Number(sec) || 0);
+    if (_getActiveRemoteTarget()) return sendRemoteSeek(s);
+    if (audioElement) audioElement.currentTime = s;
+};
+
+/** Aleatorio, repetir y silencio del otro aparato. Las TVs no los informan: se recuerda lo pulsado aquí. */
+window.krkRemoteModes = function (target) {
+    const mine = _krkMirror.modes[target.session_id];
+    const reported = Boolean(target.loop);
+    if (mine && (!reported || Date.now() - mine.at < 3500)) return mine;
+    return { shuffle: target.shuffle === 'true', loop: target.loop || 'off', muted: target.muted === 'true' };
+};
+window.krkSetRemoteMode = function (target, patch) {
+    _krkMirror.modes[target.session_id] = { ...krkRemoteModes(target), ...patch, at: Date.now() };
+};
+
+/** Corrige lo que llega del servidor: es de hace un par de segundos y puede ignorar la última orden enviada. */
+function krkAdoptRemoteState(target) {
+    if (!target || target._adopted) return target;
+    target._adopted = true;
+    if (target.is_playing) target.time = Number(target.time || 0) + Math.min(10, Number(target.age || 0));
+    const p = _krkMirror.pending;
+    if (p && p.sid === target.session_id) {
+        if (_krkNormPath(p.state.path) === _krkNormPath(target.path) || Date.now() - p.at > 8000) _krkMirror.pending = null;
+        else Object.assign(target, p.state, { time: p.state.time + (Date.now() - p.at) / 1000 });
+    }
+    const since = Date.now() - (window._lastRemoteSeekAt || 0);
+    if (since < 4500 && window._lastRemoteSeekSid === target.session_id && window._lastRemoteSeekPath === _krkNormPath(target.path)) {
+        target.time = window._lastRemoteSeekTargetTime + (target.is_playing ? since / 1000 : 0);
+    }
+    return target;
+}
+
+/** Aparta la cola de este equipo mientras se controla otro. */
+function krkBeginMirror(sid) {
+    if (_krkMirror.sid === sid) return;
+    if (!_krkMirror.sid) {
+        _krkMirror.local = {
+            queue: playerQueue, index: currentTrackIndex, track: window._currentAudioTrackObj || null,
+            bar: !document.getElementById('player-bar')?.classList.contains('hidden'),
+        };
+    }
+    Object.assign(_krkMirror, { sid, path: '', queueRev: '' });
+    syncPlayerUI();
+}
+
+/** Al soltar el control, la barra vuelve a lo de este equipo. */
+function krkEndMirror() {
+    if (!_krkMirror.sid) return;
+    const local = _krkMirror.local;
+    Object.assign(_krkMirror, { sid: '', path: '', local: null, pending: null, queueRev: '' });
+    playerQueue = local.queue;
+    currentTrackIndex = local.index;
+    window._currentAudioTrackObj = local.track;
+    const cur = playerQueue[currentTrackIndex] || local.track;
+    const show = Boolean(local.bar && cur && cur.type !== 'video');
+    const bar = document.getElementById('player-bar');
+    bar?.classList.toggle('hidden', !show);
+    bar?.classList.toggle('flex', show);
+    document.body.classList.toggle('player-active', show);
+    if (show) {
+        actualizarInterfazPlayer(cur);
+        _krkPaintClock();
+        updatePlayIcons(krkPlaybackClock().playing);
+        window.loadLiveBarLyrics?.(cur);
+        syncFullscreenPlayerMetadata(cur);
+    } else {
+        closeFullScreenPlayer();
+    }
+    updateQueueUI();
+    syncPlayerUI();
+}
+
+function _krkPaintClock() {
+    const { cur, dur } = krkPlaybackClock();
+    ['prog-bar', 'prog-bar-desktop', 'fp-prog'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) { el.max = dur || 100; el.value = cur; }
+    });
+    ['time-current', 'time-current-desktop', 'fp-time-current'].forEach(id => { const el = document.getElementById(id); if (el) el.innerText = formatTimeShort(cur); });
+    ['time-total', 'time-total-desktop', 'fp-time-total'].forEach(id => { const el = document.getElementById(id); if (el) el.innerText = formatTimeShort(dur); });
+    const mini = document.getElementById('mobile-mini-prog-fill');
+    if (mini) mini.style.width = `${dur > 0 ? Math.min(100, cur / dur * 100).toFixed(2) : 0}%`;
+}
+
+/** Cambió la canción en el otro aparato: título, carátula, corazón, letra y cola pasan a ser los suyos. */
+function krkMirrorTrack(target) {
+    krkBeginMirror(target.session_id);
+    const path = _krkNormPath(target.path);
+    if (!path) return;
+    if (target.queue_rev && target.queue_rev !== _krkMirror.queueRev) _krkFetchRemoteQueue(target.session_id, target.queue_rev);
+    if (path === _krkMirror.path) return;
+    _krkMirror.path = path;
+    let i = playerQueue.findIndex(t => t && _krkNormPath(t.path) === path);
+    if (i < 0) {
+        playerQueue = [_krkRemoteFile(path) || { path: target.path, title: target.song, artist: target.artist || '', type: 'audio' }];
+        i = 0;
+    }
+    currentTrackIndex = i;
+    const track = playerQueue[i];
+    window._currentAudioTrackObj = track;
+    actualizarInterfazPlayer(track);
+    document.body.classList.add('player-active');
+    window.loadLiveBarLyrics?.(track);
+    syncFullscreenPlayerMetadata(track);
+    refreshLyricsPanel(track);
+    updateQueueUI();
+}
+
+async function _krkFetchRemoteQueue(sid, rev) {
+    if (_krkMirror.fetching) return;
+    _krkMirror.fetching = true;
+    try {
+        const data = await (await fetch('/api/devices/queue?sid=' + encodeURIComponent(sid))).json();
+        const items = (data.items || []).map(t => _krkRemoteFile(t.path) || { ...t, type: 'audio' });
+        const i = items.findIndex(t => _krkNormPath(t.path) === _krkMirror.path);
+        // Si aún no trae la canción que suena, la cola es de antes: se vuelve a pedir en el próximo aviso.
+        if (_krkMirror.sid !== sid || i < 0) return;
+        _krkMirror.queueRev = rev;
+        playerQueue = items;
+        currentTrackIndex = i;
+        window._currentAudioTrackObj = items[i];
+        updateQueueUI();
+        syncFullscreenPlayerMetadata(items[i]);
+    } catch (_) {
+    } finally {
+        _krkMirror.fetching = false;
+    }
+}
+
+/** El aparato controlado comparte su cola, y solo cuando cambia. */
+let _krkSentQueueRev = '';
+function krkPublishQueue(isControlled) {
+    if (!isControlled) { _krkSentQueueRev = ''; return; }
+    if (_getActiveRemoteTarget() || currentTrackIndex < 0 || !playerQueue.length) return;
+    const from = Math.max(0, currentTrackIndex - 20);
+    const items = playerQueue.slice(from, from + 100).filter(t => t && t.path && t.type !== 'video')
+        .map(t => ({ path: t.path, title: t.title || '', artist: t.artist || '' }));
+    let h = 0;
+    for (const ch of items.map(t => t.path).join('|')) h = (h * 31 + ch.charCodeAt(0)) | 0;
+    const rev = `${items.length}_${h}`;
+    if (!items.length || rev === _krkSentQueueRev) return;
+    _krkSentQueueRev = rev;
+    fetch('/api/devices/queue', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sid: MY_SESSION_ID, rev, items }),
+    }).then(r => { if (!r.ok) _krkSentQueueRev = ''; }).catch(() => { _krkSentQueueRev = ''; });
+}
+
+// ---------------------------------------------------------------------------
 // Lista de dispositivos
 // ---------------------------------------------------------------------------
+function _krkDeviceControls(d) {
+    if (!d.online && !d.is_this) return '';
+    const live = d.now || {};
+    const btn = (act, icon, name) => `<button type="button" data-act="${act}" title="${name}" class="w-9 h-9 rounded-xl bg-white/5 hover:bg-white/15 text-zinc-200 flex items-center justify-center shrink-0"><i class="fa-solid ${icon} text-xs"></i></button>`;
+    const buttons = !d.is_this && _krkHasMedia(live)
+        ? btn(live.is_playing ? 'pause' : 'play', live.is_playing ? 'fa-pause' : 'fa-play', live.is_playing ? 'Pausar' : 'Reproducir') + btn('next', 'fa-forward-step', 'Siguiente')
+        : '';
+    // Roku no deja cambiar el volumen de la TV desde una app.
+    if (_krkIsRoku(d)) return buttons ? `<div class="flex gap-2 mt-2.5">${buttons}</div>` : '';
+    const recent = window._krkPendingVolSid === d.id && Date.now() - (window._lastRemoteVolAt || 0) < 5000;
+    const vol = d.is_this ? _getLocalAudioVolume() : (recent ? window._krkPendingVolVal : Number(live.volume ?? 1));
+    const key = String(d.id).replace(/\W/g, '');
+    return `<div class="flex items-center gap-2 mt-2.5">${buttons}<div class="flex-1 min-w-0">${buildVolumeControlHtml(d.is_this ? 'local' : d.id, vol, 'krk-vp-' + key, 'krk-vs-' + key, true)}</div></div>`;
+}
+
 function _krkDeviceRow(d, now, targetSid, isOther) {
     const on = d.is_this ? !targetSid : targetSid === d.id;
     const live = d.now || {};
@@ -124,7 +302,8 @@ function _krkDeviceRow(d, now, targetSid, isOther) {
     const editable = !isOther;
     return `
     <div data-dev-id="${_krkEsc(d.id)}" data-online="${d.online || d.is_this ? 1 : 0}"
-        class="krk-dev-row flex items-center gap-3 p-3 rounded-2xl mb-2 border transition ${on ? 'bg-emerald-500/10 border-emerald-500/40' : 'bg-white/5 border-white/5'} ${d.online || d.is_this ? '' : 'opacity-60'}">
+        class="krk-dev-row p-3 rounded-2xl mb-2 border transition ${on ? 'bg-emerald-500/10 border-emerald-500/40' : 'bg-white/5 border-white/5'} ${d.online || d.is_this ? '' : 'opacity-60'}">
+      <div class="krk-dev-main flex items-center gap-3">
         <button type="button" data-act="pick" class="flex items-center gap-3 min-w-0 flex-1 text-left">
             <span class="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${on ? 'bg-emerald-500 text-black' : 'bg-white/10 text-zinc-300'}">
                 <i class="fa-solid ${_krkDeviceIcon(d)} text-base"></i>
@@ -136,13 +315,22 @@ function _krkDeviceRow(d, now, targetSid, isOther) {
         </button>
         ${editable ? `<button type="button" data-act="edit" title="Cambiar nombre" class="w-9 h-9 rounded-xl bg-white/5 hover:bg-white/15 text-zinc-300 flex items-center justify-center shrink-0"><i class="fa-solid fa-pen text-xs"></i></button>` : ''}
         ${editable && !d.online && !d.is_this ? `<button type="button" data-act="forget" title="Quitar de la lista" class="w-9 h-9 rounded-xl bg-white/5 hover:bg-red-500/25 text-zinc-300 flex items-center justify-center shrink-0"><i class="fa-solid fa-trash text-xs"></i></button>` : ''}
+      </div>
+      ${_krkDeviceControls(d)}
     </div>`;
+}
+
+/** Dispositivos conectados de otra persona. El servidor solo se los manda al administrador. */
+function krkPersonDevicesHtml(sids) {
+    const devs = (window._krkDevices.people || []).flatMap(p => p.devices).filter(d => sids.includes(d.id));
+    const target = _getActiveRemoteTarget();
+    return devs.map(d => _krkDeviceRow(d, window._krkDevices.now, target?.session_id || '', true)).join('');
 }
 
 function _krkRenderDeviceList() {
     const box = document.getElementById('krk-dev-list');
-    // Mientras se escribe un nombre no se redibuja: se perdería lo escrito.
-    if (!box || box.querySelector('input')) return;
+    // Mientras se escribe un nombre o se mueve el volumen no se redibuja: se perdería lo que se está haciendo.
+    if (!box || box.querySelector('input[type="text"]') || window._isDraggingConnectVol) return;
     const data = window._krkDevices;
     const target = window.KRAKEN_PLAYBACK_TARGET || window.KRAKEN_CONTROL_TARGET;
     const targetSid = target?.session_id && target.session_id !== MY_SESSION_ID ? target.session_id : '';
@@ -153,10 +341,6 @@ function _krkRenderDeviceList() {
     let html = list.map(d => _krkDeviceRow(d, data.now, targetSid, d.unsaved)).join('');
     if (list.length === 1) {
         html += `<p class="text-xs text-zinc-400 text-center px-4 py-3 leading-relaxed">Abre Kraken en tu TV o teléfono con esta misma cuenta y aparecerá aquí. Después se queda en la lista aunque esté apagado.</p>`;
-    }
-    if (data.is_admin && (data.people || []).length) {
-        html += `<div class="text-xs font-bold text-zinc-400 mt-5 mb-2">Otras personas conectadas</div>` + data.people.map(p => `
-            <div class="text-xs text-zinc-300 mb-1.5 mt-3">${_krkEsc(p.name)}</div>${p.devices.map(d => _krkDeviceRow(d, data.now, targetSid, true)).join('')}`).join('');
     }
     box.innerHTML = html;
 }
@@ -181,7 +365,7 @@ async function _krkPostDevice(url, body) {
 function _krkEditDeviceName(row, id) {
     const dev = window._krkDevices.devices.find(d => d.id === id);
     if (!dev) return;
-    row.innerHTML = `
+    row.querySelector('.krk-dev-main').innerHTML = `
         <input type="text" maxlength="40" value="${_krkEsc(dev.custom_name || dev.name)}" placeholder="${_krkEsc(dev.default_name || 'Nombre')}"
             class="flex-1 min-w-0 bg-black/50 border border-emerald-500/50 rounded-xl px-3 py-2.5 text-sm text-white outline-none">
         <button type="button" data-act="save" class="px-3.5 h-10 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold shrink-0">Guardar</button>
@@ -203,8 +387,35 @@ function _krkEditDeviceName(row, id) {
     input.select();
 }
 
-/** Pantalla "Dispositivos": elegir dónde se reproduce, cambiar nombres y vincular una TV nueva. */
-function showConnectModal() {
+/** Botones de una fila de dispositivo, esté en el Radar o en la ficha de otra persona. */
+async function krkDeviceListClick(e) {
+    const btn = e.target.closest('.krk-dev-row [data-act]');
+    if (!btn) return;
+    const row = btn.closest('.krk-dev-row');
+    const id = row.dataset.devId;
+    const act = btn.dataset.act;
+    if (act === 'edit') return _krkEditDeviceName(row, id);
+    if (act === 'forget') {
+        const dev = window._krkDevices.devices.find(d => d.id === id);
+        if (confirm(`¿Quitar "${dev?.name || 'este dispositivo'}" de tu lista? Volverá a aparecer si abres Kraken en él.`)
+            && await _krkPostDevice('/api/devices/forget', { id })) _krkReloadDeviceList();
+        return;
+    }
+    if (act === 'play' || act === 'pause' || act === 'next') {
+        if (await sendCommand(id, act, { silent: true })) setTimeout(_krkReloadDeviceList, 1500);
+        return;
+    }
+    if (act === 'pick') {
+        if (row.dataset.online !== '1') return showToast('Está apagado. Enciéndelo y abre Kraken para controlarlo.', 'info');
+        selectConnectDevice(id);
+    }
+}
+
+/** El botón de dispositivos del reproductor abre el Radar, donde está la lista. */
+function showConnectModal() { showRadarActivityPanel(); }
+
+/** Vincular una TV o Roku nueva con el código que muestra. */
+function showLinkScreenModal() {
     const modalId = 'connect-devices-modal';
     document.getElementById(modalId)?.remove();
     document.getElementById('control-modal')?.remove();
@@ -214,13 +425,12 @@ function showConnectModal() {
     modal.innerHTML = `
     <div class="bg-[#121212] border border-white/10 rounded-t-3xl sm:rounded-3xl w-full sm:max-w-md shadow-2xl overflow-hidden animate-slide-up max-h-[90vh] flex flex-col">
         <div class="flex items-center justify-between px-5 pt-5 pb-3">
-            <h3 class="text-lg font-black text-white">Dispositivos</h3>
+            <h3 class="text-lg font-black text-white">Vincular una pantalla</h3>
             <button type="button" data-act="close" title="Cerrar" class="w-9 h-9 rounded-full bg-white/5 hover:bg-white/10 text-zinc-300"><i class="fa-solid fa-xmark text-sm"></i></button>
         </div>
         <div class="px-5 pb-5 flex-1 overflow-y-auto custom-scroll">
-            <div id="krk-dev-list"><p class="text-xs text-zinc-400 text-center py-6">Buscando tus dispositivos…</p></div>
-            <div class="mt-4 pt-4 border-t border-white/10">
-                <label for="connect-tv-qr-code-input" class="block text-xs font-bold text-zinc-300 mb-2">Vincular una TV con el código que muestra</label>
+            <div>
+                <label for="connect-tv-qr-code-input" class="block text-xs text-zinc-300 mb-3 leading-relaxed">Abre Kraken en la TV y escribe aquí el código que muestra, o escanea su QR con la cámara del teléfono.</label>
                 <div class="flex gap-2">
                     <input id="connect-tv-qr-code-input" type="text" maxlength="6" placeholder="A7X9P2" autocomplete="off"
                         class="flex-1 min-w-0 bg-black/50 border border-white/15 focus:border-emerald-500 rounded-xl px-3 py-2.5 text-sm text-white font-mono tracking-widest uppercase outline-none">
@@ -230,37 +440,21 @@ function showConnectModal() {
             </div>
         </div>
     </div>`;
-    modal.onclick = async e => {
+    modal.onclick = e => {
         const btn = e.target.closest('[data-act]');
         if (e.target === modal || btn?.dataset.act === 'close') return modal.remove();
-        if (!btn) return;
-        if (btn.dataset.act === 'approve') return approveTvCodeFromModal();
-        const row = btn.closest('.krk-dev-row');
-        const id = row?.dataset.devId;
-        if (!id) return;
-        if (btn.dataset.act === 'edit') return _krkEditDeviceName(row, id);
-        if (btn.dataset.act === 'forget') {
-            const dev = window._krkDevices.devices.find(d => d.id === id);
-            if (confirm(`¿Quitar "${dev?.name || 'este dispositivo'}" de tu lista? Volverá a aparecer si abres Kraken en él.`)
-                && await _krkPostDevice('/api/devices/forget', { id })) _krkReloadDeviceList();
-            return;
-        }
-        if (btn.dataset.act === 'pick') {
-            if (row.dataset.online !== '1') return showToast('Está apagado. Enciéndelo y abre Kraken para controlarlo.', 'info');
-            selectConnectDevice(id);
-        }
+        if (btn?.dataset.act === 'approve') approveTvCodeFromModal();
     };
     modal.querySelector('#connect-tv-qr-code-input').onkeydown = e => { if (e.key === 'Enter') approveTvCodeFromModal(); };
     document.body.appendChild(modal);
-    if (window._krkDevices.devices.length) _krkRenderDeviceList();
-    _krkReloadDeviceList();
-    const timer = setInterval(() => (modal.isConnected ? _krkReloadDeviceList() : clearInterval(timer)), 4000);
+    modal.querySelector('#connect-tv-qr-code-input').focus();
 }
 window.showConnectModal = showConnectModal;
+window.showLinkScreenModal = showLinkScreenModal;
 
 /** Pasa la reproducción a otro aparato (o la devuelve a este) y abre su control. */
 function selectConnectDevice(targetSid) {
-    document.getElementById('connect-devices-modal')?.remove();
+    ['radar-activity-modal', 'control-modal'].forEach(id => document.getElementById(id)?.remove());
     if (!targetSid || targetSid === 'local' || targetSid === MY_SESSION_ID) {
         const remote = getActiveRemotePlaybackTarget();
         if (remote && remote.session_id !== MY_SESSION_ID && remote.is_playing && _krkHasMedia(remote)) return krkContinueHere();
@@ -384,13 +578,19 @@ function krkContinueHere() {
     if (_krkIsVideoState(target)) return switchToLocalVideo(target.path, target.song);
     const second = Math.floor(Number(target.time || 0));
     const path = _krkNormPath(target.path);
+    const queue = playerQueue;
+    const index = queue.findIndex(t => t && _krkNormPath(t.path) === path);
     sendCommand(target.session_id, 'pause', { silent: true });
     clearPlaybackTarget(true);
     unlinkControlledDevice(true);
     document.getElementById('cine-remote-modal')?.remove();
     renderPlayerConnectIndicator();
     if (!_krkRemoteFile(path)) return showToast('Esa canción no está en tu biblioteca', 'warning');
-    playNow(path);
+    if (index >= 0) {
+        playerQueue = queue;
+        currentTrackIndex = index;
+        playTrack(queue[index]);
+    } else playNow(path);
     krkSeekAudioWhenReady(second);
 }
 window.krkContinueHere = krkContinueHere;
@@ -496,7 +696,7 @@ function showCineRemoteModal(video, target = null) {
         close: closeCineRemoteModal, devices: showConnectModal, chat: () => toggleWatchPartyChat(), play: toggleCineRemotePlay,
         back: () => cineRemoteSeekRel(-10), fwd: () => cineRemoteSeekRel(10), prev: () => _krkRemoteStep(-1), next: () => _krkRemoteStep(1),
         audio: openCineRemoteAudioSelector, subs: openCineRemoteSubtitleSelector, episodes: _krkShowRemoteEpisodes, invite: () => openWatchPartyInviteModal(),
-        shuffle: () => sendCommand(null, 'toggle_shuffle'), loop: () => sendCommand(null, 'toggle_loop'), here: krkContinueHere,
+        shuffle: toggleShuffle, loop: toggleLoop, here: krkContinueHere,
     };
     modal.onclick = e => acts[e.target.closest('[data-act]')?.dataset.act]?.();
     const seek = modal.querySelector('#cine-remote-seek');

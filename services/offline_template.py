@@ -1,7 +1,7 @@
 import re
 
 APP_VERSION = "5.0.2"
-OFFLINE_VERSION = "5.0.2.44.23"
+OFFLINE_VERSION = "5.0.2.44.24"
 OFFLINE_LIMIT = 500
 GITHUB_REPO = "arsdaemonia-design/kraken-media-server"
 

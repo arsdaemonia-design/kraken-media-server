@@ -14,16 +14,16 @@ android {
         applicationId = "com.kraken.tv"
         minSdk = 24
         targetSdk = 34
-        versionCode = 22
-        versionName = "5.0.2.44.22"
+        versionCode = 24
+        versionName = "5.0.2.44.24"
     }
 
     flavorDimensions += "formFactor"
     productFlavors {
         create("tv") {
             dimension = "formFactor"
-            versionCode = 20022
-            versionName = "5.0.2.44.22-tv"
+            versionCode = 20024
+            versionName = "5.0.2.44.24-tv"
             buildConfigField("boolean", "IS_TV_FLAVOR", "true")
             ndk {
                 abiFilters.clear()
@@ -32,8 +32,8 @@ android {
         }
         create("mobile") {
             dimension = "formFactor"
-            versionCode = 10022
-            versionName = "5.0.2.44.22-mobile"
+            versionCode = 10024
+            versionName = "5.0.2.44.24-mobile"
             buildConfigField("boolean", "IS_TV_FLAVOR", "false")
             ndk {
                 abiFilters.clear()

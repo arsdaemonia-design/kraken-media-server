@@ -1342,6 +1342,7 @@ class PlayerActivity : AppCompatActivity(), RadarCommandListener {
 
     private fun leaveRoomQuietly() {
         val room = currentRoom() ?: return
+        roomLeftAt = System.currentTimeMillis()
         RoomSession.room = null
         if (!roomWorker.isShutdown) roomWorker.execute { KrakenApi(this).leaveRoom(room.id) }
     }
@@ -1476,7 +1477,27 @@ class PlayerActivity : AppCompatActivity(), RadarCommandListener {
 
     private fun inRoom(roomId: String) = currentRoom()?.id == roomId
 
+    private var roomLeftAt = 0L
+
+    /** Abrieron la sala desde el teléfono que controla esta TV: la TV la organiza y comparte su video. */
+    private fun adoptHostedRoom(rooms: List<CinemaRoom>) {
+        val p = player ?: return
+        if (currentRoom() != null || System.currentTimeMillis() - roomLeftAt < 6000) return
+        val path = intent.getStringExtra("path").orEmpty()
+        val room = rooms.firstOrNull { it.hostSid == SessionStore.radarSessionId(this) && it.path == path } ?: return
+        RoomSession.room = room
+        intent.putExtra("room_id", room.id)
+        updateOsdInfo()
+        val direct = intent.getBooleanExtra("direct", false)
+        val readable = path.lowercase().let { it.endsWith(".mp4") || it.endsWith(".m4v") || it.endsWith(".webm") }
+        // Al reabrirse, el propio stream se anuncia a la sala.
+        if (room.quality != activeQuality || (direct && !readable)) {
+            restartStream(currentRealVideoPositionMs(p), quality = room.quality, forceHls = direct && !readable)
+        } else if (!direct) announceStreamToRoom(false)
+    }
+
     override fun onRoomsUpdated(rooms: List<CinemaRoom>) {
+        adoptHostedRoom(rooms)
         val mine = rooms.firstOrNull { inRoom(it.id) } ?: return
         val before = RoomSession.room
         // El stream y el video cambian por aviso propio; aquí solo se refresca quién está y las opciones.

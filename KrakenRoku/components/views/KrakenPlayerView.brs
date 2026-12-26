@@ -43,6 +43,7 @@ sub init()
     m.osdTimer = m.top.findNode("osdTimer")
     m.subTimer = m.top.findNode("subTimer")
     m.uiTickTimer = m.top.findNode("uiTickTimer")
+    m.chatTimer = m.top.findNode("chatTimer")
     m.seekTimer = m.top.findNode("seekTimer")
     m.holdTimer = m.top.findNode("holdTimer")
     m.seekGuard = m.top.findNode("seekGuard")
@@ -52,6 +53,7 @@ sub init()
     m.osdTimer.observeField("fire", "onOsdTimeout")
     m.subTimer.observeField("fire", "onSubTick")
     m.uiTickTimer.observeField("fire", "onUiTick")
+    m.chatTimer.observeField("fire", "onChatTimeout")
     m.seekTimer.observeField("fire", "onSeekTimer")
     m.video.observeField("position", "onVideoPosition")
     m.holdTimer.observeField("fire", "onHoldTick")
@@ -980,6 +982,8 @@ sub closePlayer(alreadySaved = false as boolean)
     m.osdTimer.control = "stop"
     m.subTimer.control = "stop"
     m.uiTickTimer.control = "stop"
+    m.chatTimer.control = "stop"
+    onChatTimeout()
     m.seekTimer.control = "stop"
     m.seekGuard.control = "stop"
     stopHold()
@@ -1099,6 +1103,10 @@ sub onSeekGuard()
     restartStreamAt(target)
 end sub
 
+sub onChatTimeout()
+    m.top.findNode("chatGroup").visible = false
+end sub
+
 ' ---- control remoto desde el teléfono o la web
 sub onRemoteCmd()
     c = m.top.remoteCmd
@@ -1109,6 +1117,13 @@ sub onRemoteCmd()
         return
     else if act = "seek"
         remoteSeek(intVal(c.value))
+        return
+    else if act = "chat"
+        m.top.findNode("chatFromLbl").text = asStr(c.from)
+        m.top.findNode("chatTextLbl").text = asStr(c.text)
+        m.top.findNode("chatGroup").visible = true
+        m.chatTimer.control = "stop"
+        m.chatTimer.control = "start"
         return
     end if
     if m.playback = invalid then return

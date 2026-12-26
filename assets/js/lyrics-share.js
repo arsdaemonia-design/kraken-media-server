@@ -101,7 +101,7 @@ window.loadLiveBarLyrics = async function (track) {
         st.lines = window._liveLyricsCache[pathKey] || [];
         st.currentIndex = -1;
         if (st.lines.length && typeof audioElement !== 'undefined' && audioElement) {
-            window.updateLiveBarLyric(audioElement.currentTime || 0);
+            window.updateLiveBarLyric(krkPlaybackClock().cur);
         }
         return;
     }
@@ -127,7 +127,7 @@ window.loadLiveBarLyrics = async function (track) {
         st.lines = parsed;
         st.currentIndex = -1;
         if (parsed.length && typeof audioElement !== 'undefined' && audioElement) {
-            window.updateLiveBarLyric(audioElement.currentTime || 0);
+            window.updateLiveBarLyric(krkPlaybackClock().cur);
         }
     } catch (_) {
         // Silencioso: la barra sigue funcionando sin letra si no hay red/caché
@@ -268,8 +268,7 @@ function syncLyricsMobilePlayerBar() {
     const totEl = document.getElementById('lyrics-mobile-tot');
     const icon = document.getElementById('lyrics-mobile-play-icon');
 
-    const dur = Number.isFinite(audioElement.duration) ? audioElement.duration : 0;
-    const cur = Number.isFinite(audioElement.currentTime) ? audioElement.currentTime : 0;
+    const { cur, dur, playing } = krkPlaybackClock();
 
     if (prog) {
         prog.max = dur > 0 ? dur : 100;
@@ -278,7 +277,7 @@ function syncLyricsMobilePlayerBar() {
     if (curEl) curEl.textContent = _fmtLyricTime(cur);
     if (totEl) totEl.textContent = _fmtLyricTime(dur);
     if (icon) {
-        icon.className = audioElement.paused ? 'fa-solid fa-play ml-0.5 text-xs' : 'fa-solid fa-pause text-xs';
+        icon.className = playing ? 'fa-solid fa-pause text-xs' : 'fa-solid fa-play ml-0.5 text-xs';
     }
 }
 
@@ -303,7 +302,7 @@ function updateSyncedLyricsView(forceScroll = false) {
     if (!lines || !lines.length || typeof audioElement === 'undefined' || !audioElement) return;
 
     const offset = Number(lyricsSyncState.offsetSec || 0);
-    const now = (audioElement.currentTime || 0) - offset;
+    const now = krkPlaybackClock().cur - offset;
     let idx = lyricsSyncState.currentIndex;
 
     if (idx < 0) idx = 0;
@@ -365,7 +364,7 @@ function adjustLyricsOffset(deltaSec) {
     }
     if (typeof window.updateLiveBarLyric === 'function' && typeof audioElement !== 'undefined' && audioElement) {
         if (window._liveBarLyricsState) window._liveBarLyricsState.currentIndex = -1;
-        window.updateLiveBarLyric(audioElement.currentTime || 0);
+        window.updateLiveBarLyric(krkPlaybackClock().cur);
     }
     const lbl = document.getElementById('lyrics-offset-val');
     if (lbl) {
@@ -387,8 +386,8 @@ function setupSyncedLyrics(track, syncedLines, container, meta = {}) {
         row.onclick = () => {
             if (typeof audioElement !== 'undefined' && audioElement) {
                 const offset = Number(lyricsSyncState.offsetSec || 0);
-                audioElement.currentTime = Math.max(0, item.time + offset);
-                if (audioElement.paused) audioElement.play().catch(() => {});
+                krkSeekPlayback(item.time + offset);
+                if (!krkPlaybackClock().playing) togglePlay();
                 resyncLyricsScroll();
             }
         };
@@ -875,7 +874,7 @@ async function toggleLyrics() {
         <div class="flex items-center gap-2">
             <span id="lyrics-mobile-cur" class="text-[10px] font-mono text-emerald-400 w-8 text-right">0:00</span>
             <input type="range" id="lyrics-mobile-prog" min="0" max="100" step="0.1" value="0"
-                oninput="if(typeof audioElement!=='undefined'&&audioElement&&Number.isFinite(audioElement.duration)){this.dataset.scrubbing='1';audioElement.currentTime=parseFloat(this.value)||0;}"
+                oninput="this.dataset.scrubbing='1';seekAudio(event);"
                 onchange="delete this.dataset.scrubbing;"
                 class="flex-1 h-1 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-emerald-500">
             <span id="lyrics-mobile-tot" class="text-[10px] font-mono text-zinc-400 w-8">0:00</span>

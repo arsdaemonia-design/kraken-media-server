@@ -1552,6 +1552,10 @@
         body.krk-fs-lock {
             overflow: hidden !important;
         }
+        /* Compartir y Sala abren ventanas que a pantalla completa no se verían; el chat sí se queda. */
+        :fullscreen #krk-video-share-btn, :fullscreen #krk-video-watch-party-btn { display: none !important; }
+        :-webkit-full-screen #krk-video-share-btn, :-webkit-full-screen #krk-video-watch-party-btn { display: none !important; }
+        .krk-fullscreen #krk-video-share-btn, .krk-fullscreen #krk-video-watch-party-btn { display: none !important; }
 
         /* Barra de progreso personalizada */
         #video-progress::-webkit-slider-runnable-track {

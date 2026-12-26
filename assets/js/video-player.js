@@ -2598,7 +2598,7 @@ art.on('ended', () => {
                 if (typeof flushVideoProgressNow === 'function') {
                     flushVideoProgressNow({ keepalive: true });
                 }
-                if (window.KRAKEN_SYNC_WATCH_PARTY && !window._switchingWatchPartyMedia && typeof window.stopWatchParty === 'function') {
+                if (window.KRAKEN_SYNC_WATCH_PARTY && !window.KRAKEN_SYNC_WATCH_PARTY.remoteHost && !window._switchingWatchPartyMedia && typeof window.stopWatchParty === 'function') {
                     window.stopWatchParty({ silent: true });
                 }
                 window.currentVideoFile = null;
@@ -2729,6 +2729,7 @@ function toggleVideoFullscreen() {
                     try { exitFn.call(document); } catch (e) { }
                     [cine, artContainer, document.body].forEach(el => { if (el) el.classList.remove('krk-fullscreen'); });
                     document.body.classList.remove('krk-fs-lock');
+                    window.krkPlaceRoomOverlays?.();
                     const art = window.currentArtPlayer;
                     if (art && art.fullscreen) { try { art.fullscreen = false; } catch (e) { } }
                     if (art && art.fullscreenWeb) { try { art.fullscreenWeb = false; } catch (e) { } }
@@ -2746,6 +2747,7 @@ function toggleVideoFullscreen() {
                     const target = artContainer || cine;
                     if (target) target.classList.add('krk-fullscreen');
                     document.body.classList.add('krk-fs-lock');
+                    window.krkPlaceRoomOverlays?.();
                 };
 
                 // Reintentar nativo; si en el WebView no toma efecto, usar CSS de respaldo
@@ -2819,6 +2821,7 @@ document.addEventListener('fullscreenchange', () => {
                     document.querySelectorAll('#cine-container, #cine-screen, #artplayer-container, #view-player, body')
                         .forEach(el => el.classList.remove('krk-fullscreen'));
                     document.body.classList.remove('krk-fs-lock');
+                    window.krkPlaceRoomOverlays?.();
                 }
             });
 

@@ -123,7 +123,7 @@
                     });
                 } catch (_) {}
                 try {
-                    ['cine-remote-modal', 'control-modal', 'connect-devices-modal', 'incoming-watch-party-modal', 'cine-remote-mini-pill'].forEach(id => {
+                    ['cine-remote-modal', 'control-modal', 'connect-devices-modal', 'radar-activity-modal', 'incoming-watch-party-modal', 'cine-remote-mini-pill'].forEach(id => {
                         document.getElementById(id)?.remove();
                     });
                 } catch (_) {}

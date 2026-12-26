@@ -17,6 +17,8 @@
             if (!device) return 'Dispositivo';
             const isTv = device.device_type === 'tv' || /tv/i.test(device.device_name || device.name || '');
             const isMobile = device.device_type === 'mobile' || /android|iphone|phone|ipad|tablet/i.test(device.device_name || '');
+            // Sin datos del aparato (los de otra persona no se muestran) queda solo el nombre.
+            if (!device.device_name && !device.device_type && device.name) return device.name;
             const icon = isTv ? '📺 ' : (isMobile ? '📱 ' : '💻 ');
 
             const userName = (device.name && device.name !== 'Invitado' && device.name !== 'Anónimo') ? device.name : '';
@@ -120,9 +122,6 @@
                 }
             }
 
-            const isRecentManualSeek = Boolean(
-                window._lastRemoteSeekAt && (Date.now() - window._lastRemoteSeekAt < 4500)
-            );
             const hasActiveTarget = Boolean(window.KRAKEN_CONTROL_TARGET?.session_id || window.KRAKEN_PLAYBACK_TARGET?.session_id);
 
             if (hasActiveTarget) {
@@ -133,18 +132,8 @@
 
                 if (freshControl || freshPlayback) {
                     window._krkTargetMissCount = 0;
-                    if (freshControl) {
-                        if (isRecentManualSeek && typeof window._lastRemoteSeekTargetTime === 'number') {
-                            freshControl.time = window._lastRemoteSeekTargetTime;
-                        }
-                        window.KRAKEN_CONTROL_TARGET = freshControl;
-                    }
-                    if (freshPlayback) {
-                        if (isRecentManualSeek && typeof window._lastRemoteSeekTargetTime === 'number') {
-                            freshPlayback.time = window._lastRemoteSeekTargetTime;
-                        }
-                        window.KRAKEN_PLAYBACK_TARGET = freshPlayback;
-                    }
+                    if (freshControl) window.KRAKEN_CONTROL_TARGET = krkAdoptRemoteState(freshControl);
+                    if (freshPlayback) window.KRAKEN_PLAYBACK_TARGET = krkAdoptRemoteState(freshPlayback);
                 } else {
                     window._krkTargetMissCount = (window._krkTargetMissCount || 0) + 1;
                     if (window._krkTargetMissCount >= 3) {
@@ -158,9 +147,7 @@
             if (window._activeCineRemoteData?.targetSid) {
                 const freshCineTarget = onlineBySid.get(window._activeCineRemoteData.targetSid);
                 if (freshCineTarget) {
-                    if (isRecentManualSeek && typeof window._lastRemoteSeekTargetTime === 'number') {
-                        freshCineTarget.time = window._lastRemoteSeekTargetTime;
-                    }
+                    krkAdoptRemoteState(freshCineTarget);
                     if (!window.KRAKEN_PLAYBACK_TARGET) window.KRAKEN_PLAYBACK_TARGET = freshCineTarget;
                     if (!window.KRAKEN_CONTROL_TARGET) window.KRAKEN_CONTROL_TARGET = freshCineTarget;
                     if (document.getElementById('cine-remote-modal') && typeof updateCineRemoteLive === 'function') {
@@ -339,10 +326,13 @@
          * Sincroniza la barra del reproductor con el estado del dispositivo remoto controlado.
          */
         function applyControlledTargetState(target) {
-            window.KRAKEN_CONTROL_TARGET = target || null;
+            window.KRAKEN_CONTROL_TARGET = krkAdoptRemoteState(target) || null;
             renderControlledTargetWidget();
             if (target && target.session_id && target.session_id !== MY_SESSION_ID) {
+                krkBeginMirror(target.session_id);
                 syncMirroredPlayerUI(target);
+            } else if (!_getActiveRemoteTarget()) {
+                krkEndMirror();
             }
         }
 
@@ -421,6 +411,8 @@
 
             window._lastRemoteSeekAt = Date.now();
             window._lastRemoteSeekTargetTime = seconds;
+            window._lastRemoteSeekSid = targetSid;
+            window._lastRemoteSeekPath = _krkNormPath(target?.path);
 
             if (target) target.time = seconds;
             if (window.KRAKEN_PLAYBACK_TARGET && (!targetSid || window.KRAKEN_PLAYBACK_TARGET.session_id === targetSid)) {
@@ -471,6 +463,10 @@
 
             window._krkLastSentPath = file.path;
             window._krkLastSentAt = Date.now();
+            _krkMirror.pending = {
+                sid: targetSid, at: Date.now(),
+                state: { song: file.title || '', artist: file.artist || '', path: file.path, time: Number(startSec) || 0, duration: file.duration || 0, is_playing: true, media_type: file.type === 'video' ? 'video' : 'audio' }
+            };
             sendCommand(targetSid, `play_media_${payload}`, { silent: true }).then(ok => {
                 if (!ok) return;
                 showToast(`Enviando "${file.title || 'archivo'}" a ${krkDeviceName(resolvedTarget)}`, 'success');
@@ -541,6 +537,7 @@
          * Finaliza el control remoto sobre el dispositivo vinculado.
          */
         async function unlinkControlledDevice(silent = false) {
+            window._krkUnlinkedAt = Date.now();
             // Primero aquí: si se espera al servidor, lo que se ponga enseguida se iría todavía al otro aparato.
             applyControlledTargetState(null);
             try {
@@ -771,6 +768,12 @@
                 return;
             }
 
+            // Quien recibe órdenes de reproducción es quien suena: si a su vez controlaba otro aparato, lo suelta.
+            if (_getActiveRemoteTarget() && /^(play$|play_media_|pause$|next$|prev$|toggle_|seek_to_|start_radio|enqueue_media_)/.test(action)) {
+                clearPlaybackTarget(true);
+                unlinkControlledDevice(true);
+            }
+
             if (action.startsWith('play_media_')) {
                 try {
                     const payload = JSON.parse(action.slice(11));
@@ -945,7 +948,14 @@
                     if (typeof payload.guest_access === 'boolean') party.guestAccess = payload.guest_access;
                     if (typeof payload.is_private === 'boolean') party.isPrivate = payload.is_private;
                     if (typeof payload.locked === 'boolean') party.locked = payload.locked;
-                    if (payload.quality) party.quality = payload.quality;
+                    if (payload.quality) {
+                        party.quality = payload.quality;
+                        // La calidad se cambió desde el teléfono que controla esta pantalla.
+                        if (party.role === 'host' && !party.remoteHost && senderSid && senderSid !== MY_SESSION_ID
+                            && payload.quality !== (window.currentArtPlayer?.getCurrentVideoQuality?.() || 'original')) {
+                            _krkShareStreamWithRoom(payload.quality);
+                        }
+                    }
                     if (payload.new_host_sid) {
                         party.hostSid = payload.new_host_sid;
                         party.role = (payload.new_host_sid === MY_SESSION_ID) ? 'host' : 'guest';
@@ -1031,7 +1041,7 @@
                     if (!party.roomId && partnerSid && party.targetSid !== partnerSid && !(party.participants || []).includes(partnerSid)) {
                         return;
                     }
-                    if (party.role === 'host' && party.hostOnlyControl !== false) {
+                    if (party.remoteHost || (party.role === 'host' && party.hostOnlyControl !== false)) {
                         return;
                     }
                     party.expectedTime = Number(payload.time || 0);
@@ -1046,16 +1056,16 @@
                 return;
             }
 
-            if (action.startsWith('party_chat_')) {
+            if (action.startsWith('party_chat_') || action.startsWith('party_reaction_')) {
                 try {
-                    const payload = JSON.parse(action.slice('party_chat_'.length));
+                    const payload = JSON.parse(action.slice(action.indexOf('{')));
                     const partnerSid = payload.sender_sid || senderSid;
                     const party = window.KRAKEN_SYNC_WATCH_PARTY;
                     const isCompanionTarget = Boolean(
                         (window._activeCineRemoteData?.targetSid && window._activeCineRemoteData.targetSid === partnerSid) ||
                         (window._companionChatTargetSid && window._companionChatTargetSid === partnerSid) ||
                         (window.KRAKEN_CONTROL_TARGET?.session_id && window.KRAKEN_CONTROL_TARGET.session_id === partnerSid)
-                    );
+                    ) || _krkControlsRoom(payload.room_id);
                     if (!party && !isCompanionTarget) {
                         return;
                     }
@@ -1066,7 +1076,7 @@
                         receiveWatchPartyMessage(payload);
                     }
                 } catch (e) {
-                    console.error('Error procesando party_chat_', e);
+                    console.error('Error procesando el chat de la sala', e);
                 }
                 return;
             }
@@ -1080,7 +1090,7 @@
                 } else if (activeVideo && !activeVideo.paused) {
                     activeVideo.pause();
                     syncPlayPauseIcon?.();
-                } else {
+                } else if (audioElement && !audioElement.paused) {
                     togglePlay();
                 }
                 window.pushKrakenStatusNow?.();
@@ -1092,9 +1102,8 @@
                 } else if (activeVideo && activeVideo.paused) {
                     activeVideo.play().catch(e => console.log(e));
                     syncPlayPauseIcon?.();
-                } else if (audioElement && audioElement.src) {
-                    audioElement.play().catch(e => console.log(e));
-                    updatePlayIcons(true);
+                } else if (audioElement && audioElement.paused) {
+                    togglePlay();
                 }
                 window.pushKrakenStatusNow?.();
                 return;
@@ -1105,12 +1114,14 @@
                 isShuffleOn = !isShuffleOn;
                 if (typeof syncPlayerUI === 'function') syncPlayerUI();
                 showToast(isShuffleOn ? '🔀 Aleatorio activado' : '🔀 Aleatorio desactivado', 'info');
+                window.pushKrakenStatusNow?.();
                 return;
             }
             if (action === 'toggle_loop') {
                 const modes = ['off', 'all', 'one'];
                 loopMode = modes[(modes.indexOf(loopMode) + 1) % modes.length];
                 if (typeof syncPlayerUI === 'function') syncPlayerUI();
+                window.pushKrakenStatusNow?.();
                 return;
             }
             if (action === 'toggle_mute') {
@@ -1150,6 +1161,8 @@
                 const raw = Number(action.slice('set_volume_'.length));
                 if (!Number.isNaN(raw)) {
                     const safeVolume = Math.max(0, Math.min(1, raw));
+                    // Si este aparato controla otro, el volumen que llega es el de aquí, no el del otro.
+                    if (_getActiveRemoteTarget()) return handleDeviceVolumeInput(safeVolume, 'local', '');
                     setVolume(safeVolume);
                     if (currentArt) currentArt.volume = safeVolume;
                     if (activeVideo) activeVideo.volume = safeVolume;
@@ -1187,6 +1200,7 @@
         function _isOwnUserDevice(u) {
             if (!u || !u.session_id) return false;
             if (u.session_id === MY_SESSION_ID || u.is_me) return true;
+            if (typeof u.is_own === 'boolean') return u.is_own;
             const myEmail = (window.MY_EMAIL || '').toLowerCase().trim();
             const myName = (window.MY_NAME || MY_NAME || '').toLowerCase().trim();
             const uEmail = (u.email || '').toLowerCase().trim();
@@ -1207,7 +1221,6 @@
         function handleDeviceVolumeInput(val, sid, pctElId) {
             const numVal = Math.max(0, Math.min(1, Number(val)));
             if (Number.isNaN(numVal)) return;
-            window._isDraggingConnectVol = true;
             const pctEl = pctElId ? document.getElementById(pctElId) : null;
             if (pctEl) pctEl.textContent = Math.round(numVal * 100) + '%';
 
@@ -1418,7 +1431,7 @@
                         <div class="text-xs font-bold text-white truncate flex items-center gap-1">
                             <span>${_krkEsc(name)}</span>
                             ${isMe ? '<span class="text-[9px] text-emerald-400 font-semibold">(Tú)</span>' : ''}
-                            ${devices.length > 1 ? `<span class="text-[9px] px-1 rounded bg-white/10 text-zinc-300">${devices.length}</span>` : ''}
+                            ${isMe && devices.length > 1 ? `<span class="text-[9px] px-1 rounded bg-white/10 text-zinc-300">${devices.length}</span>` : ''}
                         </div>
                         <div class="text-[10px] text-zinc-400 truncate">
                             ${hasSong ? `${statusIcon} ${_krkEsc(dev.song)}` : (isMe ? 'Mis dispositivos y volumen' : 'En línea')}
@@ -1471,26 +1484,27 @@
 
             const modal = document.createElement('div');
             modal.id = modalId;
-            modal.className = 'fixed inset-0 z-[9995] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-md p-0 sm:p-4 animate-fade-in';
+            modal.className = 'fixed inset-0 z-[10002] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-md p-0 sm:p-4 animate-fade-in';
             modal.onclick = e => { if (e.target === modal) modal.remove(); };
             modal.innerHTML = `
                 <div id="radar-activity-dialog" class="bg-[#101116] border border-white/10 rounded-t-3xl sm:rounded-3xl w-full sm:max-w-lg max-h-[88vh] overflow-hidden shadow-2xl flex flex-col animate-slide-up">
                 </div>`;
+            // Los botones de cada dispositivo se atienden en devices.js
+            modal.addEventListener('click', krkDeviceListClick);
             document.body.appendChild(modal);
             _renderRadarActivityPanelContent();
+            _krkReloadDeviceList();
+            const timer = setInterval(() => (modal.isConnected ? _krkReloadDeviceList() : clearInterval(timer)), 4000);
         }
         window.showRadarActivityPanel = showRadarActivityPanel;
 
         function _renderRadarActivityPanelContent() {
             const dialog = document.getElementById('radar-activity-dialog');
-            if (!dialog) return;
+            // Mientras se escribe un nombre no se redibuja: se perdería lo escrito.
+            if (!dialog || dialog.querySelector('#krk-dev-list input[type="text"]')) return;
 
             const allSessions = (LAST_USERS_DATA || []).filter(u => u && u.session_id);
-            const ownSessions = allSessions.filter(_isOwnUserDevice);
             const friendSessions = allSessions.filter(u => !_isOwnUserDevice(u) && !((!u.name || u.name === 'Invitado') && (!u.song || u.song === 'Reproductor')));
-
-            const currentTarget = window.KRAKEN_PLAYBACK_TARGET || window.KRAKEN_CONTROL_TARGET || null;
-            const isLocalActive = !currentTarget || currentTarget.session_id === MY_SESSION_ID;
 
             // Agrupar amigos por nombre para mostrar dispositivo principal
             const friendGroups = friendSessions.reduce((acc, u) => {
@@ -1500,75 +1514,6 @@
                 return acc;
             }, {});
             const friendNames = Object.keys(friendGroups);
-
-            // Asegurar entrada local en "Mis Dispositivos"
-            const snap = (typeof getKrakenPlaybackSnapshot === 'function') ? getKrakenPlaybackSnapshot() : {};
-            const localTrackTitle = (snap.media_type === 'video')
-                ? (window.currentVideoFile?.title || document.getElementById('cine-title')?.innerText || '')
-                : ((typeof playerQueue !== 'undefined' && playerQueue?.[currentTrackIndex]?.title) || '');
-            const hasLocalListed = ownSessions.some(d => d.session_id === MY_SESSION_ID);
-            const localFallback = {
-                session_id: MY_SESSION_ID,
-                name: window.MY_NAME || MY_NAME || 'Este equipo',
-                device_name: snap.device_name || 'Este dispositivo',
-                device_type: snap.device_type || 'desktop',
-                media_type: snap.media_type || 'audio',
-                song: localTrackTitle,
-                is_playing: Boolean(snap.is_playing),
-                volume: _getLocalAudioVolume()
-            };
-            const myDevicesList = hasLocalListed ? ownSessions : [localFallback, ...ownSessions];
-
-            const ownDevicesHtml = myDevicesList.map((d, idx) => {
-                const isThisDevice = d.session_id === MY_SESSION_ID;
-                const isControlled = !isThisDevice && currentTarget && currentTarget.session_id === d.session_id;
-                const isActiveOut = (isThisDevice && isLocalActive) || isControlled;
-                const isTv = d.device_type === 'tv' || /tv|sala|proyector/i.test(d.device_name || '');
-                const isMob = d.device_type === 'mobile' || /android|iphone|phone|tablet|ipad/i.test(d.device_name || '');
-                const iconCls = isTv ? 'fa-tv' : (isMob ? 'fa-mobile-screen' : 'fa-laptop');
-                const title = isThisDevice ? 'Este dispositivo' : getDeviceDisplayName(d);
-                const nowText = (d.song && d.song !== 'Reproductor')
-                    ? `${d.media_type === 'video' ? '🎬' : '🎵'} ${_krkEsc(d.song)}`
-                    : 'En línea · Listo para reproducir';
-                const vol = isThisDevice ? _getLocalAudioVolume() : (d.volume !== undefined ? Number(d.volume) : 1);
-                const sidKey = isThisDevice ? 'local' : d.session_id;
-                const pctId = `radar-own-vol-pct-${idx}`;
-                const sliderId = `radar-own-vol-slider-${idx}`;
-
-                return `
-                <div class="p-3.5 rounded-2xl border ${isActiveOut ? 'bg-emerald-500/10 border-emerald-500/40' : 'bg-white/[0.03] border-white/10'} space-y-2.5">
-                    <div class="flex items-center justify-between gap-2.5">
-                        <div class="flex items-center gap-3 min-w-0">
-                            <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${isActiveOut ? 'bg-emerald-500 text-black' : 'bg-white/10 text-zinc-300'}">
-                                <i class="fa-solid ${iconCls}"></i>
-                            </div>
-                            <div class="min-w-0">
-                                <div class="text-xs sm:text-sm font-bold text-white truncate flex items-center gap-1.5">
-                                    <span>${_krkEsc(title)}</span>
-                                    ${isActiveOut ? '<span class="px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[9px] font-black uppercase">Activo</span>' : ''}
-                                </div>
-                                <div class="text-[11px] text-zinc-400 truncate">${nowText}</div>
-                            </div>
-                        </div>
-                        <div class="flex items-center gap-1.5 shrink-0">
-                            ${!isThisDevice ? `
-                            <button type="button" onclick="sendCommand('${_krkEsc(d.session_id)}', '${d.is_playing ? 'pause' : 'play'}'); window.pushKrakenStatusNow?.();"
-                                class="w-8 h-8 rounded-xl bg-white/5 hover:bg-emerald-500/25 border border-white/10 text-white flex items-center justify-center transition" title="${d.is_playing ? 'Pausar' : 'Reproducir'}">
-                                <i class="fa-solid ${d.is_playing ? 'fa-pause' : 'fa-play'} text-xs"></i>
-                            </button>
-                            <button type="button" onclick="sendCommand('${_krkEsc(d.session_id)}', 'next'); window.pushKrakenStatusNow?.();"
-                                class="w-8 h-8 rounded-xl bg-white/5 hover:bg-emerald-500/25 border border-white/10 text-white flex items-center justify-center transition" title="Siguiente">
-                                <i class="fa-solid fa-forward-step text-xs"></i>
-                            </button>` : ''}
-                            <button type="button" onclick="selectConnectDevice('${sidKey}'); document.getElementById('radar-activity-modal')?.remove();"
-                                class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition ${isActiveOut ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-white/10 hover:bg-emerald-500 text-white hover:text-black'}">
-                                ${isThisDevice ? (isLocalActive ? 'Local' : 'Traer aquí') : (isControlled ? 'Controlando' : 'Controlar')}
-                            </button>
-                        </div>
-                    </div>
-                    ${buildVolumeControlHtml(sidKey, vol, pctId, sliderId, true)}
-                </div>`;
-            }).join('');
 
             const friendsHtml = friendNames.length ? friendNames.map(name => {
                 const devs = friendGroups[name];
@@ -1609,7 +1554,6 @@
                         <div class="min-w-0">
                             <div class="text-xs sm:text-sm font-bold text-white truncate flex items-center gap-1.5">
                                 <span>${_krkEsc(name)}</span>
-                                <span class="text-[10px] text-zinc-500 font-normal">· ${_krkEsc(getDeviceDisplayName(dev))}</span>
                             </div>
                             <div class="text-[11px] text-zinc-400 truncate">
                                 ${hasSong ? `${isVideoMedia ? '🎬' : '🎵'} ${_krkEsc(dev.song)}${timeInfo ? ' · ' + timeInfo : ''}` : 'En línea'}
@@ -1638,14 +1582,14 @@
                         </div>
                         <div class="min-w-0">
                             <h3 class="text-sm sm:text-base font-black text-white truncate">Radar en Vivo</h3>
-                            <p class="text-[11px] text-zinc-400 truncate">${myDevicesList.length} ${myDevicesList.length === 1 ? 'dispositivo propio' : 'dispositivos propios'} · ${friendNames.length} ${friendNames.length === 1 ? 'usuario conectado' : 'usuarios conectados'}</p>
+                            <p class="text-[11px] text-zinc-400 truncate">Tus dispositivos y quién está conectado · ${friendNames.length} ${friendNames.length === 1 ? 'usuario conectado' : 'usuarios conectados'}</p>
                         </div>
                     </div>
                     <div class="flex items-center gap-1.5 shrink-0">
-                        <button type="button" onclick="document.getElementById('radar-activity-modal')?.remove(); showConnectModal();"
-                            class="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-[11px] font-bold flex items-center gap-1.5 transition" title="Vincular TV / Connect">
+                        <button type="button" onclick="document.getElementById('radar-activity-modal')?.remove(); showLinkScreenModal();"
+                            class="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-[11px] font-bold flex items-center gap-1.5 transition" title="Vincular una pantalla">
                             <i class="fa-solid fa-qrcode text-xs"></i>
-                            <span class="hidden sm:inline">Connect / TV</span>
+                            <span>Vincular TV</span>
                         </button>
                         <button type="button" onclick="document.getElementById('radar-activity-modal')?.remove()"
                             class="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition">
@@ -1690,9 +1634,9 @@
                     </div>` : ''}
                     <div>
                         <div class="text-[10px] font-bold uppercase tracking-widest text-emerald-400 mb-2.5 flex items-center gap-1.5">
-                            <i class="fa-solid fa-sliders"></i> Mis Dispositivos y Volumen
+                            <i class="fa-solid fa-sliders"></i> Mis dispositivos
                         </div>
-                        <div class="space-y-2.5">${ownDevicesHtml}</div>
+                        <div id="krk-dev-list"><p class="text-xs text-zinc-400 text-center py-6">Buscando tus dispositivos…</p></div>
                     </div>
                     <div>
                         <div class="text-[10px] font-bold uppercase tracking-widest text-indigo-400 mb-2.5 flex items-center gap-1.5">
@@ -1701,6 +1645,7 @@
                         <div class="space-y-2">${friendsHtml}</div>
                     </div>
                 </div>`;
+            if (window._krkDevices.devices.length) _krkRenderDeviceList();
         }
 
         // 👇 AGREGA ESTA NUEVA FUNCIÓN AL FINAL (Junto a toggleSpeakerMode)
@@ -1729,7 +1674,7 @@
             if (target.session_id === MY_SESSION_ID) return;
 
             // Si el dispositivo remoto reproduce un VIDEO (Cine / Series en TV):
-            const isVideo = target.media_type === 'video' || (target.path && /\.(mp4|mkv|avi|webm|m4v|mov)$/i.test(target.path)) || (Number(target.duration || 0) > 600 && !/\.(mp3|flac|m4a|wav|ogg)$/i.test(target.path || ''));
+            const isVideo = _krkIsVideoState(target) || (!target.media_type && Number(target.duration || 0) > 600 && !/\.(mp3|flac|m4a|wav|ogg)$/i.test(target.path || ''));
             if (isVideo) {
                 // OCULTAR REPRODUCTOR DE MÚSICA (No deben chocar jamás)
                 const bar = document.getElementById('player-bar');
@@ -1749,12 +1694,17 @@
                 document.getElementById('cine-remote-mini-pill')?.remove();
             }
 
+            // Encendido pero sin nada puesto: la barra conserva lo de aquí, y Reproducir se lo manda.
+            if (!_krkHasMedia(target)) return;
+
             // 1. Mostrar la barra de reproduccion si hay cancion activa
             const bar = document.getElementById('player-bar');
             if (bar && target.song && target.song !== 'Reproductor') {
                 bar.classList.remove('hidden');
                 bar.classList.add('flex');
             }
+            krkMirrorTrack(target);
+            syncPlayerUI();
 
             // 2. Titulo y Artista
             const songTitle = target.song || 'Reproduciendo en remoto';
@@ -1774,28 +1724,6 @@
             if (artistMob && artistMob.innerText !== songArtist) artistMob.innerText = songArtist;
             if (artistDesk && artistDesk.innerText !== songArtist) artistDesk.innerText = songArtist;
             if (fpArtist && fpArtist.innerText !== songArtist) fpArtist.innerText = songArtist;
-
-            // 3. Caratula y letra en vivo sincronizada (modo espejo)
-            if (target.path) {
-                if (typeof window.loadLiveBarLyrics === 'function' && (!window._liveBarLyricsState || window._liveBarLyricsState.path !== target.path)) {
-                    window.loadLiveBarLyrics({ path: target.path, title: songTitle, artist: songArtist, type: 'audio' });
-                }
-                if (typeof window.updateLiveBarLyric === 'function' && Number.isFinite(Number(target.time))) {
-                    window.updateLiveBarLyric(Number(target.time));
-                }
-                const parts = target.path.split('/');
-                const safePath = parts.map(p => encodeURIComponent(p)).join('/');
-                const coverUrl = `/caratula/${safePath}`;
-                ['player-cover', 'player-cover-desktop', 'fp-cover'].forEach(id => {
-                    const img = document.getElementById(id);
-                    if (img && !img.src.includes(safePath)) {
-                        img.src = coverUrl;
-                        img.style.display = 'block';
-                    }
-                });
-                const fpBg = document.getElementById('fp-bg');
-                if (fpBg) fpBg.style.backgroundImage = `url('${coverUrl}')`;
-            }
 
             // 4. Tiempos y barra de progreso
             const totalSec = Math.max(0, Number(target.duration) || 0);
@@ -1859,6 +1787,15 @@
                 if (dur > 0 && cur > dur) return;
 
                 target.time = cur;
+                const twin = window.KRAKEN_PLAYBACK_TARGET;
+                if (twin && twin !== target && twin.session_id === target.session_id) twin.time = cur;
+                if (!_krkIsVideoState(target)) {
+                    window.updateLiveBarLyric?.(cur);
+                    updateSyncedLyricsView();
+                    _updateInlineLyricsProgress(cur, dur, false);
+                    const mini = document.getElementById('mobile-mini-prog-fill');
+                    if (mini && dur > 0) mini.style.width = `${Math.min(100, cur / dur * 100).toFixed(2)}%`;
+                }
 
                 ['prog-bar', 'prog-bar-desktop', 'fp-prog'].forEach(id => {
                     const el = document.getElementById(id);
@@ -1886,6 +1823,13 @@
         function renderPlayerConnectIndicator() {
             const target = window.KRAKEN_PLAYBACK_TARGET || window.KRAKEN_CONTROL_TARGET || null;
             const isTarget = !!(target && target.session_id && target.session_id !== MY_SESSION_ID);
+
+            // En la barra y a pantalla completa se dice qué aparato se está manejando.
+            document.querySelectorAll('[data-krk-remote-chip]').forEach(chip => {
+                chip.classList.toggle('hidden', !isTarget);
+                chip.classList.toggle('flex', isTarget);
+                if (isTarget) chip.querySelector('span').textContent = `Controlas ${krkDeviceName(target)}`;
+            });
 
             // Boton movil
             const btnMob = document.getElementById('btn-connect-mobile');
@@ -2091,7 +2035,7 @@
             modal.onclick = e => { if (e.target === modal) modal.remove(); };
 
             modal.innerHTML = `
-            <div class="bg-[#121212] border border-white/10 rounded-t-3xl sm:rounded-3xl w-full sm:max-w-sm shadow-2xl overflow-hidden animate-slide-up">
+            <div class="bg-[#121212] border border-white/10 rounded-t-3xl sm:rounded-3xl w-full sm:max-w-sm shadow-2xl overflow-hidden overflow-y-auto max-h-[90vh] custom-scroll animate-slide-up">
                 <div class="h-1.5 w-full ${isSuperAdmin ? 'bg-gradient-to-r from-yellow-400 via-amber-400 to-orange-400' : 'bg-gradient-to-r from-purple-600 via-indigo-500 to-blue-500'}"></div>
 
                 <div class="p-5">
@@ -2107,7 +2051,7 @@
                                 <h3 class="font-black text-white text-lg leading-tight truncate">${userName}</h3>
                             </div>
                             <div class="text-[10px] text-emerald-400 flex items-center gap-1.5 mt-0.5">
-                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> En línea · ${getDeviceDisplayName(dev)}
+                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> En línea
                             </div>
                         </div>
                         <button onclick="document.getElementById('${modalId}').remove()" class="shrink-0 w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition">
@@ -2136,10 +2080,23 @@
                         <div class="text-[9px] text-zinc-600 uppercase tracking-widest mb-2 font-bold">Enviar Reacción Rápida</div>
                         <div class="flex justify-between">${emojiHtml}</div>
                     </div>
+                    <div id="krk-person-devices"></div>
                 </div>
             </div>`;
 
+            modal.addEventListener('click', krkDeviceListClick);
             document.body.appendChild(modal);
+
+            // Solo el administrador recibe los aparatos de otra persona, y solo se enseñan aquí.
+            const showDevices = async () => {
+                try { await krkRefreshDevices(); } catch (_) { return; }
+                const box = modal.querySelector('#krk-person-devices');
+                if (!box || !window._krkDevices.is_admin || window._isDraggingConnectVol) return;
+                const html = krkPersonDevicesHtml(devices.map(d => d.session_id));
+                box.innerHTML = html ? `<div class="text-xs font-bold text-zinc-400 mt-4 mb-2">Sus dispositivos</div>${html}` : '';
+            };
+            showDevices();
+            const devTimer = setInterval(() => (modal.isConnected ? showDevices() : clearInterval(devTimer)), 4000);
         }
         window.showFriendModal = showFriendModal;
 
@@ -2964,8 +2921,87 @@
          * `stopWatchParty()`
          * Finaliza o abandona la sesión de Watch Party / Sala limpiamente.
          */
+        function _krkHostedParty(rm, quality = 'original') {
+            return {
+                role: 'host',
+                // La sala está en el aparato que controlo: aquí se gestiona y se chatea, el video va allá.
+                remoteHost: rm.host_sid !== MY_SESSION_ID,
+                openedAt: Date.now(),
+                roomId: rm.room_id,
+                roomCode: rm.room_code || '',
+                shareUrl: rm.share_url || '',
+                mode: rm.mode || 'room',
+                hostSid: rm.host_sid,
+                targetSid: '',
+                friendName: 'Sala Grupal',
+                path: rm.path,
+                title: rm.title,
+                startTime: rm.current_time,
+                mediaId: rm.media_id,
+                hlsSid: rm.hls_sid,
+                quality: rm.quality || quality,
+                audioTrack: rm.audio_track,
+                hostOnlyControl: rm.host_only_control,
+                guestAccess: Boolean(rm.guest_access),
+                isPrivate: Boolean(rm.is_private),
+                locked: Boolean(rm.locked),
+                members: rm.members || [],
+                participants: (rm.members || []).map(m => m.sid).filter(s => s && s !== MY_SESSION_ID),
+            };
+        }
+
+        /**
+         * El servidor dice qué sala organiza esta pantalla (o la que controlo). Hace falta si la abrieron
+         * desde el teléfono o si se recargó la página: sin esto no se recibía el chat ni se compartía el video.
+         */
+        window.krkSyncHostedRoom = function (room) {
+            const party = window.KRAKEN_SYNC_WATCH_PARTY;
+            if (party) {
+                if (party.remoteHost && Date.now() - party.openedAt > 6000 && room?.room_id !== party.roomId) {
+                    window.KRAKEN_SYNC_WATCH_PARTY = null;
+                    document.getElementById('watch-party-banner')?.remove();
+                    renderPersistentChatPill();
+                } else if (party.remoteHost && room?.room_id === party.roomId) {
+                    // El video se cambia allá: aquí solo se actualiza lo que se muestra.
+                    const redraw = party.title !== room.title || party.members.length !== room.members.length;
+                    Object.assign(party, { title: room.title, path: room.path, mediaId: room.media_id, quality: room.quality, members: room.members });
+                    if (redraw) renderWatchPartyBanner();
+                }
+                return;
+            }
+            if (!room || Date.now() - (window._krkRoomLeftAt || 0) < 6000) return;
+            window.KRAKEN_SYNC_WATCH_PARTY = _krkHostedParty(room);
+            renderWatchPartyBanner();
+            renderPersistentChatPill();
+            if (room.host_sid === MY_SESSION_ID) _krkShareStreamWithRoom(room.quality);
+        };
+
+        /** El anfitrión pone a disposición de la sala el video que ya está viendo, con la calidad pedida. */
+        async function _krkShareStreamWithRoom(quality) {
+            const art = window.currentArtPlayer;
+            const data = window.currentVideoData;
+            if (!art || !data) return;
+            const want = quality || 'original';
+            if (want !== (art.getCurrentVideoQuality?.() || 'original')) {
+                await art.switchVideoQuality?.(want, { forceHls: want !== 'original', allowSame: false, skipNotify: false });
+            } else if (!data.direct_play && data.session_id) {
+                notifyWatchPartyStreamChanged({
+                    hlsSid: String(data.session_id), quality: want,
+                    audioTrack: Number(data.selected_audio_track) || 0, time: _getLocalMovieTime(),
+                });
+            }
+        }
+
+        /** ¿La sala es la que se está viendo en el aparato que controlo? */
+        function _krkControlsRoom(roomId) {
+            const sid = (window.KRAKEN_PLAYBACK_TARGET || window.KRAKEN_CONTROL_TARGET)?.session_id;
+            return Boolean(sid && roomId && (window.LAST_WATCH_PARTY_ROOMS || [])
+                .some(r => r.room_id === roomId && (r.members || []).some(m => m.sid === sid)));
+        }
+
         function stopWatchParty(opts = {}) {
             const party = window.KRAKEN_SYNC_WATCH_PARTY;
+            window._krkRoomLeftAt = Date.now();
             window.KRAKEN_SYNC_WATCH_PARTY = null;
             try { localStorage.removeItem('kraken_sync_watch_party'); } catch (_) {}
             document.getElementById('watch-party-banner')?.remove();
@@ -3296,6 +3332,21 @@
         window.selectCineRemoteSubtitle = selectCineRemoteSubtitle;
 
         function _getCurrentHostStreamSnapshot() {
+            // Se maneja otro aparato y aquí no hay ningún video: la sala es de lo que se ve allá.
+            const remote = _getActiveRemoteTarget();
+            if (remote && remote.path && _krkIsVideoState(remote) && !window.currentVideoFile) {
+                const file = _krkRemoteFile(_krkNormPath(remote.path));
+                return {
+                    hostSid: remote.session_id,
+                    path: remote.path,
+                    title: file?.tmdb_title || file?.title || remote.song || 'Película',
+                    mediaId: file?.id || null,
+                    time: Math.floor(Number(remote.time || 0)),
+                    hlsSid: '',
+                    audioTrack: 0,
+                    isPlaying: Boolean(remote.is_playing),
+                };
+            }
             const currentVideo = window.currentVideoFile || window._lastCineRemoteVideo;
             const target = window.KRAKEN_PLAYBACK_TARGET || window.KRAKEN_CONTROL_TARGET;
             const activeVid = document.querySelector('#cine-screen video, #artplayer-container video, #main-video');
@@ -3542,29 +3593,7 @@
                     return;
                 }
                 const rm = resJson.room;
-                window.KRAKEN_SYNC_WATCH_PARTY = {
-                    role: 'host',
-                    roomId: rm.room_id,
-                    roomCode: rm.room_code || '',
-                    shareUrl: rm.share_url || '',
-                    mode: 'room',
-                    hostSid: rm.host_sid,
-                    targetSid: '',
-                    friendName: 'Sala Grupal',
-                    path: rm.path,
-                    title: rm.title,
-                    startTime: rm.current_time,
-                    mediaId: rm.media_id,
-                    hlsSid: rm.hls_sid,
-                    quality: rm.quality || desiredQ,
-                    audioTrack: rm.audio_track,
-                    hostOnlyControl: rm.host_only_control,
-                    guestAccess: Boolean(rm.guest_access),
-                    isPrivate: Boolean(rm.is_private),
-                    locked: Boolean(rm.locked),
-                    members: rm.members || [],
-                    participants: (rm.members || []).map(m => m.sid).filter(s => s && s !== MY_SESSION_ID),
-                };
+                window.KRAKEN_SYNC_WATCH_PARTY = _krkHostedParty(rm, desiredQ);
                 renderWatchPartyBanner();
                 openWatchPartyInviteModal('room');
                 showToast(`Sala ${rm.room_code || ''} abierta · Stream único listo`, 'success');
@@ -3611,7 +3640,7 @@
                 </div>
             ` : availableFriends.map(friend => {
                 const friendName = friend.name || 'Usuario';
-                const devName = getDeviceDisplayName(friend);
+                const devName = _isOwnUserDevice(friend) ? getDeviceDisplayName(friend) : 'En línea';
                 const isJoined = joinedSids.has(friend.session_id);
                 const wasInvited = sentSet.has(friend.session_id);
 
@@ -3875,23 +3904,7 @@
                 }
                 const rm = resJson.room;
                 // IMPORTANTE: NO agregamos al invitado a `participants` hasta que él acepte en su pantalla
-                window.KRAKEN_SYNC_WATCH_PARTY = {
-                    role: 'host',
-                    roomId: rm.room_id,
-                    mode: rm.mode,
-                    hostSid: rm.host_sid,
-                    targetSid: '',
-                    friendName: friendName,
-                    path: rm.path,
-                    title: rm.title,
-                    startTime: rm.current_time,
-                    mediaId: rm.media_id,
-                    hlsSid: rm.hls_sid,
-                    audioTrack: rm.audio_track,
-                    hostOnlyControl: rm.host_only_control,
-                    members: rm.members || [],
-                    participants: (rm.members || []).map(m => m.sid).filter(s => s && s !== MY_SESSION_ID),
-                };
+                window.KRAKEN_SYNC_WATCH_PARTY = { ..._krkHostedParty(rm), friendName };
 
                 const movieKey = effPath || String(effMediaId || '');
                 if (window._wpInvitedMovieKey !== movieKey) {
@@ -4172,7 +4185,7 @@
 
         function notifyWatchPartyMediaChanged({ mediaId, path, title, hlsSid, quality, audioTrack, time, isPlaying }) {
             const party = window.KRAKEN_SYNC_WATCH_PARTY;
-            if (!party || party.role !== 'host' || !party.roomId) return;
+            if (!party || party.role !== 'host' || party.remoteHost || !party.roomId) return;
             party.mediaId = mediaId || null;
             party.path = path || '';
             party.title = title || party.title || 'Video';
@@ -4374,6 +4387,28 @@
             document.head.appendChild(style);
         }
 
+        /**
+         * A pantalla completa el navegador solo pinta lo que está dentro del reproductor:
+         * los mensajes, el chat y su botón se mudan ahí y vuelven a su sitio al salir.
+         */
+        function krkPlaceRoomOverlays() {
+            const fs = document.fullscreenElement || document.webkitFullscreenElement || document.querySelector('.krk-fullscreen');
+            const inside = fs && fs.tagName !== 'VIDEO' ? fs : null;
+            const player = document.getElementById('artplayer-container')?.parentElement;
+            const move = (id, home) => {
+                const el = document.getElementById(id);
+                const to = inside || home;
+                // Lo que ya está dentro de la pantalla completa se ve: no hace falta moverlo.
+                if (el && to && el.parentElement !== to && !(inside && inside.contains(el))) to.appendChild(el);
+            };
+            move('krk-danmaku-container', document.body);
+            move('watch-party-chat-drawer', document.body);
+            move('krk-video-top-right-controls', player);
+            move('krk-watch-party-quick-emojis', player);
+        }
+        window.krkPlaceRoomOverlays = krkPlaceRoomOverlays;
+        ['fullscreenchange', 'webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, krkPlaceRoomOverlays));
+
         function getOrCreateDanmakuContainer() {
             let container = document.getElementById('krk-danmaku-container');
             if (!container) {
@@ -4382,6 +4417,7 @@
                 container.className = 'fixed top-12 right-3 sm:top-14 sm:right-8 z-[10035] flex flex-col items-end gap-3.5 pointer-events-none select-none max-w-[calc(100vw-24px)] sm:max-w-[440px]';
                 document.body.appendChild(container);
             }
+            krkPlaceRoomOverlays();
             return container;
         }
 
@@ -4482,19 +4518,9 @@
 
             // En el dispositivo remoto/acompañante (celular o tablet donde NO se está viendo el video):
             // Se muestra si hay una sesión activa de TV o de Watch Party
-            const myEmail = (window.MY_EMAIL || '').toLowerCase().trim();
-            const myName = (window.MY_NAME || '').toLowerCase().trim();
-
             const activeTv = (LAST_USERS_DATA || []).find(u => {
                 if (!u || !u.session_id || u.session_id === MY_SESSION_ID) return false;
-                const uEmail = (u.email || '').toLowerCase().trim();
-                const uName = (u.name || '').toLowerCase().trim();
-
-                const isMyAccount = Boolean(
-                    u.is_me ||
-                    (myEmail && uEmail && uEmail === myEmail) ||
-                    (myName && uName && uName === myName)
-                );
+                const isMyAccount = _isOwnUserDevice(u);
                 const isParty = Boolean(
                     window.KRAKEN_SYNC_WATCH_PARTY && (u.party_title || u.friendName)
                 );
@@ -4506,7 +4532,7 @@
                 return (isTvOrSpeaker || isParty) && isPlayingVideo;
             }) || window.KRAKEN_PLAYBACK_TARGET;
 
-            const isParty = !!(window.KRAKEN_SYNC_WATCH_PARTY && window.KRAKEN_SYNC_WATCH_PARTY.targetSid);
+            const isParty = !!(window.KRAKEN_SYNC_WATCH_PARTY && (window.KRAKEN_SYNC_WATCH_PARTY.targetSid || window.KRAKEN_SYNC_WATCH_PARTY.roomId));
 
             if (!activeTv && !isParty) {
                 pill?.remove();
@@ -4562,6 +4588,7 @@
             const isClosed = drawer.classList.contains('translate-x-full');
             const shouldOpen = forceState !== null ? forceState : isClosed;
             const pill = document.getElementById('krk-persistent-chat-pill');
+            krkPlaceRoomOverlays();
 
             if (shouldOpen) {
                 drawer.classList.remove('translate-x-full');
@@ -4634,9 +4661,14 @@
                         sid: MY_SESSION_ID,
                         kind: 'chat',
                         text: text,
+                        is_reaction: isEmojiOnly(text),
                         sender_name: window.MY_NAME || 'Amigo',
                     })
-                }).catch(() => {});
+                }).then(async r => {
+                    if (r.ok) return;
+                    const err = await r.json().catch(() => ({}));
+                    showToast(`No se envió el mensaje: ${err.error || 'la sala no responde'}`, 'error');
+                }).catch(() => showToast('No se envió el mensaje: sin conexión', 'error'));
             } else {
                 const targets = getWatchPartyTargets();
                 targets.forEach(tSid => {

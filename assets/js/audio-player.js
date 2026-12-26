@@ -838,6 +838,7 @@ function playContext() {
     }
 
     window.seekPodcastRelative = function (deltaSec) {
+        if (_getActiveRemoteTarget()) return krkSeekPlayback(krkPlaybackClock().cur + Number(deltaSec || 0));
         if (!audioElement) return;
         const dur = Number.isFinite(audioElement.duration) ? audioElement.duration : Infinity;
         audioElement.currentTime = Math.max(0, Math.min(dur, (audioElement.currentTime || 0) + Number(deltaSec || 0)));
@@ -1486,8 +1487,7 @@ function playContext() {
         const now = Date.now();
         if (!force && (now - _lastMediaSessionPosAt) < 2000) return;
         if (!audioElement) return;
-        const dur = Number(audioElement.duration);
-        const pos = Number(audioElement.currentTime);
+        const { dur, cur: pos } = krkPlaybackClock();
         if (!Number.isFinite(dur) || dur <= 0 || !Number.isFinite(pos) || pos < 0) return;
         _lastMediaSessionPosAt = now;
         try {
@@ -1588,32 +1588,26 @@ function playContext() {
                 try { navigator.mediaSession.setActionHandler(action, fn); } catch (_) { }
             };
             _bindMs('play', () => {
-                if (!audioElement || audioElement.paused) togglePlay();
+                if (!krkPlaybackClock().playing) togglePlay();
             });
             _bindMs('pause', () => {
-                if (!audioElement || !audioElement.paused) togglePlay();
+                if (krkPlaybackClock().playing) togglePlay();
             });
             _bindMs('previoustrack', playPrevious);
             _bindMs('nexttrack', playNext);
             _bindMs('seekto', (details) => {
-                if (!audioElement || !details || !Number.isFinite(details.seekTime)) return;
-                const dur = Number(audioElement.duration || 0);
-                audioElement.currentTime = dur > 0
-                    ? Math.max(0, Math.min(dur, details.seekTime))
-                    : Math.max(0, details.seekTime);
+                if (!details || !Number.isFinite(details.seekTime)) return;
+                const { dur } = krkPlaybackClock();
+                krkSeekPlayback(dur > 0 ? Math.min(dur, details.seekTime) : details.seekTime);
                 _syncMediaSessionPosition(true);
             });
             _bindMs('seekbackward', (details) => {
-                if (!audioElement) return;
-                const step = Number(details && details.seekOffset) || 10;
-                audioElement.currentTime = Math.max(0, (audioElement.currentTime || 0) - step);
+                krkSeekPlayback(krkPlaybackClock().cur - (Number(details && details.seekOffset) || 10));
                 _syncMediaSessionPosition(true);
             });
             _bindMs('seekforward', (details) => {
-                if (!audioElement) return;
-                const step = Number(details && details.seekOffset) || 10;
-                const dur = Number(audioElement.duration || Infinity);
-                audioElement.currentTime = Math.min(dur, (audioElement.currentTime || 0) + step);
+                const { cur, dur } = krkPlaybackClock();
+                krkSeekPlayback(Math.min(dur || Infinity, cur + (Number(details && details.seekOffset) || 10)));
                 _syncMediaSessionPosition(true);
             });
             _syncMediaSessionPosition(true);
@@ -1629,8 +1623,10 @@ function toggleShuffle() {
         const remoteTarget = _getActiveRemoteTarget();
         if (remoteTarget && typeof sendCommand === 'function') {
             sendCommand(remoteTarget.session_id, 'toggle_shuffle', { silent: true });
+            krkSetRemoteMode(remoteTarget, { shuffle: !krkRemoteModes(remoteTarget).shuffle });
+        } else {
+            isShuffleOn = !isShuffleOn;
         }
-        isShuffleOn = !isShuffleOn;
         syncPlayerUI();
     }
     /**
@@ -1662,6 +1658,7 @@ function toggleShuffle() {
         }
 
         const esc = typeof escapeHtml === 'function' ? escapeHtml : (s) => String(s ?? '');
+        const remoteQueue = Boolean(_getActiveRemoteTarget());
         list.innerHTML = playerQueue.map((track, i) => {
             const isPlaying = i === currentTrackIndex;
             const playingClass = isPlaying ? 'playing' : '';
@@ -1701,13 +1698,15 @@ function toggleShuffle() {
                 ${subText}
             </div>
         </div>
-        <button onclick="event.stopPropagation(); removeFromQueue(${i})"
+        ${remoteQueue ? '' : `<button onclick="event.stopPropagation(); removeFromQueue(${i})"
                 class="text-emerald-400 hover:text-red-500 shrink-0 px-2">
             <i class="fa-solid fa-xmark text-xs"></i>
-        </button>
+        </button>`}
     </div>`;
         }).join('');
 
+        // La cola de otro aparato se ve y se puede saltar en ella, pero se reordena allá.
+        if (remoteQueue) return;
         // 🎯 DRAG & DROP (tu código original sigue igual)
         const queueItems = list.querySelectorAll('.queue-item');
         queueItems.forEach((item, index) => {
@@ -1764,6 +1763,12 @@ function toggleShuffle() {
             playerBar.style.pointerEvents = 'auto';
         }
         const remoteTarget = _getActiveRemoteTarget();
+        if (remoteTarget && !remoteTarget.path) {
+            const track = playerQueue[currentTrackIndex];
+            if (track) playMediaItem(track);
+            else showToast('Elige una canción para reproducirla ahí', 'info');
+            return;
+        }
         if (remoteTarget) {
             const isPaused = remoteTarget.is_playing === false;
             window._lastRemotePlayAt = Date.now();
@@ -1923,7 +1928,8 @@ function toggleShuffle() {
             return;
         }
 
-        const track = (remoteTarget && remoteTarget.song && remoteTarget.song !== 'Reproductor')
+        const mirrored = hasLocal && remoteTarget && playerQueue[currentTrackIndex].path === remoteTarget.path;
+        const track = mirrored ? playerQueue[currentTrackIndex] : (remoteTarget && remoteTarget.song && remoteTarget.song !== 'Reproductor')
             ? {
                 path: remoteTarget.path || '',
                 title: remoteTarget.song,
@@ -2015,8 +2021,7 @@ function toggleShuffle() {
         // Sincronizar controles y tarjetas inferiores scrolleables
         syncFullscreenPlayer();
         _renderFullscreenExtraCards(track);
-        const curT = audioElement ? (audioElement.currentTime || 0) : 0;
-        const durT = audioElement ? (audioElement.duration || 0) : 0;
+        const { cur: curT, dur: durT } = krkPlaybackClock();
         requestAnimationFrame(() => _updateInlineLyricsProgress(curT, durT, true));
     }
 
@@ -2310,6 +2315,7 @@ function toggleShuffle() {
     function syncFullscreenPlayer() {
         const remoteTarget = _getActiveRemoteTarget();
         if (!remoteTarget && !audioElement) return;
+        const modes = remoteTarget ? krkRemoteModes(remoteTarget) : { shuffle: isShuffleOn, loop: loopMode };
 
         // Sincronizar barra de progreso y tiempos
         const prog = document.getElementById('fp-prog');
@@ -2354,7 +2360,7 @@ function toggleShuffle() {
         // Sincronizar shuffle
         const shuffleBtn = document.getElementById('fp-shuffle');
         if (shuffleBtn) {
-            shuffleBtn.className = isShuffleOn
+            shuffleBtn.className = modes.shuffle
                 ? 'text-emerald-400 transition'
                 : 'text-zinc-500 hover:text-emerald-400 transition';
         }
@@ -2362,10 +2368,10 @@ function toggleShuffle() {
         // Sincronizar loop
         const loopBtn = document.getElementById('fp-loop');
         if (loopBtn) {
-            if (loopMode === 'off') {
+            if (modes.loop === 'off') {
                 loopBtn.className = 'text-zinc-500 hover:text-white transition';
                 loopBtn.innerHTML = '<i class="fa-solid fa-repeat text-xl"></i>';
-            } else if (loopMode === 'all') {
+            } else if (modes.loop === 'all') {
                 loopBtn.className = 'text-emerald-400 transition';
                 loopBtn.innerHTML = '<i class="fa-solid fa-repeat text-xl"></i>';
             } else {
@@ -2414,7 +2420,13 @@ function toggleShuffle() {
                 const el = document.getElementById(id);
                 if (el) el.innerText = formatTime(val);
             });
-            if (typeof sendRemoteSeek === 'function') sendRemoteSeek(val);
+            // Al arrastrar llegan decenas de avisos: se manda un solo salto, donde se suelta.
+            window.isUserDraggingSeek = true;
+            clearTimeout(window._krkSeekSendTimer);
+            window._krkSeekSendTimer = setTimeout(() => {
+                window.isUserDraggingSeek = false;
+                sendRemoteSeek(val);
+            }, 250);
             return;
         }
         if (audioElement) audioElement.currentTime = val;
@@ -2496,6 +2508,8 @@ function toggleShuffle() {
         const remoteTarget = _getActiveRemoteTarget();
         if (remoteTarget && typeof sendCommand === 'function') {
             sendCommand(remoteTarget.session_id, 'toggle_mute', { silent: true });
+            krkSetRemoteMode(remoteTarget, { muted: !krkRemoteModes(remoteTarget).muted });
+            syncPlayerUI();
             return;
         }
         // Las canciones se alternan entre dos <audio>: silenciar solo uno se perdía en la siguiente.
@@ -2735,7 +2749,7 @@ function toggleShuffle() {
      * `clearQueue()`
      * Vacía por completo la cola de reproducción.
      */
-    function clearQueue() { if (!confirm('¿Limpiar cola?')) return; playerQueue = []; currentTrackIndex = -1; updateQueueUI(); cerrarPlayer(); }
+    function clearQueue() { if (_getActiveRemoteTarget()) return showToast('Esta es la cola del otro aparato: se vacía desde ahí', 'info'); if (!confirm('¿Limpiar cola?')) return; playerQueue = []; currentTrackIndex = -1; updateQueueUI(); cerrarPlayer(); }
     /**
      * `closeMobilePlayerMenu()` / `toggleMobilePlayerMenu(event)` / `openCurrentTrackPlaylistModal()`
      * Controles compactos estilo Spotify para el reproductor móvil.
@@ -2786,11 +2800,14 @@ function toggleShuffle() {
      * Sincroniza el estado visual de los botones Shuffle, Loop y Volumen en móvil y escritorio.
      */
     function syncPlayerUI() {
+        const remote = _getActiveRemoteTarget();
+        const modes = remote ? krkRemoteModes(remote) : { shuffle: isShuffleOn, loop: loopMode, muted: audioElement.muted };
+        const volume = remote ? Math.max(0, Math.min(1, Number(remote.volume ?? 1) || 0)) : audioElement.volume;
         // ========== 1. SHUFFLE (Móvil + Desktop) ==========
         ['btn-shuffle', 'btn-shuffle-desktop'].forEach(id => {
             const btn = document.getElementById(id);
             if (btn) {
-                if (isShuffleOn) {
+                if (modes.shuffle) {
                     btn.className = "text-emerald-400 hover:text-emerald-300 transition text-sm drop-shadow-md";
                 } else {
                     btn.className = "text-zinc-500 hover:text-emerald-400 transition text-sm";
@@ -2803,20 +2820,20 @@ function toggleShuffle() {
             const btn = document.getElementById(id);
             if (!btn) return;
 
-            if (loopMode === 'off') {
+            if (modes.loop === 'off') {
                 btn.className = "text-zinc-500 hover:text-white transition text-sm";
                 btn.innerHTML = '<i class="fa-solid fa-repeat"></i>';
-            } else if (loopMode === 'all') {
+            } else if (modes.loop === 'all') {
                 btn.className = "text-emerald-400 transition text-sm drop-shadow-md";
                 btn.innerHTML = '<i class="fa-solid fa-repeat"></i>';
-            } else { // loopMode === 'one'
+            } else { // 'one'
                 btn.className = "text-blue-400 transition text-sm drop-shadow-md relative";
                 btn.innerHTML = '<i class="fa-solid fa-repeat"></i><span class="absolute -top-1 -right-1 text-[8px] font-bold">1</span>';
             }
         });
 
         // ========== 3. MUTE / VOLUMEN (Móvil + Desktop) ==========
-        const isMuted = audioElement.muted || audioElement.volume === 0;
+        const isMuted = modes.muted || volume === 0;
 
         ['btn-vol', 'btn-vol-desktop'].forEach(id => {
             const btn = document.getElementById(id);
@@ -2834,7 +2851,7 @@ function toggleShuffle() {
 
         ['vol-slider', 'vol-slider-desktop'].forEach(id => {
             const slider = document.getElementById(id);
-            if (slider) slider.value = audioElement.volume;
+            if (slider && !(remote && Date.now() - (window._lastRemoteVolAt || 0) < 2500)) slider.value = volume;
         });
     }
 
@@ -2848,8 +2865,11 @@ function toggleShuffle() {
             sendCommand(remoteTarget.session_id, 'toggle_loop', { silent: true });
         }
         const modes = ['off', 'all', 'one'];
-        loopMode = modes[(modes.indexOf(loopMode) + 1) % modes.length];
-        syncPlayerUI();  // ← AGREGA ESTO
+        const next = cur => modes[(modes.indexOf(cur) + 1) % modes.length];
+        if (remoteTarget) krkSetRemoteMode(remoteTarget, { loop: next(krkRemoteModes(remoteTarget).loop) });
+        else loopMode = next(loopMode);
+        syncPlayerUI();
+        syncFullscreenPlayer();
     }
 
     /**

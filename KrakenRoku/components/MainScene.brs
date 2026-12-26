@@ -452,6 +452,11 @@ sub runRemoteCommands(cmds as object)
             if q <> invalid and intVal(q.id) > 0 and m.musicPlayerView.visible
                 m.musicPlayerView.remoteCmd = { act: "enqueue", track: remoteTrack(q) }
             end if
+        else if Left(a, 11) = "party_chat_" or Left(a, 15) = "party_reaction_"
+            pj = ParseJson(Mid(a, Instr(1, a, "{")))
+            if pj <> invalid and m.playerView.visible
+                m.playerView.remoteCmd = { act: "chat", from: asStr(pj.sender), text: asStr(pj.text) }
+            end if
         else if Left(a, 17) = "admin_force_stop_"
             media = invalid
             sendToPlayer("stop", 0)

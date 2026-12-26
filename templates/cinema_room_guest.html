@@ -109,6 +109,15 @@
             text-shadow: 0 4px 16px rgba(0,0,0,0.85);
             animation: floatUp 2.6s ease-out forwards;
         }
+        .chat-pop-stack {
+            position: absolute; top: 14px; right: 14px; max-width: min(74%, 380px);
+            display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+        }
+        .chat-pop {
+            background: rgba(5,8,14,0.86); border: 1px solid rgba(16,185,129,0.45); border-radius: 14px;
+            padding: 8px 13px; font-size: 14px; line-height: 1.35; color: #fff; overflow-wrap: anywhere;
+        }
+        .chat-pop b { display: block; font-size: 12px; color: #34d399; }
         @keyframes floatUp {
             0% { transform: translateY(0) scale(0.9); opacity: 1; }
             100% { transform: translateY(-220px) scale(1.25); opacity: 0; }
@@ -242,7 +251,7 @@
         <section class="stage-col">
             <div class="video-shell" id="video-shell">
                 <video id="room-video" playsinline preload="metadata"></video>
-                <div class="danmaku-layer" id="danmaku-layer"></div>
+                <div class="danmaku-layer" id="danmaku-layer"><div class="chat-pop-stack" id="chat-pop-stack"></div></div>
                 <div class="video-overlay-msg" id="stage-overlay">
                     <i class="fa-solid fa-circle-notch fa-spin" style="font-size:26px;color:#34d399;"></i>
                     <div id="stage-overlay-text" style="font-size:14px;font-weight:700;">Conectando con el stream de la sala...</div>
@@ -316,6 +325,7 @@
             const syncStatus = document.getElementById('sync-status');
 
             let guestToken = '';
+            let mySid = '';
             let lastSeq = 0;
             let hls = null;
             let pollTimer = null;
@@ -348,6 +358,17 @@
                 el.style.bottom = '14%';
                 danmakuLayer.appendChild(el);
                 setTimeout(() => el.remove(), 2700);
+            }
+
+            // El mensaje también sale unos segundos sobre el video, como en el reproductor de Kraken.
+            function popChat(sender, text) {
+                const stack = document.getElementById('chat-pop-stack');
+                const el = document.createElement('div');
+                el.className = 'chat-pop';
+                el.innerHTML = `<b>${esc(sender)}</b>${esc(text)}`;
+                stack.appendChild(el);
+                while (stack.children.length > 4) stack.firstChild.remove();
+                setTimeout(() => el.remove(), 6000);
             }
 
             function appendChat(sender, text, isSystem) {
@@ -509,7 +530,9 @@
                     let needReloadStream = false;
                     events.forEach(ev => {
                         const d = ev.data || {};
-                        if (ev.type === 'chat') appendChat(d.sender || 'Amigo', d.text || '', false);
+                        // Lo mío ya se pintó al enviarlo.
+                        if ((ev.type === 'chat' || ev.type === 'reaction') && d.sender_sid === mySid) return;
+                        if (ev.type === 'chat') { appendChat(d.sender || 'Amigo', d.text || '', false); popChat(d.sender || 'Amigo', d.text || ''); }
                         else if (ev.type === 'reaction') { spawnDanmaku(d.text || '🍿'); }
                         else if (ev.type === 'member') {
                             appendChat('', `${d.actor_name || 'Alguien'} ${d.event === 'left' ? 'salió' : 'entró'} a la sala`, true);
@@ -569,6 +592,7 @@
                         return;
                     }
                     guestToken = data.guest_token;
+                    mySid = data.sid;
                     lastSeq = Number(data.event_seq || 0);
                     joinScreen.classList.add('hidden');
                     roomScreen.classList.remove('hidden');

@@ -10,22 +10,22 @@
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#10b981">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <script>window.APP_VERSION = "5.0.2"; window.OFFLINE_VERSION = "5.0.2.44.23"; window.OFFLINE_LIMIT = 500; window.GITHUB_REPO = "arsdaemonia-design/kraken-media-server";</script>
+    <script>window.APP_VERSION = "5.0.2"; window.OFFLINE_VERSION = "5.0.2.44.24"; window.OFFLINE_LIMIT = 500; window.GITHUB_REPO = "arsdaemonia-design/kraken-media-server";</script>
     <script src="/assets/tailwind.min.js"></script>
     <!-- Chromecast: SDK + Plugin (el plugin maneja la inicialización) -->
     <script>window.__krakenCastReady = false;</script>
     <script async defer src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
     <script src="/assets/artplayer-plugin-chromecast.js"></script>
     <!-- Inicialización de Google Cast y configuración de Tailwind -->
-    <script src="/assets/js/head-config.js?v=5.0.2.44.23"></script>
+    <script src="/assets/js/head-config.js?v=5.0.2.44.24"></script>
     <link rel="stylesheet" href="/assets/fontawesome.min.css">
-    <link rel="stylesheet" href="/assets/css/kraken.css?v=5.0.2.44.23">
-    <link rel="stylesheet" href="/assets/css/seasonal.css?v=5.0.2.44.23">
+    <link rel="stylesheet" href="/assets/css/kraken.css?v=5.0.2.44.24">
+    <link rel="stylesheet" href="/assets/css/seasonal.css?v=5.0.2.44.24">
     <!-- Modo TV Lite y Sistema de Autenticación JWT -->
     <script src="/assets/qrcode.min.js"></script>
-    <script src="/assets/js/tv-lite.js?v=5.0.2.44.23"></script>
-    <script src="/assets/js/auth.js?v=5.0.2.44.23"></script>
-    <script src="/assets/js/seasonal.js?v=5.0.2.44.23" defer></script>
+    <script src="/assets/js/tv-lite.js?v=5.0.2.44.24"></script>
+    <script src="/assets/js/auth.js?v=5.0.2.44.24"></script>
+    <script src="/assets/js/seasonal.js?v=5.0.2.44.24" defer></script>
 </head>
 
 <body
@@ -1339,6 +1339,11 @@
                 class="absolute bottom-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-500/0 via-emerald-500/50 to-emerald-500/0 opacity-50">
             </div>
 
+            <button type="button" data-krk-remote-chip onclick="showConnectModal()" title="Cambiar de dispositivo"
+                class="hidden w-full relative z-10 items-center justify-center gap-2 px-3 py-1 text-[11px] font-bold text-emerald-300 bg-emerald-500/15">
+                <i class="fa-solid fa-tower-broadcast"></i><span class="truncate"></span>
+            </button>
+
             <!-- MÓVIL: Mini-Player compacto de 1 fila estilo Spotify (tocar para abrir Fullscreen largo) -->
             <div class="md:hidden w-full relative z-10">
                 <div class="flex items-center gap-2.5 px-2.5 py-2 min-w-0">
@@ -1520,6 +1525,11 @@
                         <span class="opacity-40 text-white">•</span>
                         <span id="fp-mode-badge" class="text-emerald-400 align-right">Reproduciendo</span>
                     </div>
+
+                    <button type="button" data-krk-remote-chip onclick="closeFullScreenPlayer(); showConnectModal()" title="Cambiar de dispositivo"
+                        class="hidden w-full mb-4 items-center justify-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold text-emerald-300 bg-emerald-500/15">
+                        <i class="fa-solid fa-tower-broadcast"></i><span class="truncate"></span>
+                    </button>
 
                     <!-- CARÁTULA -->
                     <div class="relative w-64 h-64 sm:w-80 sm:h-80 rounded-2xl overflow-hidden shadow-2xl bg-zinc-900/70 mb-5 sm:mb-7 group">
@@ -1939,38 +1949,38 @@
         <!-- 1. Dependencias externas de video y componente Hero -->
         <script src="/assets/hls.min.js"></script>
         <script src="/assets/artplayer.js"></script>
-        <script src="/assets/js/hero_series.js?v=5.0.2.44.23"></script>
+        <script src="/assets/js/hero_series.js?v=5.0.2.44.24"></script>
 
         <!-- 2. Estado global centralizado y utilidades base -->
-        <script src="/assets/js/state.js?v=5.0.2.44.23"></script>
+        <script src="/assets/js/state.js?v=5.0.2.44.24"></script>
 
         <!-- 3. Catálogo, vistas y administración -->
-        <script src="/assets/js/video-synapse.js?v=5.0.2.44.23"></script>
-        <script src="/assets/js/video-catalog.js?v=5.0.2.44.23"></script>
-        <script src="/assets/js/video-collections.js?v=5.0.2.44.23"></script>
-        <script src="/assets/js/admin-settings.js?v=5.0.2.44.23"></script>
-        <script src="/assets/js/playlists-batch.js?v=5.0.2.44.23"></script>
-        <script src="/assets/js/tag-editor.js?v=5.0.2.44.23"></script>
+        <script src="/assets/js/video-synapse.js?v=5.0.2.44.24"></script>
+        <script src="/assets/js/video-catalog.js?v=5.0.2.44.24"></script>
+        <script src="/assets/js/video-collections.js?v=5.0.2.44.24"></script>
+        <script src="/assets/js/admin-settings.js?v=5.0.2.44.24"></script>
+        <script src="/assets/js/playlists-batch.js?v=5.0.2.44.24"></script>
+        <script src="/assets/js/tag-editor.js?v=5.0.2.44.24"></script>
 
         <!-- 4. Motores de reproducción (Audio, Podcasts RSS, Video HLS y Renderizador de Biblioteca) -->
-        <script src="/assets/js/audio-player.js?v=5.0.2.44.23"></script>
-        <script src="/assets/js/podcasts.js?v=5.0.2.44.23"></script>
-        <script src="/assets/js/video-player.js?v=5.0.2.44.23"></script>
-        <script src="/assets/js/dynamic-music.js?v=5.0.2.44.23"></script>
-        <script src="/assets/js/library-render.js?v=5.0.2.44.23"></script>
+        <script src="/assets/js/audio-player.js?v=5.0.2.44.24"></script>
+        <script src="/assets/js/podcasts.js?v=5.0.2.44.24"></script>
+        <script src="/assets/js/video-player.js?v=5.0.2.44.24"></script>
+        <script src="/assets/js/dynamic-music.js?v=5.0.2.44.24"></script>
+        <script src="/assets/js/library-render.js?v=5.0.2.44.24"></script>
 
         <!-- 5. Descargador, duplicados, radar remoto, letras y arranque -->
-        <script src="/assets/js/downloader-tools.js?v=5.0.2.44.23"></script>
-        <script src="/assets/js/radar-remote.js?v=5.0.2.44.23"></script>
-        <script src="/assets/js/devices.js?v=5.0.2.44.23"></script>
-        <script src="/assets/js/lyrics-share.js?v=5.0.2.44.23"></script>
-        <script src="/assets/js/app-init.js?v=5.0.2.44.23"></script>
+        <script src="/assets/js/downloader-tools.js?v=5.0.2.44.24"></script>
+        <script src="/assets/js/radar-remote.js?v=5.0.2.44.24"></script>
+        <script src="/assets/js/devices.js?v=5.0.2.44.24"></script>
+        <script src="/assets/js/lyrics-share.js?v=5.0.2.44.24"></script>
+        <script src="/assets/js/app-init.js?v=5.0.2.44.24"></script>
         <script>
             // Punto de arranque principal (conservado en index.html para compatibilidad con inyección de app_offline.py)
             initApp();
         </script>
 
-        <script src="/assets/js/console.js?v=5.0.2.44.23"></script>
+        <script src="/assets/js/console.js?v=5.0.2.44.24"></script>
 </body>
 
 </html>

@@ -55,6 +55,7 @@ class TestDevicesAndRemote(unittest.TestCase):
             state.ACTIVE_USERS.clear()
             state.PENDING_COMMANDS.clear()
             state.COMMAND_RECEIPTS.clear()
+            state.REMOTE_CONTROL_LINKS.clear()
 
     def ping(self, who, sid, name='Kraken TV (BRAVIA)', kind='tv'):
         r = self.client.get('/status', query_string={'sid': sid, 'user': who, 'device_name': name, 'device_type': kind},
@@ -127,6 +128,82 @@ class TestDevicesAndRemote(unittest.TestCase):
         for i in range(devices.MAX_PER_USER + 5):
             devices.touch('ana@kraken.local', f'sess_{i}', 'Chrome', 'desktop')
         self.assertEqual(len(devices.list_for('ana@kraken.local')), devices.MAX_PER_USER)
+
+    def test_only_admin_sees_or_controls_other_peoples_devices(self):
+        self.ping('ana', 'tv_1')
+        self.ping('ana2', 'pc_2', 'PC de Ana2', 'desktop')
+        with state.USERS_LOCK:
+            state.ACTIVE_USERS['pc_2'].update(song='Tema', path='Musica/t.mp3', is_playing=True)
+        seen = self.ping('ana', 'tv_1')['online_users']
+        other = [u for u in seen if not u['is_own']]
+        self.assertEqual([(u['session_id'], u['song'], u['device_name'], u['device_type'], u['email']) for u in other],
+                         [('pc_2', 'Tema', '', '', '')])
+        full = {u['session_id']: u['device_name'] for u in self.ping('jefe', 'sess_j', 'Mac', 'desktop')['online_users']}
+        self.assertEqual(full['pc_2'], 'PC de Ana2')
+
+        link = {'controller_sid': 'tv_1', 'target_sid': 'pc_2'}
+        self.assertEqual(self.post('/device/control/link', 'ana', link).status_code, 403)
+        self.assertEqual(self.post('/device/control/link', 'jefe', {**link, 'controller_sid': 'sess_j'}).status_code, 200)
+        # Una pantalla ajena no se puede poner a obedecer a la mía.
+        self.assertEqual(self.post('/device/control/link', 'ana', {'controller_sid': 'pc_2', 'target_sid': 'tv_1'}).status_code, 403)
+        self.assertEqual(self.post('/control', 'jefe', {'target': 'pc_2', 'action': 'pause'}).status_code, 200)
+        # Un enlace viejo tampoco enseña nada.
+        state.REMOTE_CONTROL_LINKS['tv_1'] = 'pc_2'
+        self.assertIsNone(self.ping('ana', 'tv_1')['controlled_target'])
+
+    def test_screens_without_account_and_hijack_attempts(self):
+        self.client.get('/status', query_string={'sid': 'suelta', 'user': 'Invitado', 'device_name': 'TV', 'device_type': 'tv'}, environ_overrides=LAN)
+        self.assertEqual(self.post('/control', 'ana', {'target': 'suelta', 'action': 'pause'}).status_code, 403)
+        self.ping('ana2', 'pc_2')
+        self.post('/control', 'ana2', {'target': 'pc_2', 'action': 'next'})
+        stolen = self.ping('ana', 'pc_2')
+        self.assertNotIn('remote_commands', stolen)
+        self.assertEqual(state.ACTIVE_USERS['pc_2']['email'], 'ana2@kraken.local')
+        self.assertEqual(self.post('/control', 'ana', {'target': 'pc_2', 'action': 'pause'}).status_code, 403)
+        self.assertEqual(self.ping('ana2', 'pc_2')['remote_commands'][0]['action'], 'next')
+        state.ACTIVE_USERS['pc_2']['last_ping'] -= 60   # se cerró: en ese navegador puede entrar otra cuenta
+        self.ping('ana', 'pc_2')
+        self.assertEqual(state.ACTIVE_USERS['pc_2']['email'], 'ana@kraken.local')
+
+    def test_queue_is_shared_only_with_owner_and_admin(self):
+        self.ping('ana', 'pc_1')
+        self.ping('ana', 'movil')
+        body = {'sid': 'pc_1', 'rev': 'r1', 'items': [{'path': 'Musica/a.mp3', 'title': 'A', 'extra': 'x'}, 'basura']}
+        self.assertEqual(self.post('/api/devices/queue', 'ana2', body).status_code, 404)
+        self.assertEqual(self.post('/api/devices/queue', 'jefe', body).status_code, 404)
+        self.assertEqual(self.post('/api/devices/queue', 'ana', body).status_code, 200)
+        self.assertFalse(self.ping('ana', 'pc_1')['is_controlled'])
+        self.post('/device/control/link', 'ana', {'controller_sid': 'movil', 'target_sid': 'pc_1'})
+        self.assertTrue(self.ping('ana', 'pc_1')['is_controlled'])
+        self.assertEqual(self.ping('ana', 'movil')['controlled_target']['queue_rev'], 'r1')
+        for who, code in (('ana', 200), ('jefe', 200), ('ana2', 404)):
+            self.assertEqual(self.get('/api/devices/queue?sid=pc_1', who).status_code, code)
+        self.assertEqual(self.get('/api/devices/queue?sid=pc_1', 'ana').get_json()['items'],
+                         [{'path': 'Musica/a.mp3', 'title': 'A', 'artist': ''}])
+
+    def test_room_opened_from_the_phone_that_controls_the_mac(self):
+        self.ping('ana', 'mac')
+        self.ping('ana', 'movil', 'Teléfono', 'mobile')
+        self.ping('ana2', 'pc_2')
+        body = {'mode': 'room', 'host_sid': 'mac', 'path': 'Video/x.mp4', 'title': 'X'}
+        self.assertEqual(self.post('/api/watch-party/create', 'ana2', body).status_code, 403)
+        self.post('/device/control/link', 'ana', {'controller_sid': 'movil', 'target_sid': 'mac'})
+        room = self.post('/api/watch-party/create', 'ana', body).get_json()['room']
+        self.addCleanup(state.WATCH_PARTY_ROOMS.clear)
+        # La Mac se entera de que organiza la sala y el teléfono puede gestionarla.
+        for sid in ('mac', 'movil'):
+            self.assertEqual(self.ping('ana', sid)['hosted_room']['room_id'], room['room_id'])
+        self.assertNotIn('hosted_room', self.ping('ana2', 'pc_2'))
+        control = {'room_id': room['room_id'], 'sid': 'movil', 'kind': 'chat', 'text': 'hola'}
+        self.assertEqual(self.post('/api/watch-party/control', 'ana', control).status_code, 200)
+        actions = [c['action'] for c in self.ping('ana', 'mac')['remote_commands']]
+        self.assertTrue(any(a.startswith('party_chat_') and 'hola' in a for a in actions))
+        self.assertEqual(self.post('/api/watch-party/control', 'ana', {**control, 'kind': 'lock_room', 'locked': True}).status_code, 200)
+        # Nadie puede hacerse pasar por la pantalla de otra persona.
+        for sid in ('mac', 'movil', 'pc_2'):
+            self.assertEqual(self.post('/api/watch-party/control', 'ana2', {**control, 'sid': sid}).status_code, 403)
+        self.assertEqual(self.post('/api/watch-party/leave', 'ana2', {'room_id': room['room_id'], 'sid': 'mac'}).status_code, 403)
+        self.assertTrue(self.post('/api/watch-party/leave', 'ana', {'room_id': room['room_id'], 'sid': 'movil'}).get_json()['closed'])
 
 
 if __name__ == '__main__':

@@ -1,4 +1,4 @@
-# Kraken Media Server: guía de usuario (`v5.0.2.44.23`)
+# Kraken Media Server: guía de usuario (`v5.0.2.44.24`)
 
 Esta guía explica cómo instalar Kraken, configurarlo y usar cada función. No necesitas saber programar.
 
@@ -18,13 +18,13 @@ Esta guía explica cómo instalar Kraken, configurarlo y usar cada función. No 
 - **Un disco con tus archivos:** interno, USB, SSD o de red.
 - **Espacio libre en el disco interno:** al menos 5 GB. Kraken lo usa de forma temporal cuando tiene que convertir un video.
 
-La versión `5.0.2.44.23` tiene instalador para Mac con Apple Silicon. En Windows se usa desde los scripts del proyecto o generando el `.exe` en ese equipo.
+La versión `5.0.2.44.24` tiene instalador para Mac con Apple Silicon. En Windows se usa desde los scripts del proyecto o generando el `.exe` en ese equipo.
 
 ## 1.2 Instalar el servidor
 
 ### En Mac
 1. Cierra Kraken si ya estaba abierto.
-2. Abre `Kraken_Media_Server_macOS_Apple-Silicon_v5.0.2.44.23.dmg` y arrastra **Kraken Media Server** a **Aplicaciones**. Si te pregunta, reemplaza la anterior: tus usuarios y ajustes no se borran.
+2. Abre `Kraken_Media_Server_macOS_Apple-Silicon_v5.0.2.44.24.dmg` y arrastra **Kraken Media Server** a **Aplicaciones**. Si te pregunta, reemplaza la anterior: tus usuarios y ajustes no se borran.
 3. Ábrela desde Aplicaciones, no desde el `.dmg`.
 4. Si macOS la bloquea la primera vez: **Ajustes del Sistema → Privacidad y seguridad → Abrir de todos modos**.
 
@@ -321,13 +321,18 @@ En el navegador caben hasta 500 canciones. El video todavía no se puede descarg
 
 ## 2.8 Tus dispositivos y el control remoto
 
-Abre **Dispositivos** desde el botón del Radar o, en el celular, desde el menú **⋮** del reproductor.
+Abre el **Radar**: es el botón de arriba con los usuarios en línea. También se abre desde el icono de dispositivos del reproductor de música.
 
 - **Tu lista:** cada cuenta conserva sus dispositivos aunque estén apagados. Puedes cambiarles el nombre o quitarlos.
-- **Controlar otro dispositivo:** pausa, salta, cambia de canción o episodio, audio, subtítulos y volumen.
+- **Controlar otro dispositivo:** tócalo en la lista. Con video se abre el control remoto: pausa, saltos, episodio, audio, subtítulos y volumen.
+- **Con música,** el reproductor de abajo muestra lo que suena en el otro equipo y lo maneja: adelantar, siguiente, aleatorio, repetir, cola y volumen. Arriba dice **Controlas** y el nombre del dispositivo.
 - **Enviar algo:** manda un video o tu música con su cola a otra pantalla.
 - **Traer la reproducción aquí:** sigue en este equipo lo que sonaba en otro.
 - **Confirmación:** verás *Enviando*, *Recibido* o *No respondió*.
+
+**Vincular TV,** dentro del Radar, solo sirve para iniciar sesión en una pantalla con su código o su QR.
+
+**Dispositivos de otras personas:** solo el administrador los ve y los controla, y aparecen al abrir a esa persona en el Radar. Los demás usuarios solo ven quién está en línea y qué reproduce.
 
 Kraken debe estar abierto en el dispositivo que quieres controlar. En Roku no se puede cambiar el volumen, porque la TV no lo permite.
 
@@ -344,6 +349,10 @@ Kraken debe estar abierto en el dispositivo que quieres controlar. En Roku no se
    - **Entrada sin cuenta:** crea un enlace para amigos que no usan Kraken.
    - **Calidad de la Sala:** es la misma para todos.
 4. Pulsa **Abrir Sala Cineclub** y comparte el código, el enlace o el QR.
+
+**Desde el celular, con el video en otra pantalla:** si estás controlando la Mac o la Android TV, abre la Sala desde el celular. Toma la película y el minuto de esa pantalla, y desde el celular la administras y usas el chat.
+
+**Chat y reacciones:** los mensajes aparecen sobre el video, también a pantalla completa. En las TVs se leen, pero no se escriben.
 
 **Entrar a una Sala**
 - **Con cuenta:** menú **Salas de Cine**, o **Salas** en la barra inferior del celular. Si es privada, escribe su código.

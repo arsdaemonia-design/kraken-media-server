@@ -89,6 +89,10 @@ function initApp() {
                 currentMediaPath = currentTrack ? (currentTrack.path || '') : '';
             }
 
+            // Mientras la barra muestra lo de otro aparato, este no está reproduciendo nada.
+            const mirroring = playbackSnapshot.media_type !== 'video' && !playbackSnapshot.is_playing && Boolean(_getActiveRemoteTarget());
+            if (mirroring) currentSongTitle = currentArtistName = currentMediaPath = '';
+
             const isDedicatedSpeakerOrTv = playbackSnapshot.device_type === 'tv' ||
                 /tv|sala|comedor|soundbar|parlante|proyector/i.test(playbackSnapshot.device_name || '');
 
@@ -99,11 +103,14 @@ function initApp() {
                 song: currentSongTitle,
                 artist: currentArtistName,
                 path: currentMediaPath,
-                time: currentProgressTime,
-                duration: currentProgressDuration,
+                time: mirroring ? 0 : currentProgressTime,
+                duration: mirroring ? 0 : currentProgressDuration,
                 is_playing: playbackSnapshot.is_playing ? 'true' : 'false',
                 volume: playbackSnapshot.volume,
-                queue_length: playbackSnapshot.queue_length,
+                queue_length: mirroring ? 0 : playbackSnapshot.queue_length,
+                shuffle: isShuffleOn,
+                loop: loopMode,
+                muted: Boolean(audioElement?.muted),
                 current_index: playbackSnapshot.current_index,
                 library_mode: playbackSnapshot.library_mode,
                 device_name: playbackSnapshot.device_name,
@@ -148,6 +155,7 @@ function initApp() {
 
             if (Array.isArray(d.watch_party_rooms)) {
                 window.LAST_WATCH_PARTY_ROOMS = d.watch_party_rooms;
+                window.krkSyncHostedRoom?.(d.hosted_room || null);
                 if (typeof window.syncCinemaRoomsMenuBadges === 'function') {
                     window.syncCinemaRoomsMenuBadges();
                 }
@@ -161,7 +169,9 @@ function initApp() {
                     drawerBadge.textContent = String(Math.max(1, uniqueNames.size));
                 }
             }
-            if (d.controlled_target) {
+            krkPublishQueue(d.is_controlled);
+            // Una respuesta pedida justo antes de soltar el control no debe volver a tomarlo.
+            if (d.controlled_target && Date.now() - (window._krkUnlinkedAt || 0) > 4000) {
                 applyControlledTargetState(d.controlled_target);
             } else if (!window.KRAKEN_PLAYBACK_TARGET && !window._activeCineRemoteData?.targetSid) {
                 applyControlledTargetState(null);

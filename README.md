@@ -1,4 +1,4 @@
-# 🐙 Kraken Media Server (`v5.0.2.44.23`)
+# 🐙 Kraken Media Server (`v5.0.2.44.24`)
 
 Kraken es un servidor de medios para tu casa. Organiza tu **música, películas, series y anime**, y los reproduce en la computadora, el celular, Android TV y Roku. Tus archivos se quedan en tu disco.
 
@@ -10,10 +10,10 @@ Kraken es un servidor de medios para tu casa. Organiza tu **música, películas,
 
 | Parte | Versión | Archivo |
 | :--- | :--- | :--- |
-| Servidor, web y app de Mac (Apple Silicon) | `5.0.2.44.23` | `Kraken_Media_Server_macOS_Apple-Silicon_v5.0.2.44.23.dmg` |
-| Android TV y Google TV | `5.0.2.44.22` | `KrakenTV.apk` (`KrakenMS.apk` es la misma app) |
-| Teléfono Android | `5.0.2.44.22` | `KrakenMobile.apk` |
-| Roku | `5.0.49` | `KrakenRoku.zip` |
+| Servidor, web y app de Mac (Apple Silicon) | `5.0.2.44.24` | `Kraken_Media_Server_macOS_Apple-Silicon_v5.0.2.44.24.dmg` |
+| Android TV y Google TV | `5.0.2.44.24` | `KrakenTV.apk` (`KrakenMS.apk` es la misma app) |
+| Teléfono Android | `5.0.2.44.24` | `KrakenMobile.apk` |
+| Roku | `5.0.50` | `KrakenRoku.zip` |
 | Windows | Se genera en un PC con Windows | `generar_exe_windows.bat` |
 
 La Mac o el PC es el servidor de todo lo demás: actualízalo primero.
@@ -81,6 +81,8 @@ La Mac o el PC es el servidor de todo lo demás: actualízalo primero.
 
 **Dispositivos**
 - Cada cuenta conserva su lista de dispositivos, aunque estén apagados. Se pueden renombrar y quitar.
+- La lista está en el Radar, y **Vincular TV** solo conecta pantallas. Solo el administrador ve y controla los dispositivos de otras personas.
+- El reproductor de música muestra y maneja lo que suena en el dispositivo controlado.
 - El control remoto confirma si la orden llegó.
 - Se puede mandar un video en un minuto concreto, o música con su cola.
 
@@ -93,6 +95,8 @@ La Mac o el PC es el servidor de todo lo demás: actualízalo primero.
 - Enlaces temporales también para películas y episodios.
 - Salas públicas o privadas, con código de 6 caracteres y entrada sin cuenta en `/sala/<código>`.
 - Una sola conversión de video para toda la Sala.
+- El chat y las reacciones aparecen sobre el video, también a pantalla completa y en Roku.
+- Se puede abrir desde el celular la Sala del video que se ve en otra pantalla.
 - Quien organiza puede cerrar la puerta, expulsar, pasar el control y cambiar de película.
 
 **Seguridad**
@@ -255,7 +259,7 @@ En iPhone se usa la web, con **Agregar a pantalla de inicio**.
 
 | Qué | Cómo |
 | :--- | :--- |
-| App de Mac (`.dmg`) | `bash generar_dmg_mac.command 5.0.2.44.23` |
+| App de Mac (`.dmg`) | `bash generar_dmg_mac.command 5.0.2.44.24` |
 | App de Windows (`.exe`) | `generar_exe_windows.bat`, en Windows |
 | Android TV y teléfono | `bash generar_apk_android.command` |
 | Roku | `KrakenRoku.zip` contiene la carpeta `KrakenRoku/` empaquetada |

@@ -10,6 +10,12 @@ Kraken es un servidor multimedia local con modo online/offline. Permite:
 - Acceso via LAN o Cloudflare tunnel
 
 ## Versión Actual
+- **v5.0.2.44.24** (2026-12-26, Roku build 50)
+  - La lista fija de dispositivos está en el Radar; **Vincular TV** solo conecta pantallas.
+  - Solo el administrador ve y controla dispositivos de otras personas.
+  - El reproductor de música refleja y maneja lo que suena en el dispositivo controlado.
+  - El chat y las reacciones de las Salas aparecen sobre el video, también en pantalla completa y en Roku.
+  - Una Sala abierta desde el celular toma el video de la pantalla que controla.
 - **v5.0.2.44.23** (2026-12-26)
   - Los archivos temporales de video se borran también al cerrar la pestaña o salir de un enlace compartido.
   - Con menos de 5 GB libres no se empiezan conversiones nuevas y se muestra un aviso.

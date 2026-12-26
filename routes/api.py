@@ -1496,10 +1496,8 @@ def remote_control():
 
             if target_data and not is_social_action:
                 t_email = (target_data.get('email') or '').lower().strip()
-                s_email = (jwt_payload.get('email') if jwt_payload else '').lower().strip()
-                is_admin = bool((jwt_payload and jwt_payload.get('is_superadmin')) or is_pin_admin)
-
-                if not is_admin and (not s_email or (t_email and s_email != t_email)):
+                s_email = ((jwt_payload.get('email') if jwt_payload else '') or '').lower().strip()
+                if not is_pin_admin and (not s_email or s_email != t_email):
                     return jsonify({'status': 'error', 'msg': 'No tienes permisos para controlar este dispositivo'}), 403
 
             if not target_data and not is_social_action:
@@ -1625,6 +1623,32 @@ def forget_device():
     return jsonify({'ok': True})
 
 
+@api_bp.route('/api/devices/queue', methods=['GET', 'POST'])
+def device_queue():
+    """La cola de un aparato: la publica él mismo y solo la leen su dueño y el administrador."""
+    email = (get_user_from_request(request) or '').strip().lower()
+    if not email:
+        return jsonify({'ok': False, 'error': 'Inicia sesión'}), 401
+    body = request.get_json(silent=True) if request.method == 'POST' else None
+    body = body if isinstance(body, dict) else {}
+    sid = str(body.get('sid') or request.args.get('sid') or '')
+    allowed = request.method == 'GET' and _is_request_superadmin()
+    with USERS_LOCK:
+        data = ACTIVE_USERS.get(sid)
+        if not data or not (allowed or (data.get('email') or '').strip().lower() == email):
+            return jsonify({'ok': False, 'error': 'Ese dispositivo no está en tu cuenta'}), 404
+        if request.method == 'GET':
+            queue = data.get('queue') or {'rev': '', 'items': []}
+            return jsonify({'ok': True, **queue})
+        items = body.get('items')
+        items = [i for i in (items if isinstance(items, list) else []) if isinstance(i, dict) and i.get('path')][:100]
+        data['queue'] = {
+            'rev': str(body.get('rev') or '')[:40],
+            'items': [{k: str(i.get(k) or '')[:500] for k in ('path', 'title', 'artist')} for i in items],
+        }
+    return jsonify({'ok': True})
+
+
 @api_bp.route('/device/control/link', methods=['POST'])
 def link_remote_controller():
     is_expired, exp_msg = _get_token_expiry_status(request)
@@ -1658,11 +1682,11 @@ def link_remote_controller():
         target_data = dict(ACTIVE_USERS[target_sid])
 
         # Seguridad: Solo permitir control remoto a dispositivos de la misma cuenta o por el SuperAdmin
-        c_email = (jwt_payload.get('email') if jwt_payload else (controller_data.get('email') or '')).lower().strip()
+        c_email = ((jwt_payload.get('email') if jwt_payload else '') or '').lower().strip()
         t_email = (target_data.get('email') or '').lower().strip()
-        is_admin = bool((jwt_payload and jwt_payload.get('is_superadmin')) or is_pin_admin)
+        own_controller = (controller_data.get('email') or '').lower().strip() == c_email
 
-        if not is_admin and (not c_email or (t_email and c_email != t_email)):
+        if not is_pin_admin and (not c_email or c_email != t_email or not own_controller):
             return jsonify({'ok': False, 'error': 'No tienes permisos para controlar este dispositivo'}), 403
 
         REMOTE_CONTROL_LINKS[controller_sid] = target_sid
@@ -5717,6 +5741,38 @@ def borrar():
         print(f"Error borrando: {e}")
         return jsonify({"ok": False, "error": str(e)}), 400
 
+_DEVICE_ONLY_FIELDS = ('email', 'device_name', 'device_type', 'volume', 'queue_length', 'current_index', 'library_mode',
+                       'shuffle', 'loop', 'muted', 'queue_rev')
+
+
+def _mirror_state(data):
+    """Lo que necesita la barra de quien controla este aparato: modos, versión de la cola y antigüedad del dato."""
+    return {
+        'shuffle': data.get('shuffle', ''), 'loop': data.get('loop', ''), 'muted': data.get('muted', ''),
+        'queue_rev': (data.get('queue') or {}).get('rev', ''),
+        'age': round(max(0.0, time.time() - data.get('last_ping', 0)), 1),
+    }
+
+
+def _hide_other_peoples_devices(online):
+    """
+    Para quien no administra: de los demás solo se ve quién está y qué reproduce (Jam, mensajes y salas lo usan),
+    no con qué aparatos. Las pantallas sin cuenta no son de nadie conocido y no se listan.
+    """
+    visible = [u for u in online if u['is_own']]
+    people = {}
+    for u in online:
+        if not u['is_own'] and u['email']:
+            people.setdefault(u['email'].strip().lower(), []).append(u)
+    for sessions in people.values():
+        for u in [u for u in sessions if u['song']] or sessions[-1:]:
+            hidden = dict(u)
+            hidden.update({k: '' for k in _DEVICE_ONLY_FIELDS})
+            hidden['is_speaker'] = False
+            visible.append(hidden)
+    return visible
+
+
 @api_bp.route('/status')
 def status():
     try:
@@ -5747,6 +5803,7 @@ def status():
         device_name = request.args.get('device_name', '')
         device_type = request.args.get('device_type', '')
         current_media_type = request.args.get('media_type', '')
+        play_modes = {k: request.args.get(k, '')[:8] for k in ('shuffle', 'loop', 'muted')}
 
         if is_playing_param == '':
             is_playing = bool(current_song)
@@ -5890,6 +5947,15 @@ def status():
                     if conn:
                         conn.close()
 
+        # Una pantalla activa no cambia de dueño: con su identificador, otra cuenta podría apropiársela y manejarla.
+        if session_id:
+            with USERS_LOCK:
+                owner = ACTIVE_USERS.get(session_id) or {}
+                owner_email = (owner.get('email') or '').strip().lower()
+                if (owner_email and owner_email != (db_email or '').strip().lower()
+                        and time.time() - owner.get('last_ping', 0) <= 25):
+                    session_id = None
+
         # 3. ACTUALIZAR ESTADO EN MEMORIA (Para velocidad)
         client_ip_now = _get_client_ip()
         should_log_tv_audio = False
@@ -5932,6 +5998,8 @@ def status():
                     'device_type': device_type,
                     'media_type': current_media_type,
                     'ip': client_ip_now,
+                    'queue': prev_state.get('queue'),
+                    **play_modes,
                 }
             if auth_email:
                 try:
@@ -5958,6 +6026,8 @@ def status():
         # 4. PREPARAR LISTA
         online_list = []
         linked_target = None
+        sees_all_devices = _is_request_superadmin()
+        own_email = (auth_email or db_email or '').strip().lower()
         with USERS_LOCK:
             for sid, data in ACTIVE_USERS.items():
                 online_list.append({
@@ -5969,6 +6039,7 @@ def status():
                     'initial': data['initial'],
                     'is_speaker': data['is_speaker'],
                     'is_me': (sid == session_id),
+                    'is_own': sid == session_id or bool(own_email and (data.get('email') or '').strip().lower() == own_email),
                     'song': data.get('song', ''),
                     'artist': data.get('artist', ''),
                     'path': data.get('path', ''),
@@ -5981,13 +6052,15 @@ def status():
                     'library_mode': data.get('library_mode', ''),
                     'device_name': devices.custom_name(data.get('email'), sid) or data.get('device_name', ''),
                     'device_type': data.get('device_type', ''),
-                    'media_type': data.get('media_type', '')
+                    'media_type': data.get('media_type', ''),
+                    **_mirror_state(data)
                 })
 
             if session_id and session_id in REMOTE_CONTROL_LINKS:
                 target_sid = REMOTE_CONTROL_LINKS.get(session_id)
                 target_data = ACTIVE_USERS.get(target_sid)
-                if target_data:
+                if target_data and (sees_all_devices or (
+                        own_email and (target_data.get('email') or '').strip().lower() == own_email)):
                     linked_target = {
                         'session_id': target_sid,
                         'name': target_data.get('name', ''),
@@ -6003,15 +6076,20 @@ def status():
                         'queue_length': target_data.get('queue_length', '0'),
                         'current_index': target_data.get('current_index', '0'),
                         'library_mode': target_data.get('library_mode', ''),
-                        'media_type': target_data.get('media_type', '')
+                        'media_type': target_data.get('media_type', ''),
+                        **_mirror_state(target_data)
                     }
                 else:
                     REMOTE_CONTROL_LINKS.pop(session_id, None)
+
+        if not sees_all_devices:
+            online_list = _hide_other_peoples_devices(online_list)
 
         response = progress_status.copy()
         response['last_command'] = LAST_ALEXA_COMMAND
         response['online_users'] = online_list
         response['controlled_target'] = linked_target
+        response['is_controlled'] = bool(session_id) and session_id in list(REMOTE_CONTROL_LINKS.values())
         response['rescan_status'] = dict(state.RESCAN_STATUS)
 
         # Sincronizar progreso de salas activas del anfitrión y exponer Salas Públicas en el Radar
@@ -6026,6 +6104,8 @@ def status():
                         pass
                     room['is_playing'] = bool(is_playing)
                     room['updated_at'] = time.time()
+                if session_id and room.get('host_sid') in (session_id, REMOTE_CONTROL_LINKS.get(session_id)):
+                    response['hosted_room'] = _serialize_watch_party_room(room)
                 if room.get('mode') == 'room':
                     if room.get('is_adult') and not can_see_adult_rooms:
                         continue
@@ -11916,6 +11996,23 @@ def _revoke_room_guest_tokens(room_id, target_sid=None):
     return len(revoked)
 
 
+def _sid_is_usable_by_requester(sid):
+    """Nadie actúa en una sala en nombre de la pantalla de otra persona; el administrador sí puede."""
+    with USERS_LOCK:
+        owner = ((ACTIVE_USERS.get(sid) or {}).get('email') or '').strip().lower()
+    if not owner:
+        return True
+    return owner == (get_user_from_request(request) or '').strip().lower() or _is_request_superadmin()
+
+
+def _room_actor_sid(room, sid):
+    """Quien maneja a distancia la pantalla anfitriona (el teléfono que controla la Mac) actúa como ella."""
+    host_sid = room.get('host_sid')
+    if sid not in (room.get('members') or {}) and REMOTE_CONTROL_LINKS.get(sid) == host_sid and _sid_is_usable_by_requester(host_sid):
+        return host_sid
+    return sid
+
+
 def _fanout_watch_party_command(room, action_str, from_name, from_sid='', exclude_sids=()):
     excluded = set(exclude_sids or ())
     members_map = room.get('members') or {}
@@ -12012,7 +12109,7 @@ def _validate_guest_token(code, guest_token):
     """Valida code + guest_token para endpoints Cineclub y retorna (room, guest_entry, err_resp)."""
     gt = str(guest_token or '').strip()
     if not gt or state.is_stream_key_revoked(f"wp_guest:{gt}"):
-        return None, None, (jsonify({'ok': False, 'kicked': True, 'error': 'Sesión de invitado inválida o revocada'}), 403)
+        return None, None, (jsonify({'ok': False, 'kicked': True, 'error': 'La sala se cerró o ya no tienes acceso'}), 403)
     with state.WATCH_PARTY_LOCK:
         gd = state.WATCH_PARTY_GUEST_TOKENS.get(gt)
         if not gd:
@@ -12038,6 +12135,8 @@ def watch_party_create():
     host_sid = str(data.get('host_sid') or '').strip()
     if not host_sid:
         return jsonify({'ok': False, 'error': 'host_sid requerido'}), 400
+    if not _sid_is_usable_by_requester(host_sid):
+        return jsonify({'ok': False, 'error': 'Ese dispositivo no está en tu cuenta'}), 403
 
     mode = str(data.get('mode') or 'invite').strip().lower()
     if mode not in ('invite', 'room'):
@@ -12633,6 +12732,8 @@ def watch_party_leave():
     sid = str(data.get('sid') or '').strip()
     if not sid:
         return jsonify({'ok': False, 'error': 'sid requerido'}), 400
+    if not _sid_is_usable_by_requester(sid):
+        return jsonify({'ok': False, 'error': 'Ese dispositivo no está en tu cuenta'}), 403
 
     closed_room = None
     left_room = None
@@ -12650,7 +12751,7 @@ def watch_party_leave():
         for room in target_rooms:
             r_id = room.get('room_id')
             members = room.get('members') or {}
-            if sid == room.get('host_sid'):
+            if _room_actor_sid(room, sid) == room.get('host_sid'):
                 actor_name = room.get('host_name', 'El organizador')
                 closed_room = dict(room)
                 closed_room['members'] = dict(members)
@@ -12702,6 +12803,8 @@ def watch_party_control():
     allowed_kinds = ('sync', 'stream_changed', 'settings', 'chat', 'kick', 'lock_room', 'transfer_host', 'change_media', 'resync_all')
     if not room_id or not sid or kind not in allowed_kinds:
         return jsonify({'ok': False, 'error': 'Parámetros inválidos'}), 400
+    if not _sid_is_usable_by_requester(sid):
+        return jsonify({'ok': False, 'error': 'Ese dispositivo no está en tu cuenta'}), 403
 
     host_only_kinds = ('stream_changed', 'settings', 'kick', 'lock_room', 'transfer_host', 'change_media', 'resync_all')
     kicked_target_sid = None
@@ -12715,11 +12818,12 @@ def watch_party_control():
         if not room:
             return jsonify({'ok': False, 'error': 'La sala ya no existe'}), 404
         members = room.get('members') or {}
-        if sid not in members:
+        actor_sid = _room_actor_sid(room, sid)
+        if actor_sid not in members:
             return jsonify({'ok': False, 'error': 'No perteneces a esta sala'}), 403
 
-        is_host = (sid == room.get('host_sid'))
-        sender_name = str(data.get('sender_name') or members[sid].get('name') or 'Participante').strip()
+        is_host = (actor_sid == room.get('host_sid'))
+        sender_name = str(data.get('sender_name') or members[actor_sid].get('name') or 'Participante').strip()
 
         if kind in host_only_kinds and not is_host:
             return jsonify({'ok': False, 'error': 'Solo el organizador puede ejecutar esta acción'}), 403
