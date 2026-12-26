@@ -10,6 +10,21 @@ Kraken es un servidor multimedia local con modo online/offline. Permite:
 - Acceso via LAN o Cloudflare tunnel
 
 ## Versión Actual
+- **v5.0.2.44.25** (2026-12-26)
+  - Reproductor de música a pantalla completa rediseñado: portada más grande, barra superior fija y sin barras de desplazamiento a la vista.
+  - La letra se ve mucho más grande, en el reproductor y a pantalla completa, y tocar un verso salta a él también al controlar otro aparato.
+  - Tarjeta para historia: versos a gran tamaño (de 1 a 6), logo de Kraken y botones de descargar y compartir siempre visibles.
+  - **Estado del servidor** sustituye al Dashboard: avisos, lo más reproducido en 7 días y la fecha en la actividad. Con el disco desconectado ya no muestra el espacio de otro disco.
+  - Código en dos pasos por cuenta, con códigos de recuperación, y registro de accesos para el administrador.
+  - Cambiar la contraseña pide la actual.
+  - **Poner la biblioteca al día** reúne los etiquetadores en un solo panel, con progreso y botón para detener. Dos procesos ya no se pisan.
+  - Las playlists pueden empezar con favoritas, lo más escuchado, un género o un artista.
+  - Adornos de temporada nuevos, con movimiento propio en cada una.
+  - Panel de descargas rediseñado: resultados más claros, progreso siempre visible y botón Descargar fijo, también en el celular.
+  - Descargas: reintentos automáticos, nunca se guarda un video incompleto, errores explicados en español y vuelta atrás si una actualización de motores falla.
+  - Al completar videos, los títulos +18 se ocultan en el momento.
+  - Corregir géneros respeta las canciones bloqueadas, conserva la fecha de las canciones y se detiene si no hay internet.
+  - Sincronizar avisa si el disco de la biblioteca no está conectado.
 - **v5.0.2.44.24** (2026-12-26, Roku build 50)
   - La lista fija de dispositivos está en el Radar; **Vincular TV** solo conecta pantallas.
   - Solo el administrador ve y controla dispositivos de otras personas.

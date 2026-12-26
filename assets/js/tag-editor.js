@@ -963,14 +963,14 @@ async function autoCompletarGeneros() {
       </div>
       <label class="block text-xs font-semibold text-zinc-300 mb-1.5 uppercase tracking-wider">Modo</label>
       <select id="genre-mode" class="w-full bg-zinc-900 border border-white/10 text-white text-sm rounded-lg p-2.5 mb-3 outline-none focus:border-emerald-500">
-        <option value="missing_and_junk">Limpiar basura, duplicados y completar faltantes (Recomendado)</option>
-        <option value="normalize_only">Solo unificar géneros duplicados — sin internet</option>
-        <option value="full_audit">Re-etiquetar toda la biblioteca</option>
-        <option value="repair_covers">🖼️ Reparar carátulas faltantes (iTunes + Deezer · incrusta en MP3/M4A)</option>
+        <option value="missing_and_junk">Completar los que faltan y unir repetidos (recomendado)</option>
+        <option value="normalize_only">Solo unir géneros repetidos, sin internet</option>
+        <option value="full_audit">Volver a etiquetar toda la biblioteca</option>
+        <option value="repair_covers">Buscar portadas que faltan (iTunes y Deezer)</option>
       </select>
       <label class="flex items-center gap-2 text-xs text-zinc-300 mb-4 cursor-pointer select-none">
         <input id="genre-write-files" type="checkbox" checked class="accent-emerald-500">
-        <span>Escribir también en archivos físicos (.mp3 / .m4a)</span>
+        <span>Guardar también dentro de cada canción</span>
       </label>
       <div id="genre-progress" class="hidden text-xs text-zinc-300 mb-4 bg-black/40 border border-white/10 rounded-xl p-3">
         <div class="flex items-center justify-between mb-1.5 gap-2">
@@ -1170,161 +1170,3 @@ async function autoCompletarGeneros() {
     } catch (_) { /* ignorar error de consulta inicial */ }
 }
 
-// 3. Función para Auto-Tag de Videos (TMDB)
-/**
- * `autoCompletarVideos()`
- * Inicia el etiquetado automático de películas y series con metadatos de TMDB y extracción de subtítulos.
- */
-async function autoCompletarVideos() {
-    if (!confirm("Esto buscará metadata de TMDB para tus videos y descargará carátulas automáticamente. ¿Deseas continuar?")) return;
-
-    if (!ensureAdmin()) return;
-
-    // Mostrar barra de progreso
-    const progressContainer = document.getElementById('rescan-progress-container');
-    const progressBar = document.getElementById('rescan-progress-bar');
-    const percentText = document.getElementById('rescan-percent-text');
-    const stageText = document.getElementById('rescan-stage-text');
-    const messageText = document.getElementById('rescan-message');
-    if (progressContainer) progressContainer.classList.remove('hidden');
-
-    showToast("🔍 Buscando en TMDB...", "info");
-
-    const btn = document.getElementById('btn-autotag-video');
-    if (btn) btn.disabled = true;
-
-    let pollInterval = null;
-
-    // Polling de progreso
-    /**
-     * `pollProgress()`
-     * Consulta `/estado` periódicamente para actualizar la barra de progreso de tareas en segundo plano.
-     */
-    async function pollProgress() {
-        try {
-            const res = await fetch('/estado');
-            const data = await res.json();
-            const status = data.rescan_status;
-
-            if (status && status.active && (status.stage === 'auto_tag' || status.stage === 'subtitles')) {
-                const percent = status.percent || 0;
-                if (progressBar) progressBar.style.width = percent + '%';
-                if (percentText) percentText.textContent = percent + '%';
-                if (stageText) stageText.textContent = status.stage === 'subtitles' ? 'Extrayendo Subtítulos SRT...' : 'Auto-Tag TMDB...';
-                if (messageText) messageText.textContent = status.message || '';
-            }
-        } catch (e) {
-            console.error('Error polling progress:', e);
-        }
-    }
-
-    try {
-        // Iniciar polling cada 500ms
-        pollInterval = setInterval(pollProgress, 500);
-
-        const res = await fetch('/api/auto_tag_library_videos', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({})
-        });
-        const data = await res.json();
-
-        // Detener polling
-        if (pollInterval) clearInterval(pollInterval);
-
-        // Consultar progreso final
-        await pollProgress();
-
-        if (data.processed !== undefined) {
-            showToast(`✅ TMDB: ${data.found || 0}/${data.processed}, Posters: ${data.series_posters || 0}, Subtítulos SRT: ${data.subtitles_extracted || 0}`, "success");
-            // Recargar biblioteca para ver los cambios
-            setTimeout(() => cargarLib(true), 2000);
-        } else if (data.error) {
-            clearPinIfInvalid(data.error);
-            showToast("Error: " + data.error, "error");
-        }
-    } catch (e) {
-        showToast("Error en auto-tag de videos", "error");
-        console.error(e);
-    } finally {
-        // Detener polling si sigue activo
-        if (pollInterval) clearInterval(pollInterval);
-
-        // Ocultar barra de progreso después de un momento
-        setTimeout(() => {
-            if (progressContainer) progressContainer.classList.add('hidden');
-        }, 3000);
-
-        if (btn) btn.disabled = false;
-    }
-}
-
-window.repararClasificacionesNinos = async function () {
-    if (!ensureAdmin()) return;
-
-    const progressContainer = document.getElementById('rescan-progress-container');
-    const progressBar = document.getElementById('rescan-progress-bar');
-    const percentText = document.getElementById('rescan-percent-text');
-    const stageText = document.getElementById('rescan-stage-text');
-    const messageText = document.getElementById('rescan-message');
-    if (progressContainer) progressContainer.classList.remove('hidden');
-
-    showToast("👶 Normalizando y clasificando catálogo para Modo Niños...", "info");
-    const btn = document.getElementById('btn-repair-kids');
-    const btnModal = document.getElementById('btn-repair-kids-modal');
-    if (btn) btn.disabled = true;
-    if (btnModal) btnModal.disabled = true;
-
-    let pollInterval = null;
-    async function pollKidProgress() {
-        try {
-            const r = await fetch('/estado');
-            const d = await r.json();
-            const st = d.rescan_status;
-            if (st && st.active && st.stage === 'kid_classify') {
-                const pct = st.percent || 0;
-                if (progressBar) progressBar.style.width = pct + '%';
-                if (percentText) percentText.textContent = pct + '%';
-                if (stageText) stageText.textContent = 'Clasificando Modo Niños...';
-                if (messageText) messageText.textContent = st.message || '';
-            }
-        } catch (_) {}
-    }
-
-    try {
-        pollInterval = setInterval(pollKidProgress, 500);
-        const hdrs = Object.assign(
-            { 'Content-Type': 'application/json' },
-            (window.krakenAuth && typeof window.krakenAuth.headers === 'function') ? window.krakenAuth.headers() : {}
-        );
-        const res = await fetch('/api/admin/repair_kid_classifications', {
-            method: 'POST',
-            headers: hdrs,
-            body: JSON.stringify({})
-        });
-        const data = await res.json();
-        if (pollInterval) clearInterval(pollInterval);
-        await pollKidProgress();
-
-        if (res.ok && data && data.ok) {
-            showToast(
-                `👶 Modo Niños listo: ${data.tmdb_updated || 0} de TMDB, ${data.normalized || 0} normalizados · ${data.kid_safe_videos || 0} títulos aptos`,
-                "success"
-            );
-            if (typeof cargarLib === 'function') setTimeout(() => cargarLib(true), 800);
-        } else {
-            if (typeof clearPinIfInvalid === 'function' && data && data.error) clearPinIfInvalid(data.error);
-            showToast((data && data.error) || "Error clasificando Modo Niños", "error");
-        }
-    } catch (e) {
-        console.error(e);
-        showToast("Error ejecutando clasificación de Modo Niños", "error");
-    } finally {
-        if (pollInterval) clearInterval(pollInterval);
-        setTimeout(() => {
-            if (progressContainer) progressContainer.classList.add('hidden');
-        }, 3000);
-        if (btn) btn.disabled = false;
-        if (btnModal) btnModal.disabled = false;
-    }
-};

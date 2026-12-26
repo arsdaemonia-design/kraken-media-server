@@ -30,16 +30,127 @@ async function crearCarpeta() {
         showToast('Error creando la carpeta', 'error');
     }
 }
+/** Canciones para empezar una playlist, según lo elegido en el diálogo. */
+function _playlistSeed(source, value, limit) {
+    const songs = (libData?.files || []).filter(f => f.type === 'audio' && !f.is_adult);
+    const plays = f => Number(f.play_count || 0);
+    let list = [];
+    if (source === 'favorites') list = songs.filter(f => Number(f.rating || 0) >= 1);
+    else if (source === 'top') list = songs.filter(f => plays(f) > 0);
+    else if (source === 'genre' || source === 'artist') list = songs.filter(f => String(f[source] || '').trim() === value);
+    if (source !== 'top') {
+        // Barajar antes de ordenar: las que nunca han sonado no salen siempre en el mismo orden
+        for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+    }
+    if (source !== 'genre') list.sort((x, y) => plays(y) - plays(x));
+    return list.slice(0, limit).map(f => f.path);
+}
+
+/** Valores de `field` con más canciones, para el desplegable. */
+function _playlistGroups(field) {
+    const count = new Map();
+    (libData?.files || []).forEach(f => {
+        const v = f.type === 'audio' && !f.is_adult ? String(f[field] || '').trim() : '';
+        if (v) count.set(v, (count.get(v) || 0) + 1);
+    });
+    return [...count].filter(([, n]) => n > 1).sort((x, y) => y[1] - x[1]).slice(0, 200);
+}
+
 /**
- * `crearPlaylist()`
- * Solicita el nombre y crea una nueva lista de reproducción vacía.
+ * `crearPlaylist(paths)`
+ * Diálogo para crear una playlist vacía, con canciones ya elegidas (`paths`) o a partir de la biblioteca.
  */
-async function crearPlaylist() { const name = prompt("Nombre de la Playlist:"); if (name) { await fetch('/playlist/create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, owner: window.MY_EMAIL }) }); cargarLib(); } }
+function crearPlaylist(paths) {
+    const picked = Array.isArray(paths) ? paths : [];
+    const esc = escapeHtml;
+    const options = picked.length
+        ? [['picked', picked.length === 1 ? 'La canción elegida' : `Las ${picked.length} elegidas`]]
+        : [['empty', 'Vacía'], ['favorites', 'Mis favoritas'], ['top', 'Más escuchadas'], ['genre', 'Un género'], ['artist', 'Un artista']];
+    return new Promise(resolve => {
+        let created = null;
+        const d = window.krkDialog('playlist-create', `
+            <form>
+                <h3 class="text-lg font-bold text-white mb-4">Nueva playlist</h3>
+                <input name="name" maxlength="80" autocomplete="off" aria-label="Nombre" placeholder="Nombre"
+                    class="w-full bg-black/50 border border-white/15 rounded-xl px-4 py-3 text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500">
+                <div class="text-sm font-semibold text-zinc-300 mt-4 mb-2">Empezar con</div>
+                <div class="flex flex-wrap gap-2">${options.map(([v, t], i) => `
+                    <label class="cursor-pointer"><input type="radio" name="source" value="${v}" ${i ? '' : 'checked'} class="peer sr-only">
+                    <span class="block px-3 py-2 rounded-lg text-sm font-semibold bg-white/5 text-zinc-300 border border-white/10 peer-checked:bg-emerald-600 peer-checked:text-white peer-checked:border-emerald-500 peer-focus-visible:ring-2 peer-focus-visible:ring-white">${t}</span></label>`).join('')}
+                </div>
+                <div data-extra class="hidden flex gap-2 mt-3">
+                    <select name="value" aria-label="Elegir" class="hidden min-w-0 flex-1 bg-[#121620] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white"></select>
+                    <select name="limit" aria-label="Cuántas canciones" class="bg-[#121620] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white">
+                        <option value="25">25 canciones</option><option value="50" selected>50 canciones</option><option value="100">100 canciones</option><option value="500">Hasta 500</option></select>
+                </div>
+                <p data-count class="text-sm text-zinc-400 mt-3 min-h-[1.25rem]"></p>
+                <p data-error role="alert" class="hidden text-sm text-red-400"></p>
+                <div class="flex justify-end gap-2 mt-4">
+                    <button type="button" data-close class="px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-200 text-sm font-bold transition">Cancelar</button>
+                    <button type="submit" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-bold transition">Crear</button>
+                </div>
+            </form>`, () => resolve(created));
+        const form = d.box.querySelector('form'), el = form.elements, err = d.box.querySelector('[data-error]');
+        let seed = picked, touched = false;
+        const update = refill => {
+            const source = el.source.value, grouped = source === 'genre' || source === 'artist';
+            d.box.querySelector('[data-extra]').classList.toggle('hidden', source === 'empty' || source === 'picked');
+            el.value.classList.toggle('hidden', !grouped);
+            if (grouped && refill) el.value.innerHTML = _playlistGroups(source).map(([v, n]) => `<option value="${esc(v)}">${esc(v)} (${n})</option>`).join('');
+            if (source !== 'picked') seed = source === 'empty' ? [] : _playlistSeed(source, el.value.value, Number(el.limit.value));
+            if (!touched) el.name.value = { favorites: 'Mis favoritas', top: 'Lo que más escucho', genre: el.value.value, artist: el.value.value }[source] || '';
+            d.box.querySelector('[data-count]').textContent = source === 'empty' ? '' : (seed.length ? `Añadirá ${seed.length} ${seed.length === 1 ? 'canción' : 'canciones'}` : 'No hay canciones así todavía');
+        };
+        el.name.addEventListener('input', () => { touched = Boolean(el.name.value); });
+        form.querySelectorAll('[name=source]').forEach(r => r.addEventListener('change', () => update(true)));
+        el.value.addEventListener('change', () => update());
+        el.limit.addEventListener('change', () => update());
+        form.addEventListener('submit', async e => {
+            e.preventDefault();
+            const btn = form.querySelector('[type=submit]');
+            btn.disabled = true;
+            err.classList.add('hidden');
+            try {
+                const res = await fetch('/playlist/create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: el.name.value, paths: seed, owner: window.MY_EMAIL }) });
+                const data = await res.json().catch(() => ({}));
+                if (!data.ok) throw new Error(data.error || 'No se pudo crear la playlist');
+                created = data.name;
+                d.close();
+                showToast(data.added ? `"${data.name}" creada con ${data.added} ${data.added === 1 ? 'canción' : 'canciones'}` : `"${data.name}" creada`, 'success');
+                await cargarLib();
+                if (!picked.length && libData?.playlists?.[data.name]) abrirPlaylist(data.name);
+            } catch (ex) {
+                err.textContent = ex.message;
+                err.classList.remove('hidden');
+                btn.disabled = false;
+            }
+        });
+        update(true);
+        el.name.focus();
+    });
+}
+
+/** Desde "Añadir a playlist": crea una nueva con lo que se iba a añadir. */
+async function crearPlaylistConPendientes() {
+    const temp = Array.isArray(window.tempPlaylistPaths) && window.tempPlaylistPaths.length ? window.tempPlaylistPaths : null;
+    const paths = fileToPlaylist ? [fileToPlaylist] : (temp || Array.from(selectedFiles));
+    const fromSelection = !fileToPlaylist && !temp;
+    closePlaylistModal();
+    if (await crearPlaylist(paths) && fromSelection) cancelSelection();
+}
+
 /**
  * `renamePlaylist(oldName)`
  * Cambia el nombre de una lista de reproducción existente.
  */
-async function renamePlaylist(oldName) { const newName = prompt("Nuevo nombre para " + oldName + ":", oldName); if (newName && newName !== oldName) { await fetch('/playlist/rename', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ old_name: oldName, new_name: newName, owner: window.MY_EMAIL }) }); cargarLib(); } }
+async function renamePlaylist(oldName) {
+    const newName = (prompt("Nuevo nombre para " + oldName + ":", oldName) || '').trim();
+    if (!newName || newName === oldName) return;
+    const res = await fetch('/playlist/rename', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ old_name: oldName, new_name: newName, owner: window.MY_EMAIL }) });
+    const data = await res.json().catch(() => ({}));
+    if (!data.ok) { showToast(data.error || 'No se pudo cambiar el nombre', 'error'); return; }
+    cargarLib();
+}
 /**
  * `deletePlaylist(name)`
  * Elimina una lista de reproducción tras confirmar con el usuario.
@@ -413,10 +524,16 @@ function openPlaylistModal(path, mode = 'add') {
     const isBatch = !path && (selectedFiles.size > 0 || (Array.isArray(window.tempPlaylistPaths) && window.tempPlaylistPaths.length > 0));
     const container = document.getElementById('playlist-options');
     container.innerHTML = '';
-    const lists = Object.keys(libData.playlists).sort();
+    const lists = Object.keys(libData.playlists).sort((x, y) => x.localeCompare(y, 'es', { sensitivity: 'base' }));
+    const removing = isBatch && mode === 'remove';
+    document.getElementById('playlist-modal-title').textContent = removing ? 'Quitar de playlist' : 'Añadir a playlist';
+    document.getElementById('playlist-modal-new').classList.toggle('hidden', removing);
+    const search = document.getElementById('playlist-modal-search');
+    search.value = '';
+    search.classList.toggle('hidden', lists.length < 8);
 
     if (lists.length === 0) {
-        container.innerHTML = '<p class="text-emerald-500 text-center text-xs">Crea una playlist primero</p>';
+        container.innerHTML = '<p class="text-zinc-400 text-center text-sm py-3">Todavía no tienes playlists</p>';
     } else {
         lists.forEach(pl => {
             let isInList = false;
@@ -428,7 +545,7 @@ function openPlaylistModal(path, mode = 'add') {
             const isRemoveMode = isBatch && mode === 'remove';
             const btnClass = isRemoveMode
                 ? "bg-red-900/30 text-red-300 border border-red-900/50 hover:bg-red-900/50"
-                : (isInList ? "bg-emerald-600/20 text-emerald-400 border border-emerald-600/50" : "bg-emerald-800 hover:bg-emerald-700 text-emerald-300");
+                : (isInList ? "bg-emerald-600/20 text-emerald-400 border border-emerald-600/50" : "bg-white/5 hover:bg-white/10 text-zinc-100");
             const icon = isRemoveMode
                 ? '<i class="fa-solid fa-minus"></i>'
                 : (isInList ? '<i class="fa-solid fa-check"></i>' : '<i class="fa-solid fa-plus"></i>');
@@ -440,10 +557,15 @@ function openPlaylistModal(path, mode = 'add') {
                 ? (mode === 'remove' ? `removeFromPlaylistBatch('${plEscaped}')` : `addToPlaylistBatch('${plEscaped}')`)
                 : (isInList ? `removeFromPlaylistModal('${plEscaped}')` : `addToPlaylist('${plEscaped}')`);
 
-            container.innerHTML += `<button onclick="${action}" class="w-full text-left px-4 py-3 rounded-lg text-xs mb-1 transition flex items-center gap-2 ${btnClass}">${icon} ${esc(text)}</button>`;
+            container.innerHTML += `<button onclick="${action}" class="w-full text-left px-4 py-3 rounded-lg text-sm mb-1 transition flex items-center gap-2 ${btnClass}">${icon} ${esc(text)}</button>`;
         });
     }
     document.getElementById('playlist-modal').classList.remove('hidden');
+}
+/** Filtra las playlists del diálogo "Añadir a playlist". */
+function filterPlaylistModal(query) {
+    const plain = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    document.querySelectorAll('#playlist-options > button').forEach(b => b.classList.toggle('hidden', !plain(b.textContent).includes(plain(query))));
 }
 /**
  * `addToPlaylist(name)`

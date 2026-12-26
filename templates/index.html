@@ -10,22 +10,23 @@
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#10b981">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <script>window.APP_VERSION = "5.0.2"; window.OFFLINE_VERSION = "5.0.2.44.24"; window.OFFLINE_LIMIT = 500; window.GITHUB_REPO = "arsdaemonia-design/kraken-media-server";</script>
+    <script>window.APP_VERSION = "5.0.2"; window.OFFLINE_VERSION = "5.0.2.44.25"; window.OFFLINE_LIMIT = 500; window.GITHUB_REPO = "arsdaemonia-design/kraken-media-server";</script>
     <script src="/assets/tailwind.min.js"></script>
     <!-- Chromecast: SDK + Plugin (el plugin maneja la inicialización) -->
     <script>window.__krakenCastReady = false;</script>
     <script async defer src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
     <script src="/assets/artplayer-plugin-chromecast.js"></script>
     <!-- Inicialización de Google Cast y configuración de Tailwind -->
-    <script src="/assets/js/head-config.js?v=5.0.2.44.24"></script>
+    <script src="/assets/js/head-config.js?v=5.0.2.44.25"></script>
     <link rel="stylesheet" href="/assets/fontawesome.min.css">
-    <link rel="stylesheet" href="/assets/css/kraken.css?v=5.0.2.44.24">
-    <link rel="stylesheet" href="/assets/css/seasonal.css?v=5.0.2.44.24">
+    <link rel="stylesheet" href="/assets/css/kraken.css?v=5.0.2.44.25">
+    <link rel="stylesheet" href="/assets/css/seasonal.css?v=5.0.2.44.25">
     <!-- Modo TV Lite y Sistema de Autenticación JWT -->
     <script src="/assets/qrcode.min.js"></script>
-    <script src="/assets/js/tv-lite.js?v=5.0.2.44.24"></script>
-    <script src="/assets/js/auth.js?v=5.0.2.44.24"></script>
-    <script src="/assets/js/seasonal.js?v=5.0.2.44.24" defer></script>
+    <script src="/assets/js/tv-lite.js?v=5.0.2.44.25"></script>
+    <script src="/assets/js/auth.js?v=5.0.2.44.25"></script>
+    <script src="/assets/js/account-security.js?v=5.0.2.44.25"></script>
+    <script src="/assets/js/seasonal.js?v=5.0.2.44.25" defer></script>
 </head>
 
 <body
@@ -76,6 +77,12 @@
                     <h2 id="auth-password-name" class="text-xl font-bold text-white mb-4"></h2>
                     <input id="auth-password-input" type="password" placeholder="Contraseña (mín. 8)"
                         class="w-full max-w-xs text-center bg-white/10 border border-white/20 rounded-xl px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-emerald-500 mx-auto block mb-4">
+                    <div id="auth-code-box" style="display:none;" class="mb-4">
+                        <label for="auth-code-input" class="block text-sm text-zinc-300 mb-2">Código de tu app de autenticación</label>
+                        <input id="auth-code-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="000 000"
+                            class="w-full max-w-xs text-center text-2xl tracking-[0.3em] font-mono bg-white/10 border border-white/20 rounded-xl px-4 py-3 text-white placeholder-gray-600 focus:outline-none focus:border-emerald-500 mx-auto block">
+                        <button type="button" onclick="recoverTwoFactor()" class="mt-2 py-1 text-xs text-zinc-400 hover:text-white">No tengo mi teléfono</button>
+                    </div>
                     <div id="auth-password-error" class="text-red-400 text-sm mb-3" style="display:none;"></div>
                     <div class="flex justify-center gap-3">
                         <button onclick="submitPassword()"
@@ -697,121 +704,90 @@
         <div class="flex-1 overflow-y-auto overflow-x-hidden min-w-0 p-6 scroll-smooth" id="main-scroll">
 
             <div id="view-downloader" class="hidden animate-fade-in max-w-4xl mx-auto pt-6 pb-28">
-                <div class="flex flex-wrap items-center justify-between gap-2 mb-5">
-                    <div class="flex flex-wrap items-center gap-1.5 bg-black/40 border border-white/10 p-1 rounded-xl">
-                        <button type="button" id="dl-tab-downloader" onclick="switchDownloaderTab('downloader')"
-                            class="px-3 sm:px-4 py-2 rounded-lg text-xs font-bold transition bg-emerald-600 text-white shadow">
-                            <i class="fa-solid fa-download mr-1.5"></i>Descargador (YT / Spotify)
-                        </button>
-                        <button type="button" id="dl-tab-spotify" onclick="switchDownloaderTab('spotify')"
-                            class="px-3 sm:px-4 py-2 rounded-lg text-xs font-bold transition text-zinc-300 hover:text-white hover:bg-white/5">
-                            <i class="fa-brands fa-spotify text-emerald-400 mr-1.5"></i>Comparar Playlist Spotify
-                        </button>
-                        <button type="button" id="dl-tab-history" onclick="switchDownloaderTab('history')"
-                            class="px-3 sm:px-4 py-2 rounded-lg text-xs font-bold transition text-zinc-300 hover:text-white hover:bg-white/5">
-                            <i class="fa-solid fa-clock-rotate-left text-amber-400 mr-1.5"></i>Historial
-                        </button>
-                        <button type="button" id="dl-tab-party" onclick="switchDownloaderTab('party')"
-                            class="px-3 sm:px-4 py-2 rounded-lg text-xs font-bold transition text-zinc-300 hover:text-white hover:bg-white/5 inline-flex items-center gap-1.5">
-                            <i class="fa-solid fa-champagne-glasses text-cyan-400"></i>
-                            <span>Pedidas en Fiesta</span>
-                            <span id="dl-party-badge" class="hidden px-1.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 text-[10px] font-mono">0</span>
-                        </button>
+                <div class="dl-head">
+                    <div>
+                        <h2 class="dl-title">Descargas</h2>
+                        <p class="dl-sub">Trae música y video de YouTube o Spotify a tu biblioteca.</p>
                     </div>
-                    <div class="flex items-center gap-2 flex-wrap">
-                        <span id="dl-url-spotify-api-badge" class="hidden px-2 py-0.5 rounded-full text-[10px] font-bold"></span>
-                        <button id="btn-ytdlp" onclick="updateYTDLP()"
-                            class="bg-emerald-900/15 hover:bg-emerald-600 border border-emerald-500/25 hover:border-emerald-500 text-emerald-400 hover:text-white transition-all duration-300 px-3.5 py-2 rounded-lg text-[10px] font-bold uppercase tracking-widest flex items-center gap-2 group shadow-[0_0_10px_rgba(0,0,0,0.4)]">
-                            <i class="fa-solid fa-rotate group-hover:rotate-180 transition-transform duration-500"></i>
-                            <span>ACTUALIZAR MOTORES</span>
-                        </button>
-                    </div>
+                    <button id="btn-ytdlp" type="button" onclick="updateYTDLP()" class="dl-ghost" title="Actualiza yt-dlp y spotdl. Hazlo cada mes o cuando falle YouTube">
+                        <i class="fa-solid fa-rotate"></i><span>Actualizar motores</span>
+                    </button>
+                </div>
+                <div class="dl-tabs">
+                    <button type="button" id="dl-tab-downloader" onclick="switchDownloaderTab('downloader')" class="dl-tab is-active"><i class="fa-solid fa-download"></i>Descargar</button>
+                    <button type="button" id="dl-tab-spotify" onclick="switchDownloaderTab('spotify')" class="dl-tab"><i class="fa-brands fa-spotify"></i>Comparar Spotify</button>
+                    <button type="button" id="dl-tab-history" onclick="switchDownloaderTab('history')" class="dl-tab"><i class="fa-solid fa-clock-rotate-left"></i>Historial</button>
+                    <button type="button" id="dl-tab-party" onclick="switchDownloaderTab('party')" class="dl-tab"><i class="fa-solid fa-champagne-glasses"></i>Pedidas en Fiesta<span id="dl-party-badge" class="hidden dl-count">0</span></button>
                 </div>
 
                 <div id="dl-panel-downloader">
-                    <div class="flex flex-col sm:flex-row gap-2 mb-4 items-stretch">
-                        <textarea id="url-input" rows="2"
+                    <div id="dl-progress" class="hidden dl-progress" role="status">
+                        <div class="dl-progress-top">
+                            <span id="dl-filename" class="dl-progress-name">Iniciando...</span>
+                            <span id="dl-percent" class="dl-progress-pct">0%</span>
+                            <button type="button" onclick="detener()" class="dl-ghost dl-danger">Cancelar</button>
+                        </div>
+                        <div class="dl-bar"><div id="dl-bar"></div></div>
+                        <div id="dl-details" class="dl-progress-info"></div>
+                    </div>
+
+                    <div class="dl-card dl-search-card">
+                        <textarea id="url-input" rows="2" aria-label="Enlaces para descargar"
                             onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault();analizar();}"
-                            placeholder="Pega uno o varios enlaces de YouTube o Spotify (uno por línea)..."
-                            class="order-1 sm:order-2 flex-1 bg-emerald-900/50 border border-emerald-700 rounded-xl px-4 py-2.5 outline-none focus:border-emerald-500 font-mono text-xs text-white resize-y min-h-[54px] sm:min-h-[46px]"></textarea>
-                        <div class="order-2 sm:contents flex gap-2">
-                            <button onclick="analizarClipboard()" title="Pegar del portapapeles y analizar"
-                                class="sm:order-1 bg-emerald-800 hover:bg-emerald-700 text-emerald-300 px-4 py-2.5 sm:py-0 rounded-xl transition shadow-lg shrink-0 flex items-center justify-center gap-2 text-xs font-bold">
-                                <i class="fa-regular fa-clipboard"></i><span class="sm:hidden">Pegar</span>
-                            </button>
-                            <button onclick="analizar()"
-                                class="sm:order-3 flex-1 sm:flex-none bg-blue-600 hover:bg-blue-500 text-white font-bold px-6 py-2.5 sm:py-0 rounded-xl shadow-lg text-xs tracking-wide shrink-0">ANALIZAR</button>
+                            placeholder="Pega aquí uno o varios enlaces, uno por línea"></textarea>
+                        <div class="dl-search-row">
+                            <span id="dl-url-spotify-api-badge" class="hidden"></span>
+                            <span class="dl-spacer"></span>
+                            <button type="button" onclick="analizarClipboard()" class="dl-ghost" title="Pegar del portapapeles y analizar"><i class="fa-regular fa-clipboard"></i>Pegar</button>
+                            <button type="button" id="btn-dl-analyze" onclick="analizar()" class="dl-primary">Analizar</button>
                         </div>
                     </div>
-                    <div id="dl-progress" class="hidden mb-6 glass p-5 rounded-xl border border-blue-500/30">
-                        <div class="flex justify-between text-xs mb-2 text-blue-300"><span
-                                id="dl-filename">Iniciando...</span><button onclick="detener()"
-                                class="text-red-400">CANCELAR</button></div>
-                        <div class="h-1 bg-emerald-800 rounded-full overflow-hidden">
-                            <div id="dl-bar" class="h-full bg-blue-500 w-0 transition-all"></div>
-                        </div>
-                        <div class="flex justify-between text-[10px] text-emerald-400 mt-1"><span
-                                id="dl-details">--</span><span id="dl-percent" class="text-white font-bold">0%</span></div>
-                    </div>
-                    <div id="download-area" class="hidden glass p-5 rounded-xl border border-white/5">
-                        <div class="flex flex-wrap items-center justify-between gap-3 mb-3 border-b border-white/5 pb-4">
-                            <div class="relative w-full md:w-64"><i
-                                    class="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-emerald-500 text-xs"></i><input
-                                    type="text" id="dl-search" onkeyup="filterDownloadList()" placeholder="Filtrar..."
-                                    class="w-full bg-emerald-900/50 border border-emerald-700 rounded-lg py-1.5 pl-9 pr-3 text-xs outline-none focus:border-blue-500 text-white">
-                            </div>
-                            <div class="flex flex-wrap gap-2 items-center">
-                                <select id="dl-quality" onchange="saveDownloaderQualityPref(this.value)"
-                                    class="bg-emerald-900 text-white text-xs font-bold pl-3 pr-8 py-2 rounded-lg border border-emerald-700 outline-none cursor-pointer">
-                                    <option value="m4a_native" selected>🎵 M4A Nativo (Sin recodificar · Recomendado)</option>
-                                    <option value="mp3_320">🎵 MP3 320 kbps (Legacy)</option>
-                                    <option value="mp3_192">🎵 MP3 192 kbps (Estándar)</option>
-                                    <option value="mp3_128">🎵 MP3 128 kbps (Ligero)</option>
-                                    <option value="best">💎 Mejor Video (MP4)</option>
-                                    <option value="1080">🖥️ Video 1080p</option>
-                                    <option value="720">📺 Video 720p</option>
-                                    <option value="480">📱 Video 480p</option>
+
+                    <div id="download-area" class="hidden dl-card dl-results">
+                        <div class="dl-options">
+                            <label class="dl-field"><span>Formato</span>
+                                <select id="dl-quality" onchange="saveDownloaderQualityPref(this.value)">
+                                    <optgroup label="Solo audio">
+                                        <option value="m4a_native" selected>M4A original (recomendado)</option>
+                                        <option value="mp3_320">MP3 320 kbps</option>
+                                        <option value="mp3_192">MP3 192 kbps</option>
+                                        <option value="mp3_128">MP3 128 kbps (ligero)</option>
+                                    </optgroup>
+                                    <optgroup label="Video">
+                                        <option value="best">Mejor calidad (MP4)</option>
+                                        <option value="1080">1080p</option>
+                                        <option value="720">720p</option>
+                                        <option value="480">480p</option>
+                                    </optgroup>
                                 </select>
-                                <div class="flex items-center gap-1.5">
-                                    <select id="dl-target-folder" onchange="saveDownloaderFolderPref(this.value)" title="Carpeta destino dentro de Kraken Media"
-                                        class="bg-emerald-900 text-white text-xs font-bold pl-3 pr-7 py-2 rounded-lg border border-emerald-700 outline-none cursor-pointer max-w-[210px]">
-                                        <option value="">📁 Raíz (Kraken Media)</option>
+                            </label>
+                            <div class="dl-field"><label for="dl-target-folder">Guardar en</label>
+                                <div class="dl-folder">
+                                    <select id="dl-target-folder" onchange="saveDownloaderFolderPref(this.value)">
+                                        <option value="">Raíz (Kraken Media)</option>
                                     </select>
-                                    <button type="button" id="btn-dl-new-folder" onclick="createDownloaderFolder()" title="Crear subcarpeta destino"
-                                        class="bg-emerald-900/70 hover:bg-emerald-700 text-emerald-300 hover:text-white px-2.5 py-2 rounded-lg border border-emerald-700 text-xs font-bold transition">
-                                        <i class="fa-solid fa-folder-plus"></i>
-                                    </button>
+                                    <button type="button" id="btn-dl-new-folder" onclick="createDownloaderFolder()" title="Crear carpeta" aria-label="Crear carpeta" class="dl-ghost"><i class="fa-solid fa-folder-plus"></i></button>
                                 </div>
-                                <button onclick="iniciarDescarga()"
-                                    class="bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-2 rounded-lg font-bold text-xs shadow-lg flex items-center gap-2"><i
-                                        class="fa-solid fa-download"></i> BAJAR</button>
-                            </div>
-                        </div>
-                        <div class="flex flex-wrap items-center justify-between gap-2 mb-3 px-2">
-                            <div class="flex items-center gap-2 text-[10px] text-emerald-500 font-bold uppercase tracking-wider">
-                                <input type="checkbox" id="check-all" onchange="toggleSelectAll(this)"
-                                    class="w-3.5 h-3.5 accent-emerald-500 cursor-pointer">
-                                <span>Seleccionar faltantes</span>
-                                <span id="dl-summary-badges" class="ml-2 font-mono text-[10px] text-zinc-400 normal-case"></span>
-                            </div>
-                            <div class="flex items-center gap-2">
-                                <button type="button" onclick="selectMissingDownloads()"
-                                    class="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold transition">
-                                    Marcar faltantes
-                                </button>
-                                <button type="button" onclick="clearDownloadSelection()"
-                                    class="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 text-[10px] font-bold transition">
-                                    Limpiar selección
-                                </button>
                             </div>
                         </div>
                         <div id="dl-spotify-note" class="hidden mb-3"></div>
-                        <div id="download-list" class="space-y-1 max-h-[420px] overflow-y-auto custom-scroll pr-1"></div>
+                        <div class="dl-listbar">
+                            <label class="dl-all"><input type="checkbox" id="check-all" onchange="toggleSelectAll(this)"><span>Seleccionar faltantes</span></label>
+                            <span id="dl-summary-badges" class="dl-summary"></span>
+                            <input type="search" id="dl-search" oninput="filterDownloadList()" placeholder="Filtrar" aria-label="Filtrar resultados">
+                        </div>
+                        <div id="download-list" class="dl-list"></div>
+                        <div class="dl-action">
+                            <span id="dl-selected-count" class="dl-selected">Nada seleccionado</span>
+                            <button type="button" id="btn-dl-clear" onclick="clearDownloadSelection()" class="dl-link hidden">Quitar selección</button>
+                            <span class="dl-spacer"></span>
+                            <button type="button" id="btn-dl-start" onclick="iniciarDescarga()" class="dl-primary" disabled><i class="fa-solid fa-download"></i><span>Descargar</span></button>
+                        </div>
                     </div>
                 </div>
 
                 <div id="dl-panel-spotify" class="hidden space-y-4">
-                    <div class="glass p-5 rounded-xl border border-emerald-500/25 space-y-3">
+                    <div class="dl-card space-y-3">
                         <div>
                             <div class="flex items-center gap-2 flex-wrap">
                                 <h3 class="text-sm font-bold text-white flex items-center gap-2">
@@ -848,36 +824,25 @@
 
                 <div id="dl-panel-history" class="hidden space-y-4">
                     <div class="flex flex-wrap justify-between items-center gap-2.5">
-                        <h2 class="text-lg sm:text-xl font-bold text-white flex items-center gap-2">
-                            <i class="fa-solid fa-clock-rotate-left text-amber-400"></i>
-                            <span>Historial de Descargas y Etiquetado</span>
-                        </h2>
+                        <h3 class="text-base font-bold text-white">Historial de descargas</h3>
                         <div class="flex flex-wrap items-center gap-2">
-                            <button onclick="cleanGhosts()"
-                                class="bg-red-900/30 text-red-400 border border-red-900/50 hover:bg-red-900/50 px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition"><i
-                                    class="fa-solid fa-recycle"></i> Limpiar Inexistentes</button>
-                            <button id="btn-autotag" onclick="autoCompletarGeneros()"
-                                class="flex items-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-500 hover:to-emerald-500 text-white rounded-lg text-xs font-medium shadow-lg transition-all"><i
-                                    class="fa-solid fa-wand-magic-sparkles"></i>Auto-Detectar Géneros</button>
-                            <button id="btn-autotag-video" onclick="autoCompletarVideos()"
-                                class="flex items-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white rounded-lg text-xs font-medium shadow-lg transition-all">
-                                <i class="fa-solid fa-magic"></i>Auto-Tag Videos
-                            </button>
-                            <button id="btn-repair-kids" onclick="repararClasificacionesNinos()"
-                                class="flex items-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-black rounded-lg text-xs font-bold shadow-lg transition-all">
-                                <i class="fa-solid fa-child-reaching"></i>Clasificar Niños
-                            </button>
+                            <button type="button" onclick="cleanGhosts()" title="Quita de este historial lo que ya no está en el disco"
+                                class="bg-white/5 text-zinc-300 border border-white/10 hover:bg-white/10 px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition"><i
+                                    class="fa-solid fa-broom"></i> Limpiar historial</button>
+                            <button type="button" onclick="openMaintenancePanel()"
+                                class="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition"><i
+                                    class="fa-solid fa-wand-magic-sparkles"></i> Poner la biblioteca al día</button>
                         </div>
                     </div>
-                    <div class="glass p-4 rounded-xl" id="history-container"></div>
+                    <div class="dl-card dl-history" id="history-container"></div>
                 </div>
 
                 <div id="dl-panel-party" class="hidden space-y-4">
-                    <div class="glass p-4 sm:p-5 rounded-xl border border-cyan-500/25 space-y-3">
+                    <div class="dl-card space-y-3">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <div>
                                 <h3 class="text-sm font-bold text-white flex items-center gap-2">
-                                    <i class="fa-solid fa-champagne-glasses text-cyan-400"></i> Canciones pedidas desde la web en Modo Fiesta
+                                    <i class="fa-solid fa-champagne-glasses text-emerald-400"></i> Canciones pedidas desde la web en Modo Fiesta
                                 </h3>
                                 <p class="text-xs text-zinc-400 mt-0.5">Estas canciones sonaron de forma temporal durante la fiesta. Aquí decides cuáles descargar a tu biblioteca.</p>
                             </div>
@@ -1501,78 +1466,50 @@
 
         <!-- ========== REPRODUCTOR DE MÚSICA A PANTALLA COMPLETA ========== -->
         <!-- ========== REPRODUCTOR DE MÚSICA A PANTALLA COMPLETA (SCROLLEABLE ESTILO SPOTIFY) ========== -->
-        <div id="fullscreen-player" class="hidden fixed inset-0 z-[9999] bg-black overflow-y-auto custom-scroll">
+        <div id="fullscreen-player" class="hidden fixed inset-0 z-[9999] bg-black overflow-y-auto overflow-x-hidden">
 
             <!-- Fondo blur con la carátula -->
-            <div id="fp-bg" class="fixed inset-0 bg-cover bg-center blur-3xl opacity-20 pointer-events-none"></div>
+            <div id="fp-bg" class="fixed inset-0 bg-cover bg-center blur-3xl opacity-40 pointer-events-none"></div>
+            <div class="fp-shade"></div>
 
             <!-- Contenido principal largo scrolleable -->
-            <div class="relative z-10 min-h-full w-full flex flex-col items-center py-6 px-5 sm:px-6 pb-20">
+            <div class="relative z-10 min-h-full w-full flex flex-col items-center px-5 sm:px-6 pb-20">
             <div class="w-full max-w-md flex flex-col items-center">
 
-                <!-- Botón cerrar (arriba) -->
-                <button onclick="closeFullScreenPlayer()" aria-label="Volver" title="Volver"
-                    class="fixed md:absolute top-[max(1rem,env(safe-area-inset-top))] md:top-6 right-4 md:right-6 z-[10000] w-10 h-10 bg-black/50 backdrop-blur rounded-full flex items-center justify-center text-white hover:bg-black/70 transition">
-                    <i class="fa-solid fa-chevron-down"></i>
-                </button>
-
-                <div class="relative w-64 sm:w-80 mt-4 text-center">
-
-                    <!-- PESTAÑA KRAKEN -->
-                    <div id="fp-header" class="mb-4 inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/5 border border-white/10 text-[10px] font-bold tracking-widest uppercase">
-                        <i class="fa-solid fa-play text-emerald-400"></i>
-                        <span class="text-white">KRAKEN</span>
-                        <span class="opacity-40 text-white">•</span>
-                        <span id="fp-mode-badge" class="text-emerald-400 align-right">Reproduciendo</span>
-                    </div>
-
-                    <button type="button" data-krk-remote-chip onclick="closeFullScreenPlayer(); showConnectModal()" title="Cambiar de dispositivo"
-                        class="hidden w-full mb-4 items-center justify-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold text-emerald-300 bg-emerald-500/15">
-                        <i class="fa-solid fa-tower-broadcast"></i><span class="truncate"></span>
-                    </button>
-
-                    <!-- CARÁTULA -->
-                    <div class="relative w-64 h-64 sm:w-80 sm:h-80 rounded-2xl overflow-hidden shadow-2xl bg-zinc-900/70 mb-5 sm:mb-7 group">
-                        <img id="fp-cover" src="" class="w-full h-full object-cover">
-
-                        <div
-                            class="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-60">
-                        </div>
-
-                        <button onclick="event.stopPropagation(); generarTarjeta()" class="absolute top-3 right-3 z-30 
-                       w-10 h-10 rounded-full 
-                       bg-black/45 hover:bg-pink-600 backdrop-blur-md 
-                       border border-white/20 hover:border-pink-400
-                       text-white flex items-center justify-center 
-                       shadow-lg hover:shadow-pink-500/50 hover:scale-110 
-                       transition-all duration-300 cursor-pointer" title="Crear Story JPG">
-                            <i class="fa-brands fa-instagram text-lg"></i>
-                        </button>
-                    </div>
+                <!-- Barra superior: siempre visible, no tapa las tarjetas al bajar -->
+                <div class="fp-topbar">
+                    <button type="button" onclick="closeFullScreenPlayer()" aria-label="Volver" title="Volver" class="fp-round"><i class="fa-solid fa-chevron-down"></i></button>
+                    <div id="fp-header" class="fp-topbar-title"><span id="fp-mode-badge">Reproduciendo</span></div>
+                    <button type="button" onclick="generarTarjeta()" aria-label="Crear tarjeta para historia" title="Crear tarjeta para historia" class="fp-round"><i class="fa-brands fa-instagram"></i></button>
                 </div>
 
+                <button type="button" data-krk-remote-chip onclick="closeFullScreenPlayer(); showConnectModal()" title="Cambiar de dispositivo"
+                    class="hidden w-full mb-3 items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-bold text-emerald-300 bg-emerald-500/15">
+                    <i class="fa-solid fa-tower-broadcast"></i><span class="truncate"></span>
+                </button>
+
+                <!-- CARÁTULA -->
+                <div class="fp-art"><img id="fp-cover" src="" alt=""></div>
+
                 <!-- Info de la canción / episodio -->
-                <div class="text-center mb-6 w-full">
-                    <h2 id="fp-title" class="text-2xl md:text-3xl font-bold text-white mb-1.5 line-clamp-2 break-words">
-                        KRAKEN SYSTEM
-                    </h2>
-                    <button type="button" id="fp-artist" onclick="openCurrentTrackArtist(event)" class="block max-w-full mx-auto text-center text-base sm:text-lg text-emerald-400 hover:text-emerald-300 hover:underline active:opacity-75 truncate transition">
-                        Listo para reproducir
+                <div class="fp-info">
+                    <div class="min-w-0 flex-1">
+                        <h2 id="fp-title" class="fp-title line-clamp-2 break-words">KRAKEN SYSTEM</h2>
+                        <button type="button" id="fp-artist" onclick="openCurrentTrackArtist(event)" class="fp-artist truncate">Listo para reproducir</button>
+                    </div>
+                    <button type="button" onclick="toggleFavorite()" id="fp-like" class="text-zinc-300 hover:text-emerald-400 transition" title="Favorito" aria-label="Favorito">
+                        <i class="fa-regular fa-heart text-2xl"></i>
                     </button>
-                    <div id="fp-quality" class="hidden mt-1.5 inline-flex items-center px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-mono font-bold text-emerald-300"></div>
                 </div>
 
                 <!-- Barra de progreso -->
-                <div class="w-full flex items-center gap-3 mb-5 text-white text-xs font-mono">
-                    <span id="fp-time-current">0:00</span>
-                    <input type="range" id="fp-prog" value="0" min="0" step="0.1"
-                        class="flex-1 h-1 bg-white/20 rounded-lg appearance-none cursor-pointer accent-emerald-500"
-                        oninput="seekAudio(event)">
-                    <span id="fp-time-total">0:00</span>
+                <div class="w-full mb-4">
+                    <input type="range" id="fp-prog" value="0" min="0" step="0.1" aria-label="Posición de la canción" class="fp-range" oninput="seekAudio(event)">
+                    <div class="fp-times"><span id="fp-time-current">0:00</span><div id="fp-quality" class="hidden"></div><span id="fp-time-total">0:00</span></div>
                 </div>
 
                 <!-- Controles principales de reproducción -->
-                <div id="fp-music-transport" class="krk-touch-row flex items-center justify-center gap-3 sm:gap-4 mb-5">
+                <div id="fp-music-transport" class="krk-touch-row w-full flex items-center justify-between mb-5">
                     <button onclick="toggleShuffle()" id="fp-shuffle"
                         class="text-zinc-500 hover:text-emerald-400 transition">
                         <i class="fa-solid fa-shuffle text-xl"></i>
@@ -1583,7 +1520,7 @@
                     </button>
 
                     <button onclick="togglePlay()" id="fp-play"
-                        class="w-16 h-16 bg-emerald-500 text-black rounded-full flex items-center justify-center hover:scale-105 transition shadow-xl">
+                        class="w-[72px] h-[72px] bg-white text-black rounded-full flex items-center justify-center hover:scale-105 active:scale-95 transition shadow-xl">
                         <i class="fa-solid fa-play ml-1 text-2xl"></i>
                     </button>
 
@@ -1617,84 +1554,69 @@
                 </div>
 
                 <!-- Controles secundarios -->
-                <div class="krk-touch-row flex flex-wrap items-center justify-center gap-1 mb-6 w-full">
-                    <button onclick="toggleFavorite()" id="fp-like"
-                        class="text-zinc-500 hover:text-emerald-400 transition" title="Favorito">
-                        <i class="fa-regular fa-heart text-xl"></i>
+                <div class="krk-touch-row w-full flex items-center justify-around mb-4">
+                    <button type="button" onclick="toggleLyrics()" class="text-zinc-400 hover:text-white transition" title="Letra a pantalla completa" aria-label="Letra a pantalla completa">
+                        <i class="fa-solid fa-microphone-lines text-lg"></i>
                     </button>
-                    <button onclick="openCurrentTrackPlaylistModal()" id="fp-add-playlist"
-                        class="text-zinc-500 hover:text-emerald-400 transition" title="Agregar a playlist">
+                    <button type="button" onclick="openCurrentTrackPlaylistModal()" id="fp-add-playlist" class="text-zinc-400 hover:text-white transition" title="Agregar a playlist" aria-label="Agregar a playlist">
                         <i class="fa-solid fa-circle-plus text-xl"></i>
                     </button>
-                    <button onclick="closeFullScreenPlayer(); if(typeof showConnectModal==='function') showConnectModal();" id="fp-connect"
-                        class="text-zinc-500 hover:text-purple-400 transition" title="Dispositivos / Conectar">
+                    <button type="button" onclick="closeFullScreenPlayer(); if(typeof showConnectModal==='function') showConnectModal();" id="fp-connect" class="text-zinc-400 hover:text-white transition" title="Dispositivos" aria-label="Dispositivos">
                         <i class="fa-solid fa-tower-broadcast text-lg"></i>
                     </button>
-                    <button onclick="toggleQueue()" class="text-zinc-500 hover:text-emerald-400 transition" title="Cola">
+                    <button type="button" onclick="toggleQueue()" class="text-zinc-400 hover:text-white transition" title="Cola" aria-label="Cola">
                         <i class="fa-solid fa-list-ul text-lg"></i>
                     </button>
-                    <div class="flex items-center gap-2">
-                        <button onclick="toggleMute()" id="fp-vol" class="text-zinc-500 hover:text-emerald-400">
-                            <i class="fa-solid fa-volume-high"></i>
-                        </button>
-                        <input type="range" id="fp-vol-slider" min="0" max="1" step="0.05" value="1"
-                            class="w-20 h-1 bg-white/20 rounded-lg cursor-pointer accent-emerald-500"
-                            oninput="setVolume(this.value)">
-                    </div>
+                </div>
+                <div class="fp-volume">
+                    <button type="button" onclick="toggleMute()" id="fp-vol" class="text-zinc-400 hover:text-white" title="Silenciar" aria-label="Silenciar"><i class="fa-solid fa-volume-high"></i></button>
+                    <input type="range" id="fp-vol-slider" min="0" max="1" step="0.05" value="1" aria-label="Volumen" class="fp-range" oninput="setVolume(this.value)">
                 </div>
 
                 <!-- ========== TARJETAS INFERIORES AL SCROLLEAR (ESTILO SPOTIFY) ========== -->
                 <div class="w-full space-y-4 pt-2">
                     <!-- 1. Letra / Notas del episodio en vivo -->
-                    <div id="fp-inline-lyrics-card" class="rounded-2xl bg-[#0d1118]/90 border border-white/10 p-4 shadow-xl">
-                        <div class="flex items-center justify-between gap-2 mb-3">
-                            <div class="text-xs font-bold uppercase tracking-widest text-emerald-400 flex items-center gap-1.5">
-                                <i class="fa-solid fa-microphone-lines"></i> <span id="fp-lyrics-card-title">Letra</span>
-                            </div>
-                            <div class="flex items-center gap-1.5">
-                                <button type="button" id="fp-story-lyrics-btn" onclick="if(typeof shareCurrentLyricCard==='function') shareCurrentLyricCard();"
-                                    class="px-2.5 py-1 rounded-lg bg-pink-500/20 hover:bg-pink-500/35 border border-pink-500/30 text-[10px] font-bold text-pink-300 transition">
-                                    <i class="fa-brands fa-instagram mr-1"></i>Story
-                                </button>
-                                <button type="button" onclick="closeFullScreenPlayer(); toggleLyrics();"
-                                    class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold text-white transition">
-                                    Expandir
-                                </button>
+                    <div id="fp-inline-lyrics-card" class="fp-lyrics-card">
+                        <div class="flex items-center justify-between gap-2 mb-2">
+                            <span id="fp-lyrics-card-title" class="text-base font-extrabold text-white">Letra</span>
+                            <div class="flex items-center gap-2">
+                                <button type="button" id="fp-story-lyrics-btn" onclick="shareCurrentLyricCard()" class="fp-pill"><i class="fa-brands fa-instagram"></i>Historia</button>
+                                <button type="button" onclick="toggleLyrics()" class="fp-pill" aria-label="Ver la letra a pantalla completa"><i class="fa-solid fa-up-right-and-down-left-from-center"></i>Ampliar</button>
                             </div>
                         </div>
-                        <div id="fp-inline-lyrics-body" class="relative max-h-64 sm:max-h-72 overflow-y-auto custom-scroll space-y-2 py-5 px-2 text-base text-zinc-400 leading-relaxed">
-                            <div class="text-xs text-zinc-500">Cargando letra...</div>
+                        <div id="fp-inline-lyrics-body" class="fp-lyrics-body">
+                            <div class="fp-lyrics-note">Cargando letra...</div>
                         </div>
                     </div>
 
                     <!-- 2. Acciones rápidas y compartir (offline_template inyecta btn-offline-save debajo de fp-btn-lyrics-action) -->
-                    <div id="fp-inline-actions-card" class="rounded-2xl bg-[#0d1118]/90 border border-white/10 p-2 space-y-1 shadow-xl">
-                        <button id="fp-btn-lyrics-action" onclick="toggleLyrics()" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-zinc-200 hover:bg-white/10 transition" title="Ver Letra">
-                            <i class="fa-solid fa-microphone-lines w-4 text-center text-emerald-400"></i>
-                            <span>Abrir Karaoke / Buscar letra</span>
+                    <div id="fp-inline-actions-card" class="rounded-2xl bg-white/[0.06] p-2 space-y-1 shadow-xl">
+                        <button id="fp-btn-lyrics-action" onclick="toggleLyrics(true)" class="w-full flex items-center gap-3 px-3 py-3 rounded-xl text-left text-sm font-semibold text-zinc-200 hover:bg-white/10 transition" title="Ver Letra">
+                            <i class="fa-solid fa-microphone-lines w-4 text-center text-zinc-400"></i>
+                            <span>Buscar o corregir la letra</span>
                         </button>
-                        <button type="button" onclick="openCurrentTrackPlaylistModal()" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-zinc-200 hover:bg-white/10 transition">
-                            <i class="fa-solid fa-list-check w-4 text-center text-cyan-400"></i>
-                            <span>Agregar a una Playlist</span>
+                        <button type="button" onclick="openCurrentTrackPlaylistModal()" class="w-full flex items-center gap-3 px-3 py-3 rounded-xl text-left text-sm font-semibold text-zinc-200 hover:bg-white/10 transition">
+                            <i class="fa-solid fa-list-check w-4 text-center text-zinc-400"></i>
+                            <span>Agregar a una playlist</span>
                         </button>
-                        <button type="button" onclick="openShareModal()" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-zinc-200 hover:bg-white/10 transition">
-                            <i class="fa-solid fa-share-nodes w-4 text-center text-amber-400"></i>
+                        <button type="button" onclick="openShareModal()" class="w-full flex items-center gap-3 px-3 py-3 rounded-xl text-left text-sm font-semibold text-zinc-200 hover:bg-white/10 transition">
+                            <i class="fa-solid fa-share-nodes w-4 text-center text-zinc-400"></i>
                             <span>Compartir enlace seguro</span>
                         </button>
-                        <button type="button" onclick="generarTarjeta()" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-zinc-200 hover:bg-white/10 transition">
-                            <i class="fa-brands fa-instagram w-4 text-center text-pink-400"></i>
-                            <span>Crear Tarjeta para Historia (1080×1920)</span>
+                        <button type="button" onclick="generarTarjeta()" class="w-full flex items-center gap-3 px-3 py-3 rounded-xl text-left text-sm font-semibold text-zinc-200 hover:bg-white/10 transition">
+                            <i class="fa-brands fa-instagram w-4 text-center text-zinc-400"></i>
+                            <span>Crear tarjeta para historia</span>
                         </button>
-                        <button type="button" onclick="closeFullScreenPlayer(); cerrarPlayer();" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-zinc-400 hover:text-red-300 hover:bg-red-500/10 transition">
-                            <i class="fa-solid fa-power-off w-4 text-center text-red-400"></i>
+                        <button type="button" onclick="closeFullScreenPlayer(); cerrarPlayer();" class="w-full flex items-center gap-3 px-3 py-3 rounded-xl text-left text-sm font-semibold text-zinc-400 hover:text-red-300 hover:bg-red-500/10 transition">
+                            <i class="fa-solid fa-power-off w-4 text-center text-zinc-400"></i>
                             <span>Cerrar reproductor</span>
                         </button>
                     </div>
 
                     <!-- 3. Siguiente en la cola -->
-                    <div id="fp-inline-upnext-card" class="rounded-2xl bg-[#0d1118]/90 border border-white/10 p-4 shadow-xl">
+                    <div id="fp-inline-upnext-card" class="rounded-2xl bg-white/[0.06] p-4 shadow-xl">
                         <div class="flex items-center justify-between mb-2.5">
-                            <span class="text-xs font-bold uppercase tracking-widest text-zinc-400">A continuación</span>
+                            <span class="text-base font-extrabold text-white">A continuación</span>
                             <button type="button" onclick="toggleQueue()" class="text-[11px] font-bold text-emerald-400 hover:text-emerald-300">Ver cola</button>
                         </div>
                         <div id="fp-inline-upnext-list" class="space-y-1.5 text-xs text-zinc-400"></div>
@@ -1708,11 +1630,15 @@
 
         <div id="playlist-modal"
             class="fixed inset-0 z-[10050] bg-black/80 hidden flex items-center justify-center p-4 backdrop-blur-sm">
-            <div class="bg-[#0f172a] p-6 rounded-2xl w-full max-w-sm border border-emerald-700 shadow-2xl">
-                <h3 class="font-bold text-lg mb-4 text-emerald-400">Añadir a Playlist</h3>
-                <div id="playlist-options" class="space-y-1 max-h-60 overflow-y-auto mb-4 custom-scroll"></div><button
+            <div class="bg-[#0c0e13] p-5 rounded-2xl w-full max-w-sm border border-white/10 shadow-2xl">
+                <h3 id="playlist-modal-title" class="font-bold text-lg mb-4 text-white">Añadir a playlist</h3>
+                <button type="button" id="playlist-modal-new" onclick="crearPlaylistConPendientes()"
+                    class="w-full mb-3 px-4 py-3 rounded-xl border border-dashed border-emerald-500/50 text-emerald-400 hover:bg-emerald-500/10 text-sm font-bold flex items-center gap-2 transition"><i class="fa-solid fa-plus"></i> Nueva playlist</button>
+                <input type="search" id="playlist-modal-search" oninput="filterPlaylistModal(this.value)" placeholder="Buscar playlist" aria-label="Buscar playlist"
+                    class="hidden w-full mb-3 bg-black/50 border border-white/15 rounded-xl px-4 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500">
+                <div id="playlist-options" class="space-y-1 max-h-72 overflow-y-auto mb-4 custom-scroll"></div><button type="button"
                     onclick="closePlaylistModal()"
-                    class="w-full bg-emerald-800 py-3 rounded-xl text-xs font-bold hover:bg-emerald-700 transition">Cancelar</button>
+                    class="w-full bg-white/5 border border-white/10 py-3 rounded-xl text-sm font-bold text-zinc-200 hover:bg-white/10 transition">Cancelar</button>
             </div>
         </div>
         <div id="edit-modal"
@@ -1872,51 +1798,28 @@
                             class="block rounded-2xl shadow-2xl border border-white/15 bg-black"></canvas>
                     </div>
 
-                    <div class="story-card-controls flex-1 min-w-0 w-full sm:w-auto flex flex-col justify-between gap-3">
-                        <div class="space-y-3">
+                    <div class="story-card-controls flex-1 min-w-0 w-full sm:w-auto">
+                        <div class="space-y-4">
                             <div>
-                                <div class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 mb-1.5">Contenido</div>
+                                <div class="story-label">Contenido</div>
                                 <div class="grid grid-cols-2 gap-2">
                                     <button type="button" id="story-mode-cover" onclick="setStoryCardMode('cover')"
                                         class="min-w-0 truncate px-3 py-2 rounded-xl text-xs font-bold border transition bg-emerald-600 text-white border-emerald-500">
-                                        🎵 Portada
+                                        Portada
                                     </button>
                                     <button type="button" id="story-mode-lyrics" onclick="setStoryCardMode('lyrics')"
                                         class="min-w-0 truncate px-3 py-2 rounded-xl text-xs font-bold border transition bg-white/5 text-zinc-300 border-white/10 hover:bg-white/10">
-                                        🎤 Con Letra
+                                        Con letra
                                     </button>
                                 </div>
-                            </div>
-
-                            <div id="story-lyrics-controls" class="hidden space-y-2 p-3 rounded-xl bg-white/5 border border-white/10">
-                                <div class="flex items-center justify-between gap-2">
-                                    <span class="text-[10px] font-bold uppercase tracking-widest text-emerald-400">Versos a mostrar</span>
-                                    <div class="flex items-center gap-1">
-                                        <button type="button" onclick="setStoryLyricLineCount(2)" data-story-lines="2" class="px-2 py-0.5 rounded text-[10px] font-bold bg-white/10 text-zinc-300">2</button>
-                                        <button type="button" onclick="setStoryLyricLineCount(3)" data-story-lines="3" class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500 text-black">3</button>
-                                        <button type="button" onclick="setStoryLyricLineCount(4)" data-story-lines="4" class="px-2 py-0.5 rounded text-[10px] font-bold bg-white/10 text-zinc-300">4</button>
-                                    </div>
-                                </div>
-                                <div class="flex items-center gap-2">
-                                    <button type="button" onclick="shiftStoryLyricWindow(-1)"
-                                        class="flex-1 min-w-0 px-2 py-1.5 truncate rounded-lg bg-black/50 hover:bg-white/10 border border-white/10 text-xs font-bold text-zinc-200 transition">
-                                        ◀ Verso anterior
-                                    </button>
-                                    <button type="button" onclick="shiftStoryLyricWindow(1)"
-                                        class="flex-1 min-w-0 px-2 py-1.5 truncate rounded-lg bg-black/50 hover:bg-white/10 border border-white/10 text-xs font-bold text-zinc-200 transition">
-                                        Siguiente ▶
-                                    </button>
-                                </div>
-                                <div id="story-verse-list" class="hidden relative max-h-40 overflow-y-auto custom-scroll rounded-lg bg-black/40 p-1" aria-label="Elegir versos"></div>
-                                <div id="story-lyric-preview-hint" class="text-[11px] text-zinc-400 truncate"></div>
                             </div>
 
                             <div>
-                                <div class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 mb-1.5">Estilo Visual</div>
+                                <div class="story-label">Estilo visual</div>
                                 <div class="grid grid-cols-3 gap-1.5">
                                     <button type="button" onclick="setStoryCardTheme('blur')" data-story-theme="blur"
                                         class="min-w-0 truncate px-2 py-2 rounded-xl text-[11px] font-bold border transition bg-emerald-500/20 text-emerald-300 border-emerald-500/40">
-                                        Portada
+                                        Color
                                     </button>
                                     <button type="button" onclick="setStoryCardTheme('oled')" data-story-theme="oled"
                                         class="min-w-0 truncate px-2 py-2 rounded-xl text-[11px] font-bold border transition bg-white/5 text-zinc-300 border-white/10">
@@ -1928,19 +1831,28 @@
                                     </button>
                                 </div>
                             </div>
+
+                            <div id="story-lyrics-controls" class="hidden">
+                                <div class="flex items-center justify-between gap-2 mb-2">
+                                    <span class="story-label !mb-0">Versos</span>
+                                    <div class="flex items-center gap-1">
+                                        <button type="button" onclick="setStoryLyricLineCount(1)" data-story-lines="1" aria-label="1 versos">1</button>
+                                        <button type="button" onclick="setStoryLyricLineCount(2)" data-story-lines="2" aria-label="2 versos">2</button>
+                                        <button type="button" onclick="setStoryLyricLineCount(3)" data-story-lines="3" aria-label="3 versos">3</button>
+                                        <button type="button" onclick="setStoryLyricLineCount(4)" data-story-lines="4" aria-label="4 versos">4</button>
+                                        <button type="button" onclick="setStoryLyricLineCount(5)" data-story-lines="5" aria-label="5 versos">5</button>
+                                        <button type="button" onclick="setStoryLyricLineCount(6)" data-story-lines="6" aria-label="6 versos">6</button>
+                                    </div>
+                                </div>
+                                <div id="story-verse-list" class="hidden story-verses" aria-label="Toca el verso donde empieza"></div>
+                            </div>
                         </div>
 
-                        <div class="flex items-stretch gap-2 pt-2 border-t border-white/10">
-                            <button type="button" id="btn-story-download" onclick="downloadStoryCardJpg()"
-                                class="shrink-0 py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white font-bold text-xs flex items-center justify-center gap-2 transition">
-                                <i class="fa-solid fa-download"></i> Descargar
-                            </button>
-                            <button type="button" id="btn-story-native-share" onclick="shareStoryCardJpg()"
-                                class="flex-1 min-w-0 py-2.5 px-3 rounded-xl bg-gradient-to-r from-pink-600 to-purple-600 hover:from-pink-500 hover:to-purple-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg transition">
-                                <i class="fa-solid fa-share-nodes"></i> Compartir
-                            </button>
-                        </div>
                     </div>
+                </div>
+                <div class="flex items-stretch gap-2 pt-3 shrink-0">
+                    <button type="button" id="btn-story-download" onclick="downloadStoryCardJpg()" class="dl-ghost shrink-0 !min-h-[46px]"><i class="fa-solid fa-download"></i>Descargar</button>
+                    <button type="button" id="btn-story-native-share" onclick="shareStoryCardJpg()" class="dl-primary flex-1 min-w-0 !min-h-[46px]"><i class="fa-solid fa-share-nodes"></i>Compartir</button>
                 </div>
             </div>
         </div>
@@ -1949,38 +1861,39 @@
         <!-- 1. Dependencias externas de video y componente Hero -->
         <script src="/assets/hls.min.js"></script>
         <script src="/assets/artplayer.js"></script>
-        <script src="/assets/js/hero_series.js?v=5.0.2.44.24"></script>
+        <script src="/assets/js/hero_series.js?v=5.0.2.44.25"></script>
 
         <!-- 2. Estado global centralizado y utilidades base -->
-        <script src="/assets/js/state.js?v=5.0.2.44.24"></script>
+        <script src="/assets/js/state.js?v=5.0.2.44.25"></script>
 
         <!-- 3. Catálogo, vistas y administración -->
-        <script src="/assets/js/video-synapse.js?v=5.0.2.44.24"></script>
-        <script src="/assets/js/video-catalog.js?v=5.0.2.44.24"></script>
-        <script src="/assets/js/video-collections.js?v=5.0.2.44.24"></script>
-        <script src="/assets/js/admin-settings.js?v=5.0.2.44.24"></script>
-        <script src="/assets/js/playlists-batch.js?v=5.0.2.44.24"></script>
-        <script src="/assets/js/tag-editor.js?v=5.0.2.44.24"></script>
+        <script src="/assets/js/video-synapse.js?v=5.0.2.44.25"></script>
+        <script src="/assets/js/video-catalog.js?v=5.0.2.44.25"></script>
+        <script src="/assets/js/video-collections.js?v=5.0.2.44.25"></script>
+        <script src="/assets/js/admin-settings.js?v=5.0.2.44.25"></script>
+        <script src="/assets/js/playlists-batch.js?v=5.0.2.44.25"></script>
+        <script src="/assets/js/maintenance.js?v=5.0.2.44.25"></script>
+        <script src="/assets/js/tag-editor.js?v=5.0.2.44.25"></script>
 
         <!-- 4. Motores de reproducción (Audio, Podcasts RSS, Video HLS y Renderizador de Biblioteca) -->
-        <script src="/assets/js/audio-player.js?v=5.0.2.44.24"></script>
-        <script src="/assets/js/podcasts.js?v=5.0.2.44.24"></script>
-        <script src="/assets/js/video-player.js?v=5.0.2.44.24"></script>
-        <script src="/assets/js/dynamic-music.js?v=5.0.2.44.24"></script>
-        <script src="/assets/js/library-render.js?v=5.0.2.44.24"></script>
+        <script src="/assets/js/audio-player.js?v=5.0.2.44.25"></script>
+        <script src="/assets/js/podcasts.js?v=5.0.2.44.25"></script>
+        <script src="/assets/js/video-player.js?v=5.0.2.44.25"></script>
+        <script src="/assets/js/dynamic-music.js?v=5.0.2.44.25"></script>
+        <script src="/assets/js/library-render.js?v=5.0.2.44.25"></script>
 
         <!-- 5. Descargador, duplicados, radar remoto, letras y arranque -->
-        <script src="/assets/js/downloader-tools.js?v=5.0.2.44.24"></script>
-        <script src="/assets/js/radar-remote.js?v=5.0.2.44.24"></script>
-        <script src="/assets/js/devices.js?v=5.0.2.44.24"></script>
-        <script src="/assets/js/lyrics-share.js?v=5.0.2.44.24"></script>
-        <script src="/assets/js/app-init.js?v=5.0.2.44.24"></script>
+        <script src="/assets/js/downloader-tools.js?v=5.0.2.44.25"></script>
+        <script src="/assets/js/radar-remote.js?v=5.0.2.44.25"></script>
+        <script src="/assets/js/devices.js?v=5.0.2.44.25"></script>
+        <script src="/assets/js/lyrics-share.js?v=5.0.2.44.25"></script>
+        <script src="/assets/js/app-init.js?v=5.0.2.44.25"></script>
         <script>
             // Punto de arranque principal (conservado en index.html para compatibilidad con inyección de app_offline.py)
             initApp();
         </script>
 
-        <script src="/assets/js/console.js?v=5.0.2.44.24"></script>
+        <script src="/assets/js/console.js?v=5.0.2.44.25"></script>
 </body>
 
 </html>

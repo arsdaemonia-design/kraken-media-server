@@ -29,17 +29,66 @@ body[data-krk-season="valentine"] { --season-tint: #1d0914; --season-border: rgb
 
 .krk-flake {
     position: absolute;
-    top: -14px;
-    will-change: transform, opacity;
-    animation: krk-season-drift var(--dur, 9s) linear var(--delay, 0s) infinite;
+    top: -20px;
+    animation: krk-move-snow var(--dur, 12s) linear var(--delay, 0s) infinite;
 }
+.krk-flake svg { display: block; width: 100%; height: auto; }
+.krk-flake i { display: block; width: 45%; aspect-ratio: 1; min-width: 3px; border-radius: 50%; }
+.krk-move-sway svg { animation: krk-flutter 3.4s ease-in-out var(--delay, 0s) infinite alternate; }
+.krk-move-sway { animation-name: krk-move-sway; }
+.krk-move-firefly { animation-name: krk-move-firefly; animation-timing-function: ease-in-out; }
+.krk-move-fly { animation-name: krk-move-fly; }
+.krk-move-fly svg { animation: krk-flap 0.32s ease-in-out infinite alternate; }
 
-@keyframes krk-season-drift {
-    0%   { transform: translate3d(0, -10px, 0) rotate(0deg); opacity: 0; }
-    15%  { opacity: var(--op, 0.58); }
-    85%  { opacity: var(--op, 0.58); }
-    100% { transform: translate3d(var(--drift, 18px), var(--fall-y, 56px), 0) rotate(110deg); opacity: 0; }
+@keyframes krk-move-snow {
+    0%   { transform: translate3d(0, 0, 0); opacity: 0; }
+    12%  { opacity: var(--op, 0.6); }
+    50%  { transform: translate3d(var(--drift, 18px), calc(var(--fall-y, 56px) * 0.5), 0) rotate(60deg); }
+    85%  { opacity: var(--op, 0.6); }
+    100% { transform: translate3d(0, var(--fall-y, 56px), 0) rotate(120deg); opacity: 0; }
 }
+@keyframes krk-move-sway {
+    0%   { transform: translate3d(0, 0, 0) rotate(0deg); opacity: 0; }
+    12%  { opacity: var(--op, 0.6); }
+    30%  { transform: translate3d(calc(var(--drift, 20px) * 1.6), calc(var(--fall-y, 56px) * 0.28), 0) rotate(calc(var(--turn, 200deg) * 0.3)); }
+    60%  { transform: translate3d(calc(var(--drift, 20px) * -0.8), calc(var(--fall-y, 56px) * 0.6), 0) rotate(calc(var(--turn, 200deg) * 0.55)); }
+    85%  { opacity: var(--op, 0.6); }
+    100% { transform: translate3d(calc(var(--drift, 20px) * 1.2), var(--fall-y, 56px), 0) rotate(var(--turn, 200deg)); opacity: 0; }
+}
+@keyframes krk-flutter { from { transform: rotateY(0deg); } to { transform: rotateY(75deg); } }
+@keyframes krk-move-firefly {
+    0%, 100% { transform: translate3d(0, 0, 0); opacity: 0; }
+    20%  { opacity: var(--op, 0.7); }
+    35%  { transform: translate3d(var(--drift, 20px), -10px, 0); opacity: 0.1; }
+    55%  { opacity: var(--op, 0.7); }
+    70%  { transform: translate3d(calc(var(--drift, 20px) * -1), 8px, 0); opacity: 0.15; }
+    85%  { opacity: var(--op, 0.7); }
+}
+@keyframes krk-move-fly {
+    0%   { transform: translate3d(-6vw, 0, 0); opacity: var(--op, 0.6); }
+    25%  { transform: translate3d(24vw, -14px, 0) rotate(-6deg); }
+    50%  { transform: translate3d(50vw, 10px, 0) rotate(5deg); }
+    75%  { transform: translate3d(76vw, -10px, 0) rotate(-5deg); }
+    100% { transform: translate3d(106vw, 4px, 0); opacity: var(--op, 0.6); }
+}
+@keyframes krk-flap { from { transform: scaleY(1); } to { transform: scaleY(0.45); } }
+
+/* Guirnalda bajo la barra: papel picado, luces o telarañas */
+.krk-garland { position: absolute; top: 0; left: 0; right: 0; display: flex; overflow: hidden; pointer-events: none; z-index: -1; }
+.krk-garland--muertos, .krk-garland--winter {
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(50% - 160px), transparent calc(50% - 90px), transparent calc(50% + 90px), #000 calc(50% + 160px));
+    mask-image: linear-gradient(90deg, #000 calc(50% - 160px), transparent calc(50% - 90px), transparent calc(50% + 90px), #000 calc(50% + 160px));
+}
+.krk-flag { flex: 0 0 38px; margin-right: 3px; opacity: 0.6; transform-origin: 50% 0; animation: krk-sway-flag 3s ease-in-out var(--delay, 0s) infinite alternate; }
+.krk-flag svg { display: block; width: 100%; }
+@keyframes krk-sway-flag { from { transform: skewX(-4deg); } to { transform: skewX(4deg) scaleY(0.95); } }
+.krk-lights { position: relative; flex: 0 0 120px; height: 26px; }
+.krk-lights svg { display: block; width: 120px; height: 26px; }
+.krk-lights i { position: absolute; width: 6px; height: 9px; border-radius: 45% 45% 50% 50%; background: var(--bulb); box-shadow: 0 0 9px 2px var(--bulb); animation: krk-twinkle 2.8s ease-in-out var(--delay, 0s) infinite; }
+@keyframes krk-twinkle { 0%, 100% { opacity: 0.95; } 50% { opacity: 0.35; } }
+.krk-web { position: absolute; top: 0; left: 0; width: 110px; opacity: 0.32; }
+.krk-web--right { left: auto; right: 0; transform: scaleX(-1); }
+.krk-garland:has(.krk-web) { height: 95px; }
 
 .krk-season-hat {
     position: absolute;
@@ -55,6 +104,8 @@ body.tv-lite .krk-frost-layer,
 body.tv-lite .krk-season-hat,
 body.tv-lite .krk-snow-cap,
 body.tv-lite .krk-snow-ambient,
+body.tv-lite .krk-garland,
+body.tv-mode .krk-garland,
 body.tv-lite .krk-season-modal-backdrop,
 body.tv-mode .krk-frost-layer,
 body.tv-mode .krk-season-hat,
@@ -66,7 +117,8 @@ body.video-mode-active .krk-snow-ambient {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .krk-flake { animation: none !important; opacity: 0.25; }
+    .krk-flake { display: none; }
+    .krk-flag, .krk-lights i { animation: none !important; }
 }
 
 /* Nieve acumulada y escarcha invernal (siempre pointer-events: none para no estorbar sliders/botones) */
@@ -101,7 +153,7 @@ body.video-mode-active .krk-snow-ambient {
 }
 
 .krk-snow-cap--bottom {
-    bottom: -5px;
+    top: 0;
     transform: scaleY(-1);
 }
 

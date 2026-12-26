@@ -313,12 +313,17 @@ function openKrakenAccountDrawer() {
                     <button type="button" onclick="closeKrakenAccountDrawer(); openAdminDashboard();"
                         class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl hover:bg-amber-500/10 text-amber-300 hover:text-amber-200 text-sm font-semibold transition text-left">
                         <i class="fa-solid fa-gauge-high w-5 text-center text-amber-400"></i>
-                        <span>Dashboard en Vivo</span>
+                        <span>Estado del servidor</span>
                     </button>
                     <button type="button" onclick="closeKrakenAccountDrawer(); if(typeof ver==='function') ver('downloader');"
                         class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl hover:bg-white/5 text-zinc-200 hover:text-white text-sm font-medium transition text-left">
                         <i class="fa-solid fa-cloud-arrow-down w-5 text-center text-cyan-400"></i>
                         <span>Descargador (YT / Spotify)</span>
+                    </button>
+                    <button type="button" onclick="closeKrakenAccountDrawer(); openMaintenancePanel();"
+                        class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl hover:bg-white/5 text-zinc-200 hover:text-white text-sm font-medium transition text-left">
+                        <i class="fa-solid fa-wand-magic-sparkles w-5 text-center text-emerald-400"></i>
+                        <span>Poner la biblioteca al día</span>
                     </button>
                     <button type="button" onclick="closeKrakenAccountDrawer(); if(typeof showDuplicatesPanel==='function') showDuplicatesPanel();"
                         class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl hover:bg-white/5 text-zinc-200 hover:text-white text-sm font-medium transition text-left">
@@ -723,26 +728,35 @@ function _formatDashPlayedAt(raw) {
         dt = new Date(s);
     }
     if (!dt || Number.isNaN(dt.getTime())) return '';
-    return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const time = dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(dt).setHours(0, 0, 0, 0)) / 86400000);
+    if (days <= 0) return time;
+    return (days === 1 ? 'Ayer' : dt.toLocaleDateString([], { day: 'numeric', month: 'short' })) + ' ' + time;
 }
 
 function _dashDeviceIcon(deviceType) {
     const dt = String(deviceType || '').toLowerCase();
-    if (dt === 'tv' || dt === 'roku' || dt === 'android_tv') return '📺';
-    if (dt === 'mobile' || dt === 'phone' || dt === 'android' || dt === 'ios') return '📱';
-    if (dt === 'tablet' || dt === 'ipad') return '📲';
-    return '💻';
+    const icon = ['tv', 'roku', 'android_tv'].includes(dt) ? 'tv'
+        : ['mobile', 'phone', 'android', 'ios'].includes(dt) ? 'mobile-screen'
+        : ['tablet', 'ipad'].includes(dt) ? 'tablet-screen-button' : 'laptop';
+    return `<i class="fa-solid fa-${icon} text-[11px]"></i>`;
 }
 
 function _dashActivityMeta(eventType) {
-    const ev = String(eventType || '').toLowerCase();
-    if (ev === 'play_video') return { icon: '🎬', label: 'Video', cls: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30' };
-    if (ev === 'play_audio') return { icon: '🎵', label: 'Audio', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' };
-    if (ev === 'login') return { icon: '🔑', label: 'Login', cls: 'bg-blue-500/20 text-blue-300 border-blue-500/30' };
-    if (ev === 'share_open') return { icon: '🔗', label: 'Share', cls: 'bg-purple-500/20 text-purple-300 border-purple-500/30' };
-    if (ev === 'watch_party') return { icon: '🍿', label: 'Party', cls: 'bg-pink-500/20 text-pink-300 border-pink-500/30' };
-    if (ev === 'stream_stopped') return { icon: '🛑', label: 'Detenido', cls: 'bg-red-500/20 text-red-300 border-red-500/30' };
-    return { icon: '⚡', label: ev || 'Evento', cls: 'bg-zinc-500/20 text-zinc-300 border-zinc-500/30' };
+    const meta = {
+        play_video: ['film', 'Video'], play_audio: ['music', 'Música'], login: ['key', 'Entró'],
+        share_open: ['link', 'Abrió un enlace'], watch_party: ['users', 'Sala'], stream_stopped: ['stop', 'Detenido']
+    }[String(eventType || '').toLowerCase()] || ['bolt', String(eventType || 'Evento')];
+    return { icon: meta[0], label: meta[1] };
+}
+
+/** Botones de los avisos del panel. */
+function runDashAction(action) {
+    if (action === 'users' || action === 'general') return showSettingsTab(action);
+    closeKrakenSettingsModal();
+    if (action === 'duplicates') showDuplicatesPanel();
+    if (action === 'downloader') ver('downloader');
+    if (action === 'maintenance') openMaintenancePanel();
 }
 
 function _getAdminDashHeaders() {
@@ -873,238 +887,151 @@ async function loadAdminDashboard(opts = {}) {
         });
         window._dashStreamsByKey = streamsByKey;
 
-        const loadStr = (Array.isArray(sys.load_avg) && sys.load_avg.length)
-            ? sys.load_avg.join(' / ')
-            : (sys.load_label || 'Normal');
+        const esc = escapeHtml;
+        const num = v => Number(v || 0);
+        const gb = v => num(v) >= 1000 ? `${(num(v) / 1000).toFixed(1)} TB` : `${num(v).toFixed(num(v) < 10 ? 1 : 0)} GB`;
+        const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+        const offline = st.media_online === false;
 
-        const streamsHtml = streams.length ? streams.map((s) => {
-            const devIcon = _dashDeviceIcon(s.device_type);
-            const wpBadge = Number(s.watch_party_viewers || 0) > 0
-                ? `<span class="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-pink-500/20 text-pink-300 border border-pink-500/40">🍿 ${Number(s.watch_party_viewers)} en sala</span>`
-                : '';
-            const orphanBadge = s.is_orphan
-                ? `<span class="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-red-500/20 text-red-300 border border-red-500/40">Huérfano</span>`
-                : '';
+        const alertIcon = { error: 'circle-exclamation', warn: 'triangle-exclamation', info: 'circle-info' };
+        const alertsHtml = (d.alerts || []).map(a => `
+            <div class="dash-alert is-${esc(a.level)}">
+                <i class="fa-solid fa-${alertIcon[a.level] || 'circle-info'}"></i>
+                <span>${esc(a.text)}</span>
+                ${a.action ? `<button type="button" data-action="${esc(a.action)}" onclick="runDashAction(this.dataset.action)">${esc(a.label)}</button>` : ''}
+            </div>`).join('');
+
+        const tile = (label, value, note, cls = '') => `
+            <div class="dash-tile ${cls}"><span>${label}</span><strong>${value}</strong><small>${note}</small></div>`;
+
+        const streamsHtml = streams.map(s => {
+            const tags = [];
+            if (num(s.watch_party_viewers)) tags.push(`Sala de ${num(s.watch_party_viewers)}`);
+            if (s.is_orphan) tags.push('Sin nadie conectado');
             return `
-            <div class="p-3 rounded-xl bg-black/50 border border-white/10 space-y-2">
-                <div class="flex items-start justify-between gap-2">
-                    <div class="flex items-center gap-2.5 min-w-0">
-                        <div class="w-9 h-9 rounded-xl bg-emerald-600/30 border border-white/10 overflow-hidden flex items-center justify-center text-xs font-black text-white shrink-0">
-                            ${s.avatar ? `<img src="${escapeHtml(s.avatar)}" class="w-full h-full object-cover">` : escapeHtml((s.user || 'U').charAt(0).toUpperCase())}
-                        </div>
-                        <div class="min-w-0">
-                            <div class="text-xs font-bold text-white flex flex-wrap items-center gap-1.5">
-                                <span class="truncate">${escapeHtml(s.user)}</span>
-                                <span class="text-zinc-400 font-normal text-[11px] truncate">${devIcon} ${escapeHtml(s.device_name || 'Dispositivo')}${s.ip_address ? ` · ${escapeHtml(s.ip_address)}` : ''}</span>
-                                ${wpBadge}${orphanBadge}
-                            </div>
-                            <div class="text-[11px] text-zinc-300 truncate">${s.media_type === 'video' ? '🎬' : '🎵'} ${escapeHtml(s.title)}${s.artist ? ` · ${escapeHtml(s.artist)}` : ''}</div>
-                        </div>
-                    </div>
-                    <div class="flex items-center gap-2 shrink-0">
-                        <div class="flex flex-col items-end gap-1">
-                            <span class="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${s.is_transcoding ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'}">
-                                ${escapeHtml(s.playback_mode || 'Direct Play')}
-                            </span>
-                            <span class="text-[10px] font-mono text-zinc-400">${s.is_playing ? '▶' : '⏸'} ${_formatDashClock(s.time)}${s.duration ? ' / ' + _formatDashClock(s.duration) : ''}</span>
-                        </div>
-                        <button type="button" data-stream-key="${escapeHtml(s._dashKey || '')}" onclick="stopAdminStream(this.dataset.streamKey)" title="Detener stream" class="px-2.5 py-1.5 rounded-xl bg-red-600/20 hover:bg-red-600/40 border border-red-500/40 text-red-300 text-[10px] font-bold transition shrink-0">
-                            <i class="fa-solid fa-stop mr-1"></i>Detener
-                        </button>
+            <div class="dash-stream">
+                <div class="dash-avatar">${s.avatar ? `<img src="${esc(s.avatar)}" alt="">` : esc((s.user || 'U').charAt(0).toUpperCase())}</div>
+                <div class="min-w-0 flex-1">
+                    <div class="dash-strong truncate">${esc(s.title)}${s.artist && s.media_type !== 'video' ? ` <span class="dash-soft">${esc(s.artist)}</span>` : ''}</div>
+                    <div class="dash-soft truncate">${esc(s.user)} · ${_dashDeviceIcon(s.device_type)} ${esc(s.device_name || 'Dispositivo')}</div>
+                    <div class="dash-meter ${s.is_transcoding ? 'is-warn' : ''}"><i style="width:${num(s.progress_pct)}%"></i></div>
+                    <div class="dash-foot">
+                        <span><i class="fa-solid fa-${s.is_playing ? 'play' : 'pause'}"></i> ${_formatDashClock(s.time)}${s.duration ? ' de ' + _formatDashClock(s.duration) : ''}</span>
+                        <span class="${s.is_transcoding ? 'text-amber-300' : ''}">${s.is_transcoding ? 'Convirtiendo' : 'Directo'}</span>
+                        ${tags.map(t => `<span>${t}</span>`).join('')}
+                        ${s.ip_address ? `<span>${esc(s.ip_address)}</span>` : ''}
                     </div>
                 </div>
-                <div class="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
-                    <div class="h-full ${s.is_transcoding ? 'bg-amber-400' : 'bg-emerald-400'} transition-all" style="width:${Number(s.progress_pct || 0)}%"></div>
-                </div>
+                <button type="button" data-stream-key="${esc(s._dashKey || '')}" onclick="stopAdminStream(this.dataset.streamKey)" class="dash-btn is-danger">Detener</button>
             </div>`;
-        }).join('') : `
-            <div class="p-4 rounded-xl bg-black/30 border border-white/5 text-center text-xs text-zinc-500">
-                No hay reproducciones activas en este momento.
-            </div>`;
+        }).join('') || '<p class="dash-empty">Nadie está viendo ni escuchando nada ahora.</p>';
 
         const showOnline = Boolean(window._dashShowOnlineDevices);
-        const onlineDevicesHtml = showOnline && onlineDevices.length ? `
-            <div class="pt-2 border-t border-white/10 space-y-1.5">
-                ${onlineDevices.map(od => `
-                    <div class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-black/35 border border-white/5 text-[11px]">
-                        <div class="min-w-0 truncate text-zinc-200">
-                            <span class="font-semibold text-white">${escapeHtml(od.user)}</span>
-                            <span class="text-zinc-400"> · ${_dashDeviceIcon(od.device_type)} ${escapeHtml(od.device_name)}</span>
-                            ${od.ip_address ? `<span class="text-zinc-500 font-mono text-[10px]"> (${escapeHtml(od.ip_address)})</span>` : ''}
-                        </div>
-                        <span class="text-[10px] font-mono ${od.is_playing ? 'text-emerald-400' : 'text-zinc-500'} shrink-0">
-                            ${od.is_playing ? '▶ Reproduciendo' : '● En espera'}
-                        </span>
-                    </div>`).join('')}
-            </div>` : '';
+        const onlineDevicesHtml = showOnline ? onlineDevices.map(od => `
+            <div class="dash-row">
+                <span class="min-w-0 truncate">${_dashDeviceIcon(od.device_type)} <b>${esc(od.user)}</b> <span class="dash-soft">${esc(od.device_name)}${od.ip_address ? ' · ' + esc(od.ip_address) : ''}</span></span>
+                <span class="dash-soft shrink-0">${od.is_playing ? 'Reproduciendo' : 'En espera'}</span>
+            </div>`).join('') : '';
 
-        const betasHtml = betas.length ? betas.map(b => {
-            const badge = b.is_expired
-                ? '<span class="px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 text-[10px] font-bold">Expirada</span>'
-                : (b.hours_left === null
-                    ? '<span class="px-2 py-0.5 rounded-full bg-zinc-700 text-zinc-300 text-[10px] font-bold">Sin límite</span>'
-                    : `<span class="px-2 py-0.5 rounded-full ${b.expiring_soon ? 'bg-amber-500/25 text-amber-300' : 'bg-purple-500/20 text-purple-300'} text-[10px] font-bold">${b.hours_left}h restantes</span>`);
-            return `
-                <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-black/40 border border-white/5 text-xs">
-                    <div class="min-w-0">
-                        <div class="font-semibold text-white truncate">${escapeHtml(b.username)}</div>
-                        <div class="text-[10px] text-zinc-500 truncate">${escapeHtml(b.email)}</div>
-                    </div>
-                    ${badge}
-                </div>`;
-        }).join('') : `<div class="text-xs text-zinc-500">No hay cuentas beta registradas.</div>`;
+        const week = d.week || { days: 7, top: [], people: [] };
+        const weekLabel = week.days === 1 ? 'Hoy' : `Últimos ${num(week.days)} días`;
+        const topHtml = (week.top || []).map(t => `
+            <div class="dash-row"><span class="min-w-0 truncate"><i class="fa-solid fa-${_dashActivityMeta(t.event_type).icon} dash-soft"></i> <b>${esc(t.title)}</b> <span class="dash-soft">${esc(t.subtitle || '')}</span></span><span class="dash-num">${num(t.plays)}</span></div>`).join('');
+        const peopleHtml = (week.people || []).map(p => `
+            <div class="dash-row"><span class="min-w-0 truncate"><b>${esc(p.username || 'Usuario')}</b> <span class="dash-soft">${_formatDashPlayedAt(p.last_at)}</span></span><span class="dash-num">${num(p.plays)}</span></div>`).join('');
 
         const userFilterOptions = activityUsers.map(au => {
             const val = au.email || au.username || '';
-            const sel = val && val.toLowerCase() === actUser.toLowerCase() ? 'selected' : '';
-            return `<option value="${escapeHtml(val)}" ${sel}>${escapeHtml(au.username || val)}</option>`;
+            return `<option value="${esc(val)}" ${val && val.toLowerCase() === actUser.toLowerCase() ? 'selected' : ''}>${esc(au.username || val)}</option>`;
         }).join('');
-
-        const actHtml = activity.length ? activity.map(a => {
+        const actHtml = activity.map(a => {
             const meta = _dashActivityMeta(a.event_type || (a.media_type === 'video' ? 'play_video' : 'play_audio'));
-            const devInfo = a.device_name ? ` · ${_dashDeviceIcon(a.device_type)} ${escapeHtml(a.device_name)}` : '';
-            const modeInfo = a.playback_mode ? ` · ${escapeHtml(a.playback_mode)}` : '';
-            const subInfo = a.subtitle || a.artist || '';
+            const info = [a.username, a.subtitle || a.artist, a.device_name].filter(Boolean).map(esc).join(' · ');
             return `
-            <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-black/40 border border-white/5 text-xs">
-                <div class="min-w-0 flex-1 space-y-0.5">
-                    <div class="flex items-center gap-1.5 min-w-0">
-                        <span class="px-1.5 py-0.5 rounded-md text-[9px] font-bold border ${meta.cls} shrink-0">${meta.icon} ${meta.label}</span>
-                        <span class="font-semibold text-white truncate">${escapeHtml(a.title)}</span>
-                    </div>
-                    <div class="text-[10px] text-zinc-400 truncate">${escapeHtml(a.username)}${subInfo ? ' · ' + escapeHtml(subInfo) : ''}${devInfo}${modeInfo}</div>
-                </div>
-                <span class="text-[10px] text-zinc-500 font-mono shrink-0">${_formatDashPlayedAt(a.created_at || a.played_at)}</span>
+            <div class="dash-row">
+                <i class="fa-solid fa-${meta.icon} dash-icon" title="${esc(meta.label)}"></i>
+                <span class="min-w-0 flex-1"><b class="block truncate">${esc(a.title)}</b><span class="dash-soft block truncate">${info}</span></span>
+                <span class="dash-soft shrink-0">${_formatDashPlayedAt(a.created_at || a.played_at)}</span>
             </div>`;
-        }).join('') : `<div class="text-xs text-zinc-500">Sin actividad registrada para el filtro actual.</div>`;
+        }).join('') || '<p class="dash-empty">Nada con este filtro.</p>';
+
+        const betasHtml = betas.map(b => `
+            <div class="dash-row">
+                <span class="min-w-0 truncate"><b>${esc(b.username)}</b> <span class="dash-soft">${esc(b.email)}</span></span>
+                <span class="shrink-0 ${b.is_expired ? 'text-red-300' : (b.expiring_soon ? 'text-amber-300' : 'dash-soft')}">${b.is_expired ? 'Caducada' : (b.hours_left === null ? 'Sin límite' : (b.hours_left > 48 ? `${Math.round(b.hours_left / 24)} días` : `${Math.round(b.hours_left)} h`))}</span>
+            </div>`).join('');
+
+        const rescan = sys.rescan_status || {}, dl = sys.download_status || {};
+        const taskText = rescan.active ? (rescan.message || `Poniendo al día la biblioteca, ${num(rescan.percent)}%`) : (dl.active ? `Descargando ${dl.filename || ''} ${dl.percent || ''}` : '');
+        const cores = Math.max(1, num(sys.cpu_count));
+        const loadText = Array.isArray(sys.load_avg) && sys.load_avg.length
+            ? `Procesador al ${Math.min(100, Math.round(num(sys.load_avg[0]) / cores * 100))}%`
+            : (sys.load_label || '');
+        const usedPct = num(st.disk_used_pct);
+        const converting = num(sum.hls_transcoding);
 
         body.innerHTML = `
-            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                <div class="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10">
-                    <div class="text-[10px] uppercase tracking-widest text-zinc-400 font-bold">Streams Activos</div>
-                    <div class="text-2xl font-black text-emerald-400 mt-1">${Number(sum.playing_streams || 0)}</div>
-                    <div class="text-[10px] text-zinc-500 mt-0.5">${Number(sum.active_sessions || 0)} sesiones abiertas</div>
-                </div>
-                <div class="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10">
-                    <div class="text-[10px] uppercase tracking-widest text-zinc-400 font-bold">Usuarios en Línea</div>
-                    <div class="text-2xl font-black text-cyan-400 mt-1">${Number(sum.online_users || 0)}</div>
-                    <div class="text-[10px] text-zinc-500 mt-0.5">de ${Number(sum.total_users || 0)} cuentas totales</div>
-                </div>
-                <div class="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10">
-                    <div class="text-[10px] uppercase tracking-widest text-zinc-400 font-bold">Transcodes HLS</div>
-                    <div class="text-2xl font-black ${Number(sum.hls_transcoding || 0) > 0 ? 'text-amber-400' : 'text-zinc-300'} mt-1">${Number(sum.hls_transcoding || 0)}</div>
-                    <div class="text-[10px] text-zinc-500 mt-0.5">FFmpeg activos</div>
-                </div>
-                <div class="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10">
-                    <div class="text-[10px] uppercase tracking-widest text-zinc-400 font-bold">Espacio Libre</div>
-                    <div class="text-2xl font-black text-white mt-1">${Number(st.disk_free_gb || 0).toFixed(1)} <span class="text-xs text-zinc-400">GB</span></div>
-                    <div class="text-[10px] text-zinc-500 mt-0.5">${Number(st.disk_used_pct || 0)}% usado de ${Number(st.disk_total_gb || 0).toFixed(0)} GB</div>
-                </div>
+            ${alertsHtml ? `<div class="space-y-2">${alertsHtml}</div>` : '<div class="dash-ok"><i class="fa-solid fa-circle-check"></i>Todo en orden</div>'}
+
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+                ${tile('Reproduciendo', num(sum.playing_streams), plural(num(sum.active_sessions), 'sesión abierta', 'sesiones abiertas'))}
+                ${tile('En línea', num(sum.online_users), `de ${plural(num(sum.total_users), 'cuenta', 'cuentas')}`)}
+                ${tile('Convirtiendo', converting, converting ? `${gb(st.temp_free_gb)} para temporales` : 'Nada en conversión', converting ? 'is-warn' : '')}
+                ${tile('Espacio libre', offline ? '—' : gb(st.disk_free_gb), offline ? 'Disco sin conectar' : `${usedPct}% usado`, offline || usedPct >= 95 ? 'is-warn' : '')}
             </div>
 
-            <div class="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                    <h4 class="text-xs font-bold uppercase tracking-widest text-emerald-400 flex items-center gap-2">
-                        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span> Reproduciendo Ahora
-                    </h4>
-                    <div class="flex items-center gap-2">
-                        ${onlineDevices.length ? `<button type="button" onclick="toggleAdminOnlineDevices()" class="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] text-zinc-300 font-semibold transition">${showOnline ? 'Ocultar' : 'Ver'} equipos (${onlineDevices.length})</button>` : ''}
-                        ${streams.length ? `<button type="button" onclick="stopAllAdminStreams()" class="px-2.5 py-1 rounded-lg bg-red-600/20 hover:bg-red-600/40 border border-red-500/40 text-red-300 text-[10px] font-bold transition"><i class="fa-solid fa-power-off mr-1"></i>Detener Todos</button>` : ''}
-                        <span class="text-[10px] text-zinc-500 font-mono">Actualización cada 5 s</span>
+            <section class="dash-card">
+                <header>
+                    <h4>Reproduciendo ahora</h4>
+                    <div class="flex items-center gap-1.5">
+                        ${onlineDevices.length ? `<button type="button" onclick="toggleAdminOnlineDevices()" class="dash-btn">${showOnline ? 'Ocultar equipos' : `Equipos (${onlineDevices.length})`}</button>` : ''}
+                        ${streams.length > 1 ? '<button type="button" onclick="stopAllAdminStreams()" class="dash-btn is-danger">Detener todo</button>' : ''}
                     </div>
-                </div>
-                <div class="space-y-2">${streamsHtml}</div>
-                ${onlineDevicesHtml}
-            </div>
+                </header>
+                ${streamsHtml}
+                ${onlineDevicesHtml ? `<div class="dash-sub">${onlineDevicesHtml}</div>` : ''}
+            </section>
 
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div class="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3">
-                    <div class="flex items-center justify-between">
-                        <h4 class="text-xs font-bold uppercase tracking-widest text-cyan-400"><i class="fa-solid fa-hard-drive mr-1.5"></i>Almacenamiento y Catálogo</h4>
-                        <span class="text-[11px] font-mono text-zinc-300">${Number(st.disk_used_gb || 0).toFixed(1)} / ${Number(st.disk_total_gb || 0).toFixed(1)} GB</span>
-                    </div>
-                    <div class="w-full h-2.5 bg-zinc-800 rounded-full overflow-hidden">
-                        <div class="h-full bg-gradient-to-r from-emerald-500 to-cyan-400" style="width:${Number(st.disk_used_pct || 0)}%"></div>
-                    </div>
-                    <div class="text-[10px] text-zinc-500 font-mono truncate">${escapeHtml(st.media_path || '')}</div>
-                    <div class="grid grid-cols-3 gap-2 text-center pt-1">
-                        <div class="p-2 rounded-xl bg-black/40 border border-white/5">
-                            <div class="text-[10px] text-zinc-400">Música</div>
-                            <div class="text-sm font-bold text-white">${Number(st.audio_count || 0)}</div>
-                            <div class="text-[10px] text-emerald-400">${Number(st.audio_gb || 0).toFixed(1)} GB</div>
+                <section class="dash-card">
+                    <header>
+                        <h4>Actividad</h4>
+                        <div class="flex items-center gap-1.5 min-w-0">
+                            <select onchange="this.blur(); setAdminDashActivityFilter('type', this.value)" class="dash-select" aria-label="Tipo de actividad">
+                                ${[['all', 'Todo'], ['play', 'Reproducciones'], ['play_audio', 'Música'], ['play_video', 'Video'], ['login', 'Accesos'], ['share_open', 'Enlaces'], ['watch_party', 'Salas'], ['stream_stopped', 'Detenidos']]
+                                    .map(([v, t]) => `<option value="${v}" ${actType === v ? 'selected' : ''}>${t}</option>`).join('')}
+                            </select>
+                            <select onchange="this.blur(); setAdminDashActivityFilter('user', this.value)" class="dash-select" aria-label="Usuario"><option value="">Todos</option>${userFilterOptions}</select>
                         </div>
-                        <div class="p-2 rounded-xl bg-black/40 border border-white/5">
-                            <div class="text-[10px] text-zinc-400">Video</div>
-                            <div class="text-sm font-bold text-white">${Number(st.video_count || 0)}</div>
-                            <div class="text-[10px] text-cyan-400">${Number(st.video_gb || 0).toFixed(1)} GB</div>
-                        </div>
-                        <div class="p-2 rounded-xl bg-black/40 border border-white/5">
-                            <div class="text-[10px] text-zinc-400">Playlists</div>
-                            <div class="text-sm font-bold text-white">${Number(st.playlists_count || 0)}</div>
-                            <div class="text-[10px] text-amber-400">Listas</div>
-                        </div>
-                    </div>
-                </div>
+                    </header>
+                    <div id="dash-activity-list" class="dash-list">${actHtml}</div>
+                </section>
 
-                <div class="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3">
-                    <h4 class="text-xs font-bold uppercase tracking-widest text-amber-400"><i class="fa-solid fa-heart-pulse mr-1.5"></i>Salud y Acciones Rápidas</h4>
-                    <div class="grid grid-cols-2 gap-2 text-xs">
-                        <div class="p-2.5 rounded-xl bg-black/40 border border-white/5">
-                            <div class="text-[10px] text-zinc-500">Sistema</div>
-                            <div class="font-bold text-white truncate">${escapeHtml(sys.platform || '')}</div>
+                <div class="space-y-4 min-w-0">
+                    ${topHtml ? `<section class="dash-card">
+                        <header><h4>Lo más reproducido</h4><span class="dash-soft">${weekLabel}</span></header>
+                        ${topHtml}
+                        ${peopleHtml ? `<h5>Quién reproduce más</h5>${peopleHtml}` : ''}
+                    </section>` : ''}
+
+                    <section class="dash-card">
+                        <header><h4>Biblioteca</h4><span class="dash-soft">${offline ? 'Disco sin conectar' : `${gb(st.disk_used_gb)} de ${gb(st.disk_total_gb)}`}</span></header>
+                        <div class="dash-meter ${usedPct >= 95 ? 'is-warn' : ''}"><i style="width:${usedPct}%"></i></div>
+                        <div class="dash-row"><span>Música</span><span class="dash-soft">${plural(num(st.audio_count), 'canción', 'canciones')} · ${gb(st.audio_gb)}</span></div>
+                        <div class="dash-row"><span>Video</span><span class="dash-soft">${plural(num(st.video_count), 'título', 'títulos')} · ${gb(st.video_gb)}</span></div>
+                        <div class="dash-row"><span>Playlists</span><span class="dash-soft">${num(st.playlists_count)}</span></div>
+                        <div class="dash-path">${esc(st.media_path || '')}</div>
+                        <div class="flex flex-wrap gap-2">
+                            <button type="button" data-action="maintenance" onclick="runDashAction(this.dataset.action)" class="dash-btn is-main">Poner al día</button>
+                            <button type="button" data-action="duplicates" onclick="runDashAction(this.dataset.action)" class="dash-btn">Duplicados</button>
                         </div>
-                        <div class="p-2.5 rounded-xl bg-black/40 border border-white/5">
-                            <div class="text-[10px] text-zinc-500">Uptime / CPUs</div>
-                            <div class="font-bold text-white">${_formatUptimeShort(sys.uptime_sec)} · ${Number(sys.cpu_count || 1)} cores</div>
-                        </div>
-                        <div class="p-2.5 rounded-xl bg-black/40 border border-white/5">
-                            <div class="text-[10px] text-zinc-500">Carga CPU</div>
-                            <div class="font-mono font-bold text-emerald-300 truncate">${escapeHtml(loadStr)}</div>
-                        </div>
-                        <div class="p-2.5 rounded-xl bg-black/40 border border-white/5">
-                            <div class="text-[10px] text-zinc-500">Tareas Activas</div>
-                            <div class="font-bold text-white truncate">${sys.rescan_status?.active ? `Escaneo ${sys.rescan_status.percent || 0}%` : (sys.download_status?.active ? `Descarga ${sys.download_status.percent}` : 'En reposo')}</div>
-                        </div>
-                    </div>
-                    <div class="flex flex-wrap gap-2 pt-1">
-                        <button type="button" onclick="rescanLibrary()" class="flex-1 px-3 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 text-xs font-bold transition">
-                            <i class="fa-solid fa-rotate mr-1"></i>Sincronizar
-                        </button>
-                        <button type="button" onclick="closeKrakenSettingsModal(); showDuplicatesPanel();" class="flex-1 px-3 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/40 text-amber-300 text-xs font-bold transition">
-                            <i class="fa-solid fa-copy mr-1"></i>Duplicados
-                        </button>
-                    </div>
+                    </section>
+
+                    ${betasHtml ? `<section class="dash-card"><header><h4>Cuentas con caducidad</h4></header><div id="dash-betas-list" class="dash-list">${betasHtml}</div></section>` : ''}
                 </div>
             </div>
 
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div class="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-2.5">
-                    <h4 class="text-xs font-bold uppercase tracking-widest text-purple-400"><i class="fa-solid fa-flask mr-1.5"></i>Estado de Cuentas Beta</h4>
-                    <div id="dash-betas-list" class="space-y-1.5 max-h-64 overflow-y-auto custom-scroll">${betasHtml}</div>
-                </div>
-                <div class="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-2.5">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                        <h4 class="text-xs font-bold uppercase tracking-widest text-zinc-300"><i class="fa-solid fa-clock-rotate-left mr-1.5"></i>Actividad Reciente</h4>
-                        <div class="flex items-center gap-1.5">
-                            <select onchange="setAdminDashActivityFilter('type', this.value)" class="bg-black/60 border border-white/10 rounded-lg px-2 py-1 text-[10px] text-zinc-200 outline-none">
-                                <option value="all" ${actType === 'all' ? 'selected' : ''}>Todos</option>
-                                <option value="play" ${actType === 'play' ? 'selected' : ''}>Reproducciones</option>
-                                <option value="play_audio" ${actType === 'play_audio' ? 'selected' : ''}>Audio</option>
-                                <option value="play_video" ${actType === 'play_video' ? 'selected' : ''}>Video</option>
-                                <option value="login" ${actType === 'login' ? 'selected' : ''}>Logins</option>
-                                <option value="share_open" ${actType === 'share_open' ? 'selected' : ''}>Compartidos</option>
-                                <option value="watch_party" ${actType === 'watch_party' ? 'selected' : ''}>Watch Party</option>
-                                <option value="stream_stopped" ${actType === 'stream_stopped' ? 'selected' : ''}>Detenidos</option>
-                            </select>
-                            <select onchange="setAdminDashActivityFilter('user', this.value)" class="bg-black/60 border border-white/10 rounded-lg px-2 py-1 text-[10px] text-zinc-200 outline-none max-w-[130px]">
-                                <option value="">Todos los usuarios</option>
-                                ${userFilterOptions}
-                            </select>
-                        </div>
-                    </div>
-                    <div id="dash-activity-list" class="space-y-1.5 max-h-64 overflow-y-auto custom-scroll">${actHtml}</div>
-                </div>
-            </div>`;
+            <p class="dash-system">${[esc(String(sys.platform || '').replace('Darwin', 'macOS')), `encendido hace ${_formatUptimeShort(sys.uptime_sec)}`, esc(loadText), taskText ? esc(taskText) : 'sin tareas en marcha'].filter(Boolean).join(' · ')}</p>`;
         const nextBetas = document.getElementById('dash-betas-list');
         if (nextBetas && prevBetasScroll > 0) nextBetas.scrollTop = prevBetasScroll;
         const nextAct = document.getElementById('dash-activity-list');
@@ -1191,7 +1118,7 @@ function showUnifiedSettingsModal(d, initialTab = null) {
                                 ${isAdmin ? `
                                 <div class="pt-3 mt-2 border-t border-white/10">
                                     <div class="px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest text-amber-400/85">Administración</div>
-                                    ${navBtn('dashboard', 'Dashboard en Vivo', 'fa-solid fa-gauge-high text-amber-400', 'dashboard plex streams hls disco cpu salud betas')}
+                                    ${navBtn('dashboard', 'Estado del servidor', 'fa-solid fa-gauge-high text-amber-400', 'dashboard plex streams hls disco cpu salud betas')}
                                     ${navBtn('general', 'Servidor y Rutas', 'fa-solid fa-server text-emerald-400', 'servidor ruta carpeta url dominio pin subdl red tunel')}
                                     ${navBtn('users', 'Usuarios', 'fa-solid fa-users text-cyan-400', 'usuarios cuentas crear borrar beta')}
                                     ${navBtn('invites', 'Invitaciones', 'fa-solid fa-ticket text-purple-400', 'invitaciones codigos beta temporal permanente')}
@@ -1469,6 +1396,8 @@ function showUnifiedSettingsModal(d, initialTab = null) {
                                     <i class="fa-solid fa-user-pen"></i> Editar Nombre, Avatar y Contraseña
                                 </button>
 
+                                <div id="two-factor-card" class="hidden p-4 rounded-2xl bg-black/40 border border-white/10"></div>
+
                                 <button type="button" onclick="closeKrakenSettingsModal(); if(window.krakenAuth) window.krakenAuth.logout();"
                                         class="w-full bg-red-600/15 hover:bg-red-600/30 text-red-400 border border-red-500/30 font-bold py-3 rounded-xl transition flex items-center justify-center gap-2">
                                     <i class="fa-solid fa-right-from-bracket"></i> Cerrar Sesión
@@ -1481,31 +1410,30 @@ function showUnifiedSettingsModal(d, initialTab = null) {
                         <div id="content-dashboard" class="hidden space-y-4">
                             <div class="flex flex-wrap items-center justify-between gap-2">
                                 <div>
-                                    <h3 class="text-base font-black text-white flex items-center gap-2">
-                                        <i class="fa-solid fa-gauge-high text-amber-400"></i> Dashboard del Servidor
+                                    <h3 class="text-base font-black text-white hidden md:flex items-center gap-2">
+                                        <i class="fa-solid fa-gauge-high text-emerald-400"></i> Estado del servidor
                                     </h3>
-                                    <p class="text-[11px] text-zinc-400">Streams activos, almacenamiento, transcodificación y cuentas beta</p>
+                                    <p class="text-[11px] text-zinc-400">Se actualiza solo cada 5 segundos</p>
                                 </div>
                                 <button type="button" onclick="loadAdminDashboard()" class="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-zinc-200 transition">
-                                    <i class="fa-solid fa-arrows-rotate mr-1.5 text-emerald-400"></i>Actualizar ahora
+                                    <i class="fa-solid fa-arrows-rotate mr-1.5 text-emerald-400"></i>Actualizar
                                 </button>
                             </div>
                             <div id="admin-dashboard-body" class="space-y-4"></div>
 
                             <!-- CONSOLA DEL SERVIDOR EN VIVO (RESPONSIVA) -->
-                            <div class="rounded-2xl bg-[#07090d] border border-emerald-500/25 overflow-hidden shadow-lg">
-                                <div class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-emerald-950/25 border-b border-emerald-500/20">
+                            <details id="dash-console" class="dash-card !p-0 overflow-hidden" ontoggle="if (this.open) fetchConsoleLogs({ force: true })">
+                                <summary class="px-4 py-3.5 cursor-pointer text-sm font-bold text-white">Consola del servidor <span class="dash-soft font-normal">Para diagnosticar problemas</span></summary>
+                                <div class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
                                     <div class="flex items-center gap-2 flex-wrap">
-                                        <i class="fa-solid fa-terminal text-emerald-400 text-xs"></i>
-                                        <span class="text-xs font-extrabold uppercase tracking-wider text-emerald-300">Consola del Servidor</span>
                                         <div class="flex items-center gap-1 ml-1">
                                             <button type="button" id="btn-console-mode-live" onclick="setConsoleMode('live')"
                                                 class="px-2.5 py-1 rounded-lg bg-emerald-500/25 border border-emerald-500/50 text-emerald-300 text-[11px] font-bold transition">
-                                                Vivo (/api/logs)
+                                                En vivo
                                             </button>
                                             <button type="button" id="btn-console-mode-errors" onclick="setConsoleMode('errors')"
                                                 class="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-400 text-[11px] font-bold transition">
-                                                Errores (kraken_errors.log)
+                                                Errores
                                             </button>
                                         </div>
                                     </div>
@@ -1527,7 +1455,7 @@ function showUnifiedSettingsModal(d, initialTab = null) {
                                 <div id="console-content"
                                     class="h-52 sm:h-64 overflow-y-auto p-3 font-mono text-[11px] leading-relaxed text-emerald-400/95 break-words select-text custom-scroll">
                                     Cargando registros...
-                                </div>
+                                </details>
                             </div>
                         </div>
 
@@ -1723,6 +1651,9 @@ function showUnifiedSettingsModal(d, initialTab = null) {
                                 </button>
                             </div>
                             <div id="users-list" class="space-y-2 max-h-80 overflow-y-auto custom-scroll"></div>
+                            <h3 class="text-white font-bold mt-7">Accesos recientes</h3>
+                            <p id="login-events-summary" class="text-xs mb-3 text-zinc-500"></p>
+                            <div id="login-events" class="max-h-80 overflow-y-auto custom-scroll pr-1"></div>
                         </div>
                         
                         <div id="content-adult" class="hidden">
@@ -1733,9 +1664,9 @@ function showUnifiedSettingsModal(d, initialTab = null) {
                                     </h4>
                                     <p class="text-[11px] text-zinc-400 mt-0.5">Normaliza ratings en la DB (Rated R, MX:B-15, NR) y rellena clasificaciones/géneros faltantes desde .nfo y TMDB para que Modo Niños solo muestre contenido familiar real.</p>
                                 </div>
-                                <button type="button" id="btn-repair-kids-modal" onclick="repararClasificacionesNinos()"
+                                <button type="button" onclick="closeKrakenSettingsModal(); openMaintenancePanel()"
                                     class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-extrabold shrink-0 transition shadow">
-                                    👶 Reparar Clasificaciones
+                                    Poner al día
                                 </button>
                             </div>
 
@@ -1943,7 +1874,7 @@ async function showSettingsTab(tab, opts = {}) {
         subtitles: 'Subtítulos',
         spotify: 'Importar de Spotify',
         about: 'Acerca de Kraken',
-        dashboard: 'Dashboard en Vivo',
+        dashboard: 'Estado del servidor',
         general: 'Servidor y Rutas',
         users: 'Usuarios',
         invites: 'Invitaciones',
@@ -1978,6 +1909,9 @@ async function showSettingsTab(tab, opts = {}) {
         loadSettingsNetworkCard();
     } else if (tab === 'users') {
         loadAdminUsers();
+        window.loadLoginEvents?.();
+    } else if (tab === 'profile') {
+        window.loadTwoFactorCard?.();
     } else if (tab === 'adult') {
         _initAdultRatingsGrid();
     }
@@ -2082,6 +2016,7 @@ function loadAdminUsers() {
                             <div class="text-white font-medium flex items-center gap-2">
                                 <span>${u.username}</span>
                                 ${u.is_superadmin ? '<span class="px-2 py-0.5 rounded text-[9px] font-bold bg-yellow-500/20 text-yellow-400 border border-yellow-500/40">ADMIN</span>' : (u.role === 'beta' ? (u.is_expired ? '<span class="px-2 py-0.5 rounded text-[9px] font-bold bg-red-500/20 text-red-400 border border-red-500/40">BETA EXPIRADO</span>' : '<span class="px-2 py-0.5 rounded text-[9px] font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40">BETA</span>') : '<span class="px-2 py-0.5 rounded text-[9px] font-medium bg-zinc-700/40 text-zinc-400">USUARIO</span>')}
+                                ${u.two_factor ? '<i class="fa-solid fa-shield-halved text-emerald-400 text-xs" title="Usa código en dos pasos"></i>' : ''}
                             </div>
                             <div class="text-zinc-500 text-xs flex items-center gap-2">
                                 <span>${u.email}</span>
@@ -2109,6 +2044,9 @@ function loadAdminUsers() {
                                 <button onclick="adminResetPassword('${u.email}')" class="text-zinc-400 hover:text-white text-sm">
                                     <i class="fa-solid fa-key"></i>
                                 </button>
+                                ${u.two_factor ? `<button onclick="adminRemoveTwoFactor('${u.email}')" class="text-emerald-400 hover:text-emerald-300 text-sm" title="Quitar código en dos pasos (perdió su teléfono)">
+                                    <i class="fa-solid fa-shield-halved"></i>
+                                </button>` : ''}
                                 <button onclick="adminDeleteUser('${u.email}')" class="text-red-400 hover:text-red-300 text-sm">
                                     <i class="fa-solid fa-trash"></i>
                                 </button>
@@ -3072,8 +3010,11 @@ async function showEditProfileModal() {
             </div>
             <div class="mb-4">
                 <label class="block text-xs font-bold text-zinc-400 uppercase tracking-widest mb-2 ml-1">Nueva Contraseña</label>
-                <input type="password" id="edit-profile-password" placeholder="Mínimo 4 caracteres" maxlength="30" 
+                <input type="password" id="edit-profile-password" autocomplete="new-password" placeholder="Mínimo 8 caracteres" maxlength="64" 
+                       oninput="document.getElementById('edit-profile-current').classList.toggle('hidden', !this.value)"
                        class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition">
+                <input type="password" id="edit-profile-current" autocomplete="current-password" placeholder="Tu contraseña actual"
+                       class="hidden mt-2 w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition">
             </div>
             <div class="mb-4">
                 <label class="block text-xs font-bold text-zinc-400 uppercase tracking-widest mb-2 ml-1">Avatar</label>
@@ -3152,7 +3093,7 @@ async function saveProfileEdit() {
             const passRes = await fetch('/api/auth/set_password', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ password: newPassword })
+                body: JSON.stringify({ password: newPassword, current_password: document.getElementById('edit-profile-current')?.value || '' })
             });
             const passData = await passRes.json();
             if (passData.ok) {

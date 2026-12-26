@@ -1,4 +1,4 @@
-# 🐙 Kraken Media Server (`v5.0.2.44.24`)
+# 🐙 Kraken Media Server (`v5.0.2.44.25`)
 
 Kraken es un servidor de medios para tu casa. Organiza tu **música, películas, series y anime**, y los reproduce en la computadora, el celular, Android TV y Roku. Tus archivos se quedan en tu disco.
 
@@ -10,7 +10,7 @@ Kraken es un servidor de medios para tu casa. Organiza tu **música, películas,
 
 | Parte | Versión | Archivo |
 | :--- | :--- | :--- |
-| Servidor, web y app de Mac (Apple Silicon) | `5.0.2.44.24` | `Kraken_Media_Server_macOS_Apple-Silicon_v5.0.2.44.24.dmg` |
+| Servidor, web y app de Mac (Apple Silicon) | `5.0.2.44.25` | `Kraken_Media_Server_macOS_Apple-Silicon_v5.0.2.44.25.dmg` |
 | Android TV y Google TV | `5.0.2.44.24` | `KrakenTV.apk` (`KrakenMS.apk` es la misma app) |
 | Teléfono Android | `5.0.2.44.24` | `KrakenMobile.apk` |
 | Roku | `5.0.50` | `KrakenRoku.zip` |
@@ -42,6 +42,7 @@ La Mac o el PC es el servidor de todo lo demás: actualízalo primero.
 - Vistas por canción, álbum, artista, playlist y carpeta, y sección OST Nerd para bandas sonoras.
 - Mixes automáticos que duran todo el día, y Radio Kraken por similitud.
 - Letras sincronizadas, tarjetas para historias y controles en la pantalla de bloqueo.
+- Playlists que empiezan con tus favoritas, lo más escuchado, un género o un artista.
 - Importar playlists de Spotify comparándolas con tu biblioteca.
 - Podcasts por RSS, con avance por episodio.
 - Descarga para escuchar sin conexión.
@@ -63,7 +64,7 @@ La Mac o el PC es el servidor de todo lo demás: actualízalo primero.
 
 **Administración**
 - Usuarios permanentes y beta, invitaciones, Modo Niños y Bóveda +18.
-- Panel en vivo con reproducciones, actividad y consola.
+- Panel **Estado del servidor** con avisos, reproducciones, actividad, lo más reproducido y consola.
 - Descargador con `yt-dlp` y `SpotDL`, y edición de metadatos.
 
 ## 2. Novedades desde la 5.0.2.37
@@ -186,7 +187,8 @@ En la carpeta de ajustes, `runtime_config.json` tiene la configuración y las cl
 - **Contraseñas:** 8 caracteres como mínimo. Se guardan cifradas de forma irreversible (PBKDF2 con sal).
 - **PIN +18:** de 4 a 8 números. No da permisos de administración.
 - **Invitaciones:** códigos `KRK-XXXX` de un solo uso, permanentes o beta de 24 horas a 30 días.
-- **Intentos fallidos:** 5 errores bloquean durante 5 minutos.
+- **Código en dos pasos:** opcional por cuenta (TOTP), con 8 códigos de recuperación.
+- **Intentos fallidos:** 5 errores bloquean durante 5 minutos. El administrador ve los accesos recientes en **Usuarios**.
 - **Sesiones:** duran 30 días. Al eliminar una cuenta se cierran al momento.
 - **Contenido +18 u oculto:** no se puede compartir ni abrir a invitados sin cuenta.
 
@@ -259,7 +261,7 @@ En iPhone se usa la web, con **Agregar a pantalla de inicio**.
 
 | Qué | Cómo |
 | :--- | :--- |
-| App de Mac (`.dmg`) | `bash generar_dmg_mac.command 5.0.2.44.24` |
+| App de Mac (`.dmg`) | `bash generar_dmg_mac.command 5.0.2.44.25` |
 | App de Windows (`.exe`) | `generar_exe_windows.bat`, en Windows |
 | Android TV y teléfono | `bash generar_apk_android.command` |
 | Roku | `KrakenRoku.zip` contiene la carpeta `KrakenRoku/` empaquetada |

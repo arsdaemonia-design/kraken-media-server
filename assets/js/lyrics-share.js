@@ -281,18 +281,19 @@ function syncLyricsMobilePlayerBar() {
     }
 }
 
+/** Fondo de la letra: la misma portada de la cabecera, difuminada. */
+function _syncLyricsBackdrop() {
+    const cover = document.getElementById('lyrics-header-cover');
+    const bg = document.getElementById('lyrics-bg');
+    if (cover && bg) bg.style.backgroundImage = `url("${cover.src.replace(/"/g, '%22')}")`;
+}
+
 function _applyLyricsLineClasses(els, idx) {
     if (!Array.isArray(els)) return;
     for (let i = 0; i < els.length; i++) {
         const el = els[i];
         if (!el) continue;
-        if (i === idx) {
-            el.className = 'text-emerald-300 text-lg md:text-xl font-extrabold leading-relaxed drop-shadow-[0_0_12px_rgba(16,185,129,0.5)] bg-emerald-500/10 border border-emerald-500/25 rounded-xl px-3 py-2 cursor-pointer transition-all duration-200';
-        } else if (idx >= 0 && Math.abs(i - idx) === 1) {
-            el.className = 'text-white/75 text-sm md:text-base leading-relaxed px-3 py-1.5 rounded-xl border border-transparent hover:text-white cursor-pointer transition-all duration-200';
-        } else {
-            el.className = 'text-white/35 text-sm md:text-base leading-relaxed px-3 py-1.5 rounded-xl border border-transparent hover:text-white/70 cursor-pointer transition-all duration-200';
-        }
+        el.className = 'kl-line' + (i === idx ? ' is-active' : (idx >= 0 && Math.abs(i - idx) === 1 ? ' is-near' : ''));
     }
 }
 
@@ -319,7 +320,7 @@ function updateSyncedLyricsView(forceScroll = false) {
     const containerEl = lyricsSyncState.containerEl;
     const activeEl = idx >= 0 ? lyricsSyncState.elements[idx] : null;
     if (listEl && containerEl && activeEl && (!lyricsSyncState.userScrolled || forceScroll === true)) {
-        const target = Math.max(0, activeEl.offsetTop - containerEl.clientHeight * 0.34);
+        const target = Math.max(0, activeEl.offsetTop - containerEl.clientHeight * 0.32);
         containerEl.scrollTo({ top: target, behavior: forceScroll ? 'auto' : 'smooth' });
     }
 }
@@ -378,7 +379,7 @@ function setupSyncedLyrics(track, syncedLines, container, meta = {}) {
 
     const list = document.createElement('div');
     list.id = 'lyrics-sync-list';
-    list.className = 'flex flex-col space-y-2 pb-32 px-1';
+    list.className = 'kl-list';
 
     const elements = syncedLines.map((item, idx) => {
         const row = document.createElement('p');
@@ -396,8 +397,6 @@ function setupSyncedLyrics(track, syncedLines, container, meta = {}) {
     });
 
     container.innerHTML = '';
-    container.classList.remove('text-center');
-    container.classList.add('text-left');
     container.appendChild(list);
     _bindLyricsContainerScrollPause(container);
 
@@ -438,11 +437,9 @@ function _renderPlainLyricsIntoContainer(track, plainText, container, meta = {})
     stopLyricsSync();
     const lines = String(plainText || '').split(/\r?\n/);
     container.innerHTML = '';
-    container.classList.remove('text-left');
-    container.classList.add('text-center');
 
     const wrap = document.createElement('div');
-    wrap.className = 'space-y-2 pb-28 px-2';
+    wrap.className = 'kl-list';
     lines.forEach(line => {
         const trimmed = line.trim();
         if (!trimmed) {
@@ -452,7 +449,7 @@ function _renderPlainLyricsIntoContainer(track, plainText, container, meta = {})
             return;
         }
         const p = document.createElement('p');
-        p.className = 'text-white/85 text-base md:text-lg leading-relaxed font-medium';
+        p.className = 'kl-plain';
         p.textContent = trimmed;
         wrap.appendChild(p);
     });
@@ -526,6 +523,7 @@ function _updateLyricsHeaderAndSaveButton(overlay, track, data, allowSaveOverrid
     if (titleEl) titleEl.textContent = track.title || 'Sin título';
     if (artistEl) artistEl.textContent = track.artist || 'Artista desconocido';
     if (coverEl) coverEl.src = _resolveTrackCoverUrl(track);
+    _syncLyricsBackdrop();
 
     let badgeLabel = 'Sin letra';
     let badgeCls = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-zinc-700/60 text-zinc-300 border border-white/10';
@@ -555,7 +553,7 @@ function _updateLyricsHeaderAndSaveButton(overlay, track, data, allowSaveOverrid
         saveBtn.dataset.path = track.path || '';
         saveBtn.disabled = false;
         saveBtn.className = 'w-full bg-emerald-900/35 hover:bg-emerald-600 border border-emerald-500/35 text-emerald-300 hover:text-white py-2.5 rounded-xl transition font-bold text-xs flex items-center justify-center gap-2 group';
-        saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk group-hover:scale-110 transition"></i> GUARDAR EN ARCHIVO';
+        saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk group-hover:scale-110 transition"></i> Guardar en el archivo';
     }
 }
 
@@ -689,7 +687,7 @@ function applySearchLyricCandidate(idx) {
 
     const drawer = document.getElementById('lyrics-tool-drawer');
     if (drawer) drawer.classList.add('hidden');
-    if (typeof showToast === 'function') showToast('🎤 Letra aplicada. Pulsa "GUARDAR EN ARCHIVO" si deseas conservarla.', 'success');
+    if (typeof showToast === 'function') showToast('🎤 Letra aplicada. Pulsa "Guardar en el archivo" si deseas conservarla.', 'success');
 }
 
 function applyManualLyricsText(andSave = false) {
@@ -751,7 +749,8 @@ async function refreshLyricsPanel(track) {
     }
 }
 
-async function toggleLyrics() {
+/** Abre o cierra la letra a pantalla completa. Con `openSearch`, muestra el buscador de letra. */
+async function toggleLyrics(openSearch = false) {
     if (typeof playerQueue === 'undefined' || !playerQueue || playerQueue.length === 0 || typeof currentTrackIndex === 'undefined' || currentTrackIndex < 0) {
         if (typeof showToast === 'function') showToast("No hay música sonando", "error");
         return;
@@ -790,10 +789,11 @@ async function toggleLyrics() {
 
         const overlay = document.createElement('div');
         overlay.id = 'lyrics-overlay';
-        overlay.className = 'fixed top-0 right-0 h-full w-full md:w-[460px] z-[10020] bg-[#0a0c12]/95 backdrop-blur-2xl border-l border-white/10 shadow-2xl flex flex-col transform translate-x-full transition-transform duration-300 ease-out';
+        overlay.className = 'fixed top-0 right-0 h-full w-full md:w-[560px] z-[10020] bg-[#07090d] overflow-hidden shadow-2xl flex flex-col transform translate-x-full transition-transform duration-300 ease-out';
 
         overlay.innerHTML = `
-    <div class="flex items-center justify-between gap-2 px-4 py-3.5 border-b border-white/10 bg-black/35 shrink-0">
+    <div id="lyrics-bg" class="kl-bg"></div>
+    <div class="relative flex items-center justify-between gap-2 px-4 pb-3 pt-[calc(0.875rem+env(safe-area-inset-top,0px))] shrink-0">
         <div class="flex items-center gap-3 min-w-0">
             <img id="lyrics-header-cover" src="${escapeHtml(_resolveTrackCoverUrl(track))}" class="w-10 h-10 rounded-lg object-cover border border-white/15 shrink-0 bg-zinc-900" onerror="this.onerror=null;this.src='/static/default_cover.jpg'">
             <div class="min-w-0">
@@ -805,34 +805,34 @@ async function toggleLyrics() {
             </div>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-            <button type="button" onclick="shareCurrentLyricCard()" class="w-8 h-8 rounded-full bg-pink-500/20 hover:bg-pink-500/40 border border-pink-500/30 flex items-center justify-center text-pink-300 transition" title="Crear Story JPG con letra">
+            <button type="button" onclick="shareCurrentLyricCard()" class="kl-btn" title="Crear tarjeta con esta letra" aria-label="Crear tarjeta con esta letra">
                 <i class="fa-brands fa-instagram text-sm"></i>
             </button>
-            <button type="button" onclick="toggleLyricsToolDrawer()" class="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 flex items-center justify-center text-zinc-200 transition" title="Buscar o editar letra">
+            <button type="button" onclick="toggleLyricsToolDrawer()" class="kl-btn" title="Buscar o corregir la letra" aria-label="Buscar o corregir la letra">
                 <i class="fa-solid fa-magnifying-glass text-xs"></i>
             </button>
-            <button type="button" onclick="toggleLyrics()" class="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 flex items-center justify-center text-white transition" title="Cerrar">
+            <button type="button" onclick="toggleLyrics()" class="kl-btn" title="Cerrar" aria-label="Cerrar">
                 <i class="fa-solid fa-xmark"></i>
             </button>
         </div>
     </div>
 
     <!-- Barra de sincronización (offset +/-) -->
-    <div id="lyrics-offset-bar" class="hidden flex items-center justify-between px-4 py-2 bg-black/30 border-b border-white/5 text-[11px] shrink-0">
-        <span class="text-zinc-400 flex items-center gap-1.5"><i class="fa-solid fa-clock text-emerald-400"></i> Desfase Karaoke</span>
+    <div id="lyrics-offset-bar" class="hidden relative flex items-center justify-between px-4 pb-2 text-xs shrink-0">
+        <span class="text-zinc-400">Adelantar o atrasar la letra</span>
         <div class="flex items-center gap-1.5">
-            <button type="button" onclick="adjustLyricsOffset(-0.5)" class="px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-white font-mono font-bold">-0.5s</button>
-            <button type="button" onclick="adjustLyricsOffset(0)" id="lyrics-offset-val" class="px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-mono font-bold min-w-[46px] text-center" title="Tocar para reiniciar">0.0s</button>
-            <button type="button" onclick="adjustLyricsOffset(0.5)" class="px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-white font-mono font-bold">+0.5s</button>
+            <button type="button" onclick="adjustLyricsOffset(-0.5)" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white font-mono font-bold">-0.5s</button>
+            <button type="button" onclick="adjustLyricsOffset(0)" id="lyrics-offset-val" class="px-2 py-1.5 rounded-lg text-emerald-300 font-mono font-bold min-w-[52px] text-center" title="Tocar para reiniciar">0.0s</button>
+            <button type="button" onclick="adjustLyricsOffset(0.5)" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white font-mono font-bold">+0.5s</button>
         </div>
     </div>
 
     <!-- Cajón Buscar / Editar Letra -->
-    <div id="lyrics-tool-drawer" class="hidden p-3.5 bg-black/55 border-b border-white/10 space-y-2.5 shrink-0">
+    <div id="lyrics-tool-drawer" class="hidden relative p-3.5 bg-black/55 space-y-2.5 shrink-0">
         <div class="flex items-center justify-between">
             <div class="flex items-center gap-1 bg-black/50 p-0.5 rounded-lg border border-white/10">
-                <button type="button" id="lyrics-drawer-tab-search" onclick="openLyricsToolDrawer('search')" class="px-3 py-1 rounded-lg text-[11px] font-bold bg-emerald-600 text-white">🔍 Buscar LRCLIB</button>
-                <button type="button" id="lyrics-drawer-tab-edit" onclick="openLyricsToolDrawer('edit')" class="px-3 py-1 rounded-lg text-[11px] font-bold text-zinc-400 hover:text-white">✏️ Pegar / Editar</button>
+                <button type="button" id="lyrics-drawer-tab-search" onclick="openLyricsToolDrawer('search')" class="px-3 py-1 rounded-lg text-[11px] font-bold bg-emerald-600 text-white">Buscar en internet</button>
+                <button type="button" id="lyrics-drawer-tab-edit" onclick="openLyricsToolDrawer('edit')" class="px-3 py-1 rounded-lg text-[11px] font-bold text-zinc-400 hover:text-white">Pegar o editar</button>
             </div>
             <button type="button" onclick="toggleLyricsToolDrawer()" class="text-xs text-zinc-400 hover:text-white px-2">Ocultar</button>
         </div>
@@ -855,22 +855,22 @@ async function toggleLyrics() {
     </div>
 
     <div class="relative flex-1 overflow-hidden flex flex-col">
-        <div class="flex-1 overflow-y-auto custom-scroll p-5 text-center" id="lyrics-text-container"></div>
+        <div class="kl-scroll" id="lyrics-text-container"></div>
         <button type="button" id="lyrics-resync-pill" onclick="resyncLyricsScroll()"
             class="hidden absolute bottom-4 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full bg-emerald-500 text-black font-bold text-xs shadow-lg flex items-center gap-1.5 z-20">
             <i class="fa-solid fa-crosshairs"></i> Sincronizar verso
         </button>
     </div>
 
-    <div id="lyrics-save-wrap" class="hidden p-3 border-t border-white/10 bg-black/45 shrink-0 text-center">
+    <div id="lyrics-save-wrap" class="hidden relative p-3 shrink-0 text-center">
         <button id="btn-save-lyrics" data-path="${escapeHtml(track.path || '')}" onclick="saveLyricsFromButton(this)"
             class="w-full bg-emerald-900/35 hover:bg-emerald-600 border border-emerald-500/35 text-emerald-300 hover:text-white py-2.5 rounded-xl transition font-bold text-xs flex items-center justify-center gap-2 group">
-            <i class="fa-solid fa-floppy-disk group-hover:scale-110 transition"></i> GUARDAR EN ARCHIVO
+            <i class="fa-solid fa-floppy-disk group-hover:scale-110 transition"></i> Guardar en el archivo
         </button>
     </div>
 
     <!-- Mini-controles en móvil -->
-    <div class="md:hidden px-4 pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] border-t border-white/10 bg-[#07090e]/95 shrink-0 space-y-2">
+    <div class="md:hidden px-4 pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] relative shrink-0 space-y-2">
         <div class="flex items-center gap-2">
             <span id="lyrics-mobile-cur" class="text-[10px] font-mono text-emerald-400 w-8 text-right">0:00</span>
             <input type="range" id="lyrics-mobile-prog" min="0" max="100" step="0.1" value="0"
@@ -881,7 +881,7 @@ async function toggleLyrics() {
         </div>
         <div class="flex items-center justify-center gap-8">
             <button type="button" onclick="if(typeof playPrevious==='function') playPrevious()" class="text-zinc-300 hover:text-white p-1"><i class="fa-solid fa-backward-step text-base"></i></button>
-            <button type="button" onclick="if(typeof togglePlay==='function') togglePlay()" class="w-9 h-9 rounded-full bg-emerald-500 text-black flex items-center justify-center shadow-lg"><i id="lyrics-mobile-play-icon" class="fa-solid fa-play ml-0.5 text-xs"></i></button>
+            <button type="button" onclick="if(typeof togglePlay==='function') togglePlay()" class="w-12 h-12 rounded-full bg-white text-black flex items-center justify-center shadow-lg"><i id="lyrics-mobile-play-icon" class="fa-solid fa-play ml-0.5 text-xs"></i></button>
             <button type="button" onclick="if(typeof playNext==='function') playNext()" class="text-zinc-300 hover:text-white p-1"><i class="fa-solid fa-forward-step text-base"></i></button>
         </div>
     </div>
@@ -889,6 +889,7 @@ async function toggleLyrics() {
 
         document.body.appendChild(overlay);
         _applyLyricsDataToOverlay(overlay, track, data);
+        if (openSearch === true) openLyricsToolDrawer('search');
 
         setTimeout(() => {
             overlay.classList.remove('translate-x-full');
@@ -995,7 +996,10 @@ function updateHeartButton(isFav) {
 // 2. GENERADOR NATIVO STORY CARD HD (CANVAS 2D 1080x1920 -> JPG)
 // ============================================================================
 
+const STORY_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+
 const _storyState = {
+    logoImg: null,
     track: null,
     coverUrl: '/static/default_cover.jpg',
     coverImg: null,
@@ -1050,6 +1054,15 @@ function _accentFromCover(img) {
     } catch (_) {
         return fallback;
     }
+}
+
+function _loadStoryLogo() {
+    return new Promise(resolve => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = '/assets/kraken-512.png';
+    });
 }
 
 function _loadImageWithFallback(url) {
@@ -1283,9 +1296,9 @@ function renderStoryCardCanvas() {
 
     if (!isLyricsMode) {
         // ========== MODO PORTADA (CARÁTULA PROTAGONISTA) ==========
-        const artSize = 720;
+        const artSize = 864;
         const artX = (W - artSize) / 2;
-        const artY = 260;
+        const artY = 236;
 
         ctx.save();
         ctx.shadowColor = 'rgba(0,0,0,0.75)';
@@ -1316,133 +1329,94 @@ function renderStoryCardCanvas() {
 
         // Título y artista
         ctx.textAlign = 'center';
-        ctx.font = '900 64px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        ctx.font = '900 84px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
         ctx.fillStyle = '#ffffff';
-        const titleLines = _wrapCanvasLines(ctx, title, 860, 2);
-        let textY = 1110;
+        const titleLines = _wrapCanvasLines(ctx, title, 900, 2);
+        let textY = 1228;
         titleLines.forEach(line => {
             ctx.fillText(line, W / 2, textY);
-            textY += 80;
+            textY += 96;
         });
 
-        ctx.font = '600 42px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        ctx.font = '700 52px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
         ctx.fillStyle = accentColor;
         const artistLines = _wrapCanvasLines(ctx, artist, 820, 1);
         if (artistLines[0]) {
             ctx.fillText(artistLines[0], W / 2, textY + 18);
         }
         if (album && album.toLowerCase() !== title.toLowerCase()) {
-            ctx.font = '500 34px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+            ctx.font = '500 38px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
             ctx.fillStyle = 'rgba(255,255,255,0.62)';
             const albumLines = _wrapCanvasLines(ctx, album, 820, 1);
-            if (albumLines[0]) ctx.fillText(albumLines[0], W / 2, textY + 74);
+            if (albumLines[0]) ctx.fillText(albumLines[0], W / 2, textY + 80);
         }
     } else {
         // ========== MODO LYRIC STORY ==========
-        const cardX = 96;
-        const cardY = 230;
-        const cardW = W - 192;
-        const cardH = 260;
-
+        const padX = 84;
+        const thumbSize = 168;
+        const thumbY = 214;
         ctx.save();
-        _drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 32);
-        ctx.fillStyle = 'rgba(10, 14, 22, 0.72)';
-        ctx.fill();
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = 'rgba(255,255,255,0.14)';
-        ctx.stroke();
-        ctx.restore();
-
-        const thumbSize = 196;
-        const thumbX = cardX + 32;
-        const thumbY = cardY + 32;
-        ctx.save();
-        _drawRoundedRect(ctx, thumbX, thumbY, thumbSize, thumbSize, 22);
+        _drawRoundedRect(ctx, padX, thumbY, thumbSize, thumbSize, 24);
         ctx.clip();
         if (_storyState.coverImg) {
-            _drawImageCoverCrop(ctx, _storyState.coverImg, thumbX, thumbY, thumbSize, thumbSize);
+            _drawImageCoverCrop(ctx, _storyState.coverImg, padX, thumbY, thumbSize, thumbSize);
         } else {
             ctx.fillStyle = '#18181b';
-            ctx.fillRect(thumbX, thumbY, thumbSize, thumbSize);
+            ctx.fillRect(padX, thumbY, thumbSize, thumbSize);
         }
         ctx.restore();
 
         ctx.save();
         ctx.textAlign = 'left';
-        const metaX = thumbX + thumbSize + 32;
-        const metaMaxW = cardX + cardW - metaX - 30;
-        ctx.font = '800 44px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        const metaX = padX + thumbSize + 34;
+        const metaMaxW = W - padX - metaX;
+        ctx.font = `800 48px ${STORY_FONT}`;
         ctx.fillStyle = '#ffffff';
         const tLines = _wrapCanvasLines(ctx, title, metaMaxW, 2);
-        let ty = thumbY + 64;
+        let ty = thumbY + (tLines.length > 1 ? 50 : 76);
         tLines.forEach(l => {
             ctx.fillText(l, metaX, ty);
-            ty += 52;
+            ty += 54;
         });
-        ctx.font = '600 32px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        ctx.font = `600 36px ${STORY_FONT}`;
         ctx.fillStyle = accentColor;
         const aLines = _wrapCanvasLines(ctx, artist, metaMaxW, 1);
-        if (aLines[0]) ctx.fillText(aLines[0], metaX, ty + 14);
+        if (aLines[0]) ctx.fillText(aLines[0], metaX, ty + 2);
         ctx.restore();
 
-        // Bloque principal de versos
-        const boxX = 96;
-        const boxY = 548;
-        const boxW = W - 192;
-        const boxH = 920;
+        // Los versos son los protagonistas: el tamaño más grande que quepa sin cortar ninguno
+        const areaTop = 450;
+        const areaH = 1090;
+        const versesToDraw = _storyState.allLines.slice(_storyState.startIdx, _storyState.startIdx + _storyState.lineCount);
+        if (!versesToDraw.length) versesToDraw.push('Esta canción no tiene letra disponible');
+        const activeIdx = Math.min(_storyState.activeLineOffset, versesToDraw.length - 1);
+        const textMaxW = W - padX * 2;
+
         ctx.save();
-        _drawRoundedRect(ctx, boxX, boxY, boxW, boxH, 38);
-        ctx.fillStyle = theme === 'oled' ? 'rgba(18, 24, 38, 0.85)' : 'rgba(6, 9, 15, 0.72)';
-        ctx.fill();
-        ctx.lineWidth = 2.5;
-        ctx.globalAlpha = 0.35;
-        ctx.strokeStyle = accentColor;
-        ctx.stroke();
-        ctx.restore();
-
-        const selectedVerses = _storyState.allLines.slice(
-            _storyState.startIdx,
-            _storyState.startIdx + _storyState.lineCount
-        );
-        const versesToDraw = selectedVerses.length ? selectedVerses : ['Esta canción no tiene letra disponible'];
-
-        // Precalcular bloques de líneas envueltas
         ctx.textAlign = 'left';
-        const textMaxW = boxW - 112;
-        const layoutVerses = (scale) => versesToDraw.map((v, idx) => {
-            const isActive = versesToDraw.length === 1 || idx === Math.min(_storyState.activeLineOffset, versesToDraw.length - 1);
-            const size = Math.round((isActive ? 54 : 44) * scale);
-            const font = `${isActive ? 800 : 600} ${size}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
-            ctx.font = font;
-            return { isActive, font, wrapped: _wrapCanvasLines(ctx, v, textMaxW, 14), lineHeight: Math.round(size * 1.3) };
-        });
-        const contentHeight = (list) => list.reduce((acc, b, idx) => acc + b.wrapped.length * b.lineHeight + (idx > 0 ? 34 : 0), 0);
-
-        // El texto crece o se achica para ocupar el recuadro sin cortar versos
-        let blocks = [];
-        for (let scale = 1.35; scale >= 0.6; scale -= 0.05) {
-            blocks = layoutVerses(scale);
-            if (contentHeight(blocks) <= boxH - 150) break;
+        let size = 132, wrapped = [], lineH = 0, gap = 0, totalH = 0;
+        for (; size >= 40; size -= 4) {
+            ctx.font = `900 ${size}px ${STORY_FONT}`;
+            lineH = Math.round(size * 1.14);
+            gap = Math.round(size * 0.5);
+            const fits = versesToDraw.every(v => v.split(/\s+/).every(word => ctx.measureText(word).width <= textMaxW));
+            wrapped = versesToDraw.map(v => _wrapCanvasLines(ctx, v, textMaxW, 14));
+            totalH = wrapped.reduce((acc, w) => acc + w.length * lineH, 0) + gap * (wrapped.length - 1);
+            if (fits && totalH <= areaH) break;
         }
-
-        const totalContentH = contentHeight(blocks);
-        let curY = boxY + Math.max(85, (boxH - totalContentH) / 2) + 46;
-
-        blocks.forEach((b, idx) => {
-            if (idx > 0) curY += 34;
-            ctx.save();
-            ctx.font = b.font;
-            ctx.fillStyle = b.isActive ? '#ffffff' : 'rgba(228, 228, 231, 0.56)';
-            if (b.isActive) {
-                ctx.shadowColor = accentColor;
-                ctx.shadowBlur = 16;
-            }
-            b.wrapped.forEach(line => {
-                ctx.fillText(line, boxX + 56, curY);
-                curY += b.lineHeight;
+        let curY = areaTop + Math.max(0, (areaH - totalH) / 2) + size * 0.86;
+        wrapped.forEach((rows, idx) => {
+            const on = idx === activeIdx;
+            ctx.fillStyle = on ? accentColor : 'rgba(255, 255, 255, 0.82)';
+            ctx.shadowColor = on ? accentColor : 'rgba(0, 0, 0, 0.55)';
+            ctx.shadowBlur = on ? 34 : 18;
+            rows.forEach(row => {
+                ctx.fillText(row, padX, curY);
+                curY += lineH;
             });
-            ctx.restore();
+            curY += gap;
         });
+        ctx.restore();
     }
 
     // Barra de progreso y footer
@@ -1476,24 +1450,17 @@ function renderStoryCardCanvas() {
     }
 
     ctx.save();
-    ctx.textAlign = 'center';
-    ctx.font = '700 28px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.font = `700 30px ${STORY_FONT}`;
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    ctx.fillText('🐙  KRAKEN MEDIA SERVER', W / 2, 1800);
+    ctx.textAlign = 'left';
+    const brand = 'KRAKEN MEDIA SERVER';
+    const logoSize = _storyState.logoImg ? 64 : 0;
+    const brandX = (W - ctx.measureText(brand).width - (logoSize ? logoSize + 18 : 0)) / 2;
+    if (logoSize) ctx.drawImage(_storyState.logoImg, brandX, 1758, logoSize, logoSize);
+    ctx.fillText(brand, brandX + (logoSize ? logoSize + 18 : 0), 1800);
     ctx.restore();
 
     _syncStoryVerseList();
-
-    // Hint del fragmento actual
-    const hint = document.getElementById('story-lyric-preview-hint');
-    if (hint) {
-        if (isLyricsMode && _storyState.allLines.length) {
-            const first = _storyState.allLines[_storyState.startIdx] || '';
-            hint.textContent = `Mostrando ${_storyState.startIdx + 1}–${Math.min(_storyState.allLines.length, _storyState.startIdx + _storyState.lineCount)} de ${_storyState.allLines.length}: "${first}"`;
-        } else {
-            hint.textContent = isLyricsMode ? 'Sin líneas disponibles' : '';
-        }
-    }
 }
 
 /** Lista de versos para elegir tocando desde cuál empieza la tarjeta. */
@@ -1516,7 +1483,7 @@ function _syncStoryVerseList() {
     let first = null;
     Array.from(list.children).forEach((b, idx) => {
         const on = idx >= _storyState.startIdx && idx < _storyState.startIdx + _storyState.lineCount;
-        b.className = `block w-full text-left px-2.5 py-2 rounded-lg text-xs truncate transition ${on ? 'bg-emerald-500/20 text-emerald-200 font-bold' : 'text-zinc-300 hover:bg-white/10'}`;
+        b.className = on ? 'is-on' : '';
         if (on && !first) first = b;
     });
     if (first && (first.offsetTop < list.scrollTop || first.offsetTop + first.offsetHeight > list.scrollTop + list.clientHeight)) {
@@ -1537,30 +1504,15 @@ function _syncStoryModalButtons() {
     const btnLyrics = document.getElementById('story-mode-lyrics');
     const lyrCtrls = document.getElementById('story-lyrics-controls');
 
-    if (btnCover) {
-        btnCover.className = !isLyrics
-            ? 'px-3 py-2 rounded-xl text-xs font-bold border transition bg-emerald-600 text-white border-emerald-500'
-            : 'px-3 py-2 rounded-xl text-xs font-bold border transition bg-white/5 text-zinc-300 border-white/10 hover:bg-white/10';
-    }
-    if (btnLyrics) {
-        btnLyrics.className = isLyrics
-            ? 'px-3 py-2 rounded-xl text-xs font-bold border transition bg-emerald-600 text-white border-emerald-500'
-            : 'px-3 py-2 rounded-xl text-xs font-bold border transition bg-white/5 text-zinc-300 border-white/10 hover:bg-white/10';
-    }
+    if (btnCover) btnCover.className = 'story-opt' + (isLyrics ? '' : ' is-on');
+    if (btnLyrics) btnLyrics.className = 'story-opt' + (isLyrics ? ' is-on' : '');
     if (lyrCtrls) lyrCtrls.classList.toggle('hidden', !isLyrics);
 
     document.querySelectorAll('[data-story-theme]').forEach(b => {
-        const active = b.dataset.storyTheme === _storyState.theme;
-        b.className = active
-            ? 'px-2 py-2 rounded-xl text-[11px] font-bold border transition bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-            : 'px-2 py-2 rounded-xl text-[11px] font-bold border transition bg-white/5 text-zinc-300 border-white/10 hover:bg-white/10';
+        b.className = 'story-opt' + (b.dataset.storyTheme === _storyState.theme ? ' is-on' : '');
     });
-
     document.querySelectorAll('[data-story-lines]').forEach(b => {
-        const active = Number(b.dataset.storyLines) === _storyState.lineCount;
-        b.className = active
-            ? 'px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500 text-black'
-            : 'px-2 py-0.5 rounded text-[10px] font-bold bg-white/10 text-zinc-300';
+        b.className = 'story-num' + (Number(b.dataset.storyLines) === _storyState.lineCount ? ' is-on' : '');
     });
 }
 
@@ -1643,7 +1595,8 @@ async function openStoryCardModal(opts = {}) {
     _syncStoryModalButtons();
     modal.classList.remove('hidden');
 
-    const coverImg = await _loadImageWithFallback(coverUrl);
+    const [coverImg, logoImg] = await Promise.all([_loadImageWithFallback(coverUrl), _storyState.logoImg || _loadStoryLogo()]);
+    _storyState.logoImg = logoImg;
     if (seq !== _storyState.openSeq) return; // se abrió otra tarjeta mientras cargaba esta
     _storyState.coverImg = coverImg;
     _storyState.accent = _accentFromCover(coverImg);
@@ -1675,19 +1628,11 @@ function setStoryCardTheme(theme) {
 }
 
 function setStoryLyricLineCount(count) {
-    _storyState.lineCount = Math.max(1, Math.min(4, Number(count) || 3));
+    _storyState.lineCount = Math.max(1, Math.min(6, Number(count) || 3));
     if (_storyState.startIdx + _storyState.lineCount > _storyState.allLines.length) {
         _storyState.startIdx = Math.max(0, _storyState.allLines.length - _storyState.lineCount);
     }
     _syncStoryModalButtons();
-    renderStoryCardCanvas();
-}
-
-function shiftStoryLyricWindow(delta) {
-    if (!_storyState.allLines.length) return;
-    const maxStart = Math.max(0, _storyState.allLines.length - _storyState.lineCount);
-    _storyState.startIdx = Math.max(0, Math.min(maxStart, _storyState.startIdx + delta));
-    _storyState.activeLineOffset = _storyState.lineCount > 2 ? 1 : 0;
     renderStoryCardCanvas();
 }
 
@@ -1717,7 +1662,7 @@ async function downloadStoryCardJpg() {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
-    if (typeof showToast === 'function') showToast('✨ ¡Historia JPG (1080×1920) descargada!', 'success');
+    if (typeof showToast === 'function') showToast('Tarjeta descargada', 'success');
 }
 
 async function shareStoryCardJpg() {

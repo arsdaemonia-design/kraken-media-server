@@ -488,6 +488,8 @@ function showPasswordEntry(email) {
     document.getElementById('auth-register').style.display = 'none';
     document.getElementById('auth-invite').style.display = 'none';
     document.getElementById('auth-password-input').value = '';
+    document.getElementById('auth-code-input').value = '';
+    document.getElementById('auth-code-box').style.display = 'none';
     document.getElementById('auth-password-error').style.display = 'none';
     document.getElementById('auth-password-input').focus();
 
@@ -661,12 +663,12 @@ function showAuthInvite() {
  * `loginUser(email, password)`
  * Envía las credenciales a `/api/auth/login`, almacena el token JWT y desbloquea la aplicación.
  */
-async function loginUser(email, password) {
+async function loginUser(email, password, code = '') {
     try {
         const res = await fetch('/api/auth/login', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email, password })
+            body: JSON.stringify(code ? { email, password, code } : { email, password })
         });
         const data = await res.json();
 
@@ -684,8 +686,16 @@ async function loginUser(email, password) {
             if (typeof cargarLib === 'function') cargarLib();
         } else {
             const err = document.getElementById('auth-password-error');
-            err.textContent = data.error || 'Error de login';
-            err.style.display = 'block';
+            const codeBox = document.getElementById('auth-code-box');
+            const askingCode = Boolean(data.two_factor_required && !code);
+            if (data.two_factor_required) {
+                const codeInput = document.getElementById('auth-code-input');
+                codeBox.style.display = 'block';
+                codeInput.value = '';
+                codeInput.focus();
+            }
+            err.textContent = askingCode ? '' : (data.error || 'Error de login');
+            err.style.display = askingCode ? 'none' : 'block';
         }
     } catch (e) {
         console.error('Login error:', e);
@@ -698,7 +708,9 @@ async function loginUser(email, password) {
  */
 function submitPassword() {
     const password = document.getElementById('auth-password-input').value;
-    loginUser(window._selectedUserEmail, password);
+    const codeBox = document.getElementById('auth-code-box');
+    const code = codeBox.style.display === 'none' ? '' : document.getElementById('auth-code-input').value.trim();
+    loginUser(window._selectedUserEmail, password, code);
 }
 
 document.addEventListener('keydown', (e) => {

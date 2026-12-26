@@ -2025,6 +2025,22 @@ function toggleShuffle() {
         requestAnimationFrame(() => _updateInlineLyricsProgress(curT, durT, true));
     }
 
+    /** Tocar un verso salta a él, también cuando se controla otro aparato. */
+    function krkSeekInlineLyric(time) {
+        window._fpInlineManualScrollUntil = 0;
+        krkSeekPlayback(Math.max(0, time + (Number((window._lyricsTrackOffsets || {})[window._fpInlineLyricsPath]) || 0)));
+    }
+
+    /** Pinta la parte recorrida de las barras del reproductor a pantalla completa. */
+    function _paintFpRanges() {
+        ['fp-prog', 'fp-vol-slider'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.style.setProperty('--p', `${(100 * (Number(el.value) || 0) / (Number(el.max) || 1)).toFixed(2)}%`);
+        });
+    }
+    document.getElementById('fullscreen-player')?.addEventListener('input', _paintFpRanges);
+    document.getElementById('fullscreen-player')?.addEventListener('scroll', e => e.currentTarget.classList.toggle('is-scrolled', e.currentTarget.scrollTop > 12), { passive: true });
+
     function _updateInlineLyricsProgress(curr, dur, instant = false) {
         const modal = document.getElementById('fullscreen-player');
         if (!modal || modal.classList.contains('hidden')) return;
@@ -2034,6 +2050,7 @@ function toggleShuffle() {
         let activeIdx = -1;
         if (Array.isArray(window._fpInlineSyncedLines) && window._fpInlineSyncedLines.length) {
             const lines = window._fpInlineSyncedLines;
+            curr -= Number((window._lyricsTrackOffsets || {})[window._fpInlineLyricsPath]) || 0;
             for (let i = 0; i < lines.length; i++) {
                 if (curr >= Number(lines[i].time || 0)) activeIdx = i;
                 else break;
@@ -2124,7 +2141,7 @@ function toggleShuffle() {
                     window._fpInlineActiveIdx = -2;
                     window._fpInlineManualScrollUntil = 0;
                     lyrBody.scrollTop = 0;
-                    lyrBody.innerHTML = '<div class="text-xs text-zinc-500">Buscando letra...</div>';
+                    lyrBody.innerHTML = '<div class="fp-lyrics-note">Buscando letra...</div>';
                     if (trackKey) {
                         const safePath = trackKey.split('/').map(p => encodeURIComponent(p)).join('/');
                         const qp = new URLSearchParams();
@@ -2135,7 +2152,7 @@ function toggleShuffle() {
                             .then(data => {
                                 if (window._fpInlineLyricsPath !== trackKey) return;
                                 if (!data || !data.found) {
-                                    lyrBody.innerHTML = '<div class="text-xs text-zinc-500">No encontramos letra automática. Pulsa "Expandir" para buscar o pegar manualmente.</div>';
+                                    lyrBody.innerHTML = '<div class="fp-lyrics-note">No encontramos la letra. Toca "Buscar o corregir la letra" para buscarla o pegarla.</div>';
                                     return;
                                 }
                                 const synced = (typeof parseSyncedLyrics === 'function')
@@ -2146,7 +2163,7 @@ function toggleShuffle() {
                                     window._fpInlineSyncedLines = synced;
                                     window._fpInlinePlainLines = null;
                                     lyrBody.innerHTML = synced.map((l, idx) =>
-                                        `<p data-fp-lyr-idx="${idx}" onclick="if(audioElement){audioElement.currentTime=${Number(l.time) || 0}; window._fpInlineManualScrollUntil=0;}" class="fp-lyric-line py-1 cursor-pointer">${esc(l.text)}</p>`
+                                        `<p data-fp-lyr-idx="${idx}" onclick="krkSeekInlineLyric(${Number(l.time) || 0})" class="fp-lyric-line cursor-pointer">${esc(l.text)}</p>`
                                     ).join('');
                                 } else {
                                     window._fpInlineSyncedLines = null;
@@ -2155,20 +2172,19 @@ function toggleShuffle() {
                                     if (plainLines.length) {
                                         window._fpInlinePlainLines = plainLines;
                                         lyrBody.innerHTML = plainLines.map((line, idx) =>
-                                            `<p data-fp-lyr-idx="${idx}" class="fp-lyric-line py-1">${esc(line)}</p>`
+                                            `<p data-fp-lyr-idx="${idx}" class="fp-lyric-line">${esc(line)}</p>`
                                         ).join('');
                                     } else {
                                         window._fpInlinePlainLines = null;
-                                        lyrBody.innerHTML = '<div class="text-xs text-zinc-500">Sin letra disponible.</div>';
+                                        lyrBody.innerHTML = '<div class="fp-lyrics-note">Sin letra disponible.</div>';
                                     }
                                 }
-                                const cTime = audioElement ? (audioElement.currentTime || 0) : 0;
-                                const dTime = audioElement ? (audioElement.duration || 0) : 0;
+                                const { cur: cTime, dur: dTime } = krkPlaybackClock();
                                 requestAnimationFrame(() => _updateInlineLyricsProgress(cTime, dTime, true));
                             })
                             .catch(() => {
                                 if (window._fpInlineLyricsPath === trackKey) {
-                                    lyrBody.innerHTML = '<div class="text-xs text-zinc-500">Error consultando letra.</div>';
+                                    lyrBody.innerHTML = '<div class="fp-lyrics-note">Error consultando letra.</div>';
                                 }
                             });
                     }
@@ -2205,8 +2221,14 @@ function toggleShuffle() {
      * `closeFullScreenPlayer()`
      * Cierra el reproductor de música a pantalla completa.
      */
-    function closeFullScreenPlayer() {
+    function closeFullScreenPlayer(force = false) {
         const modal = document.getElementById('fullscreen-player');
+        // "Atrás" cierra primero lo que esté encima del reproductor
+        if (!force && modal && !modal.classList.contains('hidden')) {
+            const story = document.getElementById('story-card-modal');
+            if (story && !story.classList.contains('hidden')) return closeStoryCardModal();
+            if (document.getElementById('lyrics-overlay')) return toggleLyrics();
+        }
         if (modal) {
             modal.classList.add('hidden');
         }
@@ -2392,6 +2414,8 @@ function toggleShuffle() {
                 volSlider.value = audioElement.volume;
             }
         }
+        document.getElementById('fullscreen-player')?.classList.toggle('is-remote', Boolean(remoteTarget));
+        _paintFpRanges();
     }
 
     /**
@@ -3124,7 +3148,7 @@ function toggleShuffle() {
         if (!artist || artist === 'Desconocido' || artist === 'KRAKEN SYSTEM' || artist === 'READY' || artist === 'Ready to play') return;
 
         if (typeof closeFullScreenPlayer === 'function') {
-            try { closeFullScreenPlayer(); } catch (_) {}
+            try { closeFullScreenPlayer(true); } catch (_) {}
         }
         const qp = document.getElementById('queue-panel');
         if (qp) qp.classList.add('hidden');

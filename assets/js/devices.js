@@ -191,7 +191,7 @@ function krkEndMirror() {
         window.loadLiveBarLyrics?.(cur);
         syncFullscreenPlayerMetadata(cur);
     } else {
-        closeFullScreenPlayer();
+        closeFullScreenPlayer(true);
     }
     updateQueueUI();
     syncPlayerUI();
@@ -203,6 +203,7 @@ function _krkPaintClock() {
         const el = document.getElementById(id);
         if (el) { el.max = dur || 100; el.value = cur; }
     });
+    _paintFpRanges();
     ['time-current', 'time-current-desktop', 'fp-time-current'].forEach(id => { const el = document.getElementById(id); if (el) el.innerText = formatTimeShort(cur); });
     ['time-total', 'time-total-desktop', 'fp-time-total'].forEach(id => { const el = document.getElementById(id); if (el) el.innerText = formatTimeShort(dur); });
     const mini = document.getElementById('mobile-mini-prog-fill');

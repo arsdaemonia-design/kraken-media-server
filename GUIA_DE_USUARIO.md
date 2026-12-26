@@ -1,4 +1,4 @@
-# Kraken Media Server: guía de usuario (`v5.0.2.44.24`)
+# Kraken Media Server: guía de usuario (`v5.0.2.44.25`)
 
 Esta guía explica cómo instalar Kraken, configurarlo y usar cada función. No necesitas saber programar.
 
@@ -18,13 +18,13 @@ Esta guía explica cómo instalar Kraken, configurarlo y usar cada función. No 
 - **Un disco con tus archivos:** interno, USB, SSD o de red.
 - **Espacio libre en el disco interno:** al menos 5 GB. Kraken lo usa de forma temporal cuando tiene que convertir un video.
 
-La versión `5.0.2.44.24` tiene instalador para Mac con Apple Silicon. En Windows se usa desde los scripts del proyecto o generando el `.exe` en ese equipo.
+La versión `5.0.2.44.25` tiene instalador para Mac con Apple Silicon. En Windows se usa desde los scripts del proyecto o generando el `.exe` en ese equipo.
 
 ## 1.2 Instalar el servidor
 
 ### En Mac
 1. Cierra Kraken si ya estaba abierto.
-2. Abre `Kraken_Media_Server_macOS_Apple-Silicon_v5.0.2.44.24.dmg` y arrastra **Kraken Media Server** a **Aplicaciones**. Si te pregunta, reemplaza la anterior: tus usuarios y ajustes no se borran.
+2. Abre `Kraken_Media_Server_macOS_Apple-Silicon_v5.0.2.44.25.dmg` y arrastra **Kraken Media Server** a **Aplicaciones**. Si te pregunta, reemplaza la anterior: tus usuarios y ajustes no se borran.
 3. Ábrela desde Aplicaciones, no desde el `.dmg`.
 4. Si macOS la bloquea la primera vez: **Ajustes del Sistema → Privacidad y seguridad → Abrir de todos modos**.
 
@@ -61,7 +61,7 @@ Hazla **desde el propio servidor o desde tu red local**. Por seguridad no se per
 3. **Carpeta de tu biblioteca:** elige el disco o la carpeta. Kraken trabaja dentro de una subcarpeta llamada `Kraken Media`.
 4. **Opcional:** URL pública, si vas a entrar desde fuera de casa, y clave de SubDL para subtítulos.
 5. **Sincroniza:** abre el menú de tu cuenta y pulsa **Sincronizar** para leer tus archivos.
-6. **Busca carátulas y sinopsis:** en **Historial de Descargas y Etiquetado**, pulsa **Auto-Tag Videos**. Consulta TMDB.
+6. **Completa la biblioteca:** en el mismo menú, pulsa **Poner la biblioteca al día** (ver [1.5](#15-cómo-ordenar-tus-archivos)). Consulta TMDB.
 
 ## 1.5 Cómo ordenar tus archivos
 
@@ -87,6 +87,23 @@ Kraken Media/
 - **Letras:** deja el `.lrc` junto a la canción y con el mismo nombre.
 - **Formatos que Sincronizar añade a la biblioteca:** `mp3`, `m4a` y `wav` en audio; `mp4`, `mkv` y `webm` en video. Otros, como `flac`, `ogg` o `avi`, no aparecen por ahora.
 - **No hace falta convertir tu biblioteca a H.265.** Kraken ya adapta lo que un dispositivo no puede leer.
+
+### Poner la biblioteca al día
+
+Abre tu avatar → **Poner la biblioteca al día**. Solo lo ve el administrador. Marca lo que quieras y pulsa **Empezar**:
+
+| Tarea | Qué hace |
+| :--- | :--- |
+| **Buscar archivos nuevos** | Añade lo nuevo y quita lo que ya no está en el disco. Es lo mismo que **Sincronizar** |
+| **Completar películas y series** | Póster, sinopsis, reparto, sagas y subtítulos que falten |
+| **Clasificar para niños** | Completa la edad recomendada que usa el Modo Niños |
+| **Corregir géneros de música** | Completa los que faltan y une los repetidos. Antes guarda una copia de la base de datos (conserva las 5 últimas) |
+| **Buscar portadas de música** | Pone portada a las canciones que no tienen. Viene sin marcar porque puede tardar mucho |
+
+- Las tareas van una tras otra en el servidor: puedes cerrar la ventana o detenerlas. Si las detienes, lo hecho se conserva.
+- Los videos y canciones bloqueados no se tocan.
+- Un género que escribiste tú se conserva, salvo que sea otra forma de escribir uno conocido: "Rock Alternativo" pasa a "Alternative Rock".
+- Si no quieres que Kraken modifique tus archivos de música, desmarca **Guardar géneros y portadas también dentro de cada canción**.
 
 ## 1.6 Usuarios y permisos
 
@@ -126,11 +143,29 @@ Son cosas distintas:
 
 - **Administrar depende de tu cuenta, no del PIN.** Conocer el PIN no permite borrar ni editar nada.
 - **Cambia el PIN de fábrica.** Si vienes de una versión antigua y nunca lo cambiaste, Configuración → Servidor te lo avisa.
+- **Cambiar tu contraseña:** Kraken pide también la actual.
 - **Alguien olvidó su contraseña:** el administrador le pone una nueva en **Usuarios**.
 - **Olvidaste el PIN:** el administrador escribe uno nuevo; no pide el anterior.
 - **El administrador olvidó su contraseña:** no hay recuperación por correo. Si queda un dispositivo con la sesión abierta, cámbiala ahí desde **Perfil**.
 - **Intentos fallidos:** tras 5 errores hay que esperar 5 minutos.
 - **La sesión dura 30 días.** Después hay que volver a entrar.
+
+### Código en dos pasos
+
+Además de la contraseña, pide un código de 6 números que cambia cada 30 segundos en tu teléfono. Es opcional para cada cuenta y muy recomendable para la de administrador.
+
+1. Abre **Configuración → Mi Cuenta → Código en dos pasos** y pulsa **Activar**.
+2. Escanea el QR con Google Authenticator, Microsoft Authenticator o Contraseñas de Apple.
+3. Escribe el código que te muestre.
+4. Guarda los 8 códigos de recuperación fuera del teléfono. Cada uno sirve una sola vez.
+
+- **TVs:** las que ya estaban conectadas siguen igual. Para conectar una nueva, usa el QR.
+- **Perdiste el teléfono:** entra con un código de recuperación, o pide a otro administrador que lo quite en **Usuarios**.
+- **Eres el único administrador y no tienes códigos:** abre Kraken en la computadora del servidor, elige tu perfil, entra con tu contraseña y pulsa **No tengo mi teléfono**. Ahí se quita con el PIN.
+
+### Accesos recientes
+
+En **Configuración → Usuarios** ves quién entró, desde qué equipo, y los intentos fallidos. Si aparecen intentos que no reconoces, cambia la contraseña y activa el código en dos pasos.
 
 ## 1.8 Claves de servicios externos (APIs)
 
@@ -211,18 +246,25 @@ En **Configuración → Servidor**:
 
 ## 1.11 Panel en vivo
 
-**Configuración → Dashboard en Vivo** muestra:
-- Quién está viendo o escuchando, en qué dispositivo y si el video se está convirtiendo.
-- Botones para **detener** una reproducción o todas.
-- Actividad reciente, espacio en disco, memoria y procesador.
-- Cuentas beta por caducar y la consola del servidor.
+**Configuración → Estado del servidor** muestra:
+
+- **Avisos** de lo que necesita atención: disco desconectado, poco espacio, intentos fallidos de entrar, PIN de fábrica, motores de descarga viejos o cuentas por caducar. Si no hay ninguno, dice "Todo en orden".
+- Qué se reproduce ahora, en qué equipo y si se está convirtiendo, con botón para detenerlo.
+- La actividad reciente, lo más reproducido y quién usa más Kraken en los últimos 7 días.
+- Espacio de la biblioteca, con **Poner al día** y **Duplicados**.
+- La consola del servidor, cerrada hasta que la abras.
 
 ## 1.12 Descargar música y video al servidor
 
 Solo para administradores, en **Administración → Descargador (YT / Spotify)**:
-1. Pega el enlace.
-2. Analiza y marca lo que quieras. Kraken señala lo que ya tienes.
-3. Elige la carpeta y descarga. Al terminar se añade a la biblioteca.
+1. Pega uno o varios enlaces y pulsa **Analizar**.
+2. Marca lo que quieras, o pulsa **Seleccionar faltantes**. Kraken señala lo que ya tienes. Puedes cambiar el nombre de cada archivo.
+3. Elige el formato y la carpeta, y pulsa **Descargar**. Al terminar se añade a la biblioteca.
+
+- **Si la conexión falla,** Kraken reintenta solo. Un video incompleto cuenta como error y no entra en la biblioteca.
+- **Las que fallan** quedan marcadas en rojo, con el motivo, para volver a intentarlas.
+- **Actualizar motores:** púlsalo cada mes, o cuando YouTube falle o baje poca calidad. Si la versión nueva no funciona, Kraken vuelve a la anterior.
+- Hace falta al menos 1 GB libre. Las transmisiones en vivo se descargan cuando terminan.
 
 Descarga solo contenido que tengas derecho a guardar.
 
@@ -277,7 +319,8 @@ La primera carpeta contiene claves: no la subas a internet. Los registros de err
 
 ## 2.3 Playlists y Spotify
 
-- Crea una playlist desde el menú o con **Añadir a Playlist** en cualquier canción.
+- **Crear:** pulsa **Nueva** en el menú. Puede empezar vacía o con tus favoritas, lo más escuchado, un género o un artista.
+- **Añadir:** usa **Añadir a playlist** en cualquier canción. Ahí mismo puedes crear una nueva con ella.
 - **Importar de Spotify:** abre tu avatar → **Importar Playlist Spotify**, pega el enlace y pulsa **Comparar Playlist**. Kraken muestra qué canciones hay en la biblioteca y crea la lista con ellas. No descarga nada.
 - También puedes pegar una lista de texto con el formato `Artista - Canción`.
 
@@ -408,7 +451,7 @@ bash KrakenRoku/instalar_roku.sh 192.168.1.50
 | Qué pasa | Qué hacer |
 | :--- | :--- |
 | No aparece una película nueva | Pide a quien administra que pulse **Sincronizar**. Revisa el formato (sección 1.5) y si tienes activo el Modo Niños |
-| Faltan pósters o sinopsis | Pulsa **Auto-Tag Videos** (sección 1.4) o añade `[tmdb-NÚMERO]` a la carpeta |
+| Faltan pósters o sinopsis | Usa **Poner la biblioteca al día** (sección 1.5) o añade `[tmdb-NÚMERO]` a la carpeta |
 | El video se detiene a ratos | Baja la **Calidad** |
 | "El servidor tiene poco espacio libre" | Libera espacio en el disco interno del servidor |
 | El disco o la Mac se duermen | Activa **Mantener despiertos el equipo y el disco** en Configuración → Servidor |

@@ -234,6 +234,8 @@ function initApp() {
                     if (pEl) pEl.innerText = d.percent;
                     if (fEl) fEl.innerText = d.filename;
                     if (bEl) bEl.style.width = d.percent;
+                    const iEl = document.getElementById('dl-details');
+                    if (iEl && !window._dlRunning) iEl.innerText = d.details || '';
                 } else if (d.percent === "100%") {
                     if (dlBar) dlBar.classList.add('hidden');
                     const pEl = document.getElementById('dl-percent');

@@ -411,6 +411,7 @@ def escanear_archivos_fisicos(finalize_status=True):
         # Guardia crítica anti-borrado: nunca escanear/purgar si el disco externo USB/NAS está desmontado o inaccesible
         if config.is_unmounted_external_root(config.DOWNLOAD_FOLDER) or not os.path.isdir(config.DOWNLOAD_FOLDER):
             print(f"⚠️ [SAFETY] Escaneo abortado: carpeta multimedia no montada o inaccesible ({config.DOWNLOAD_FOLDER})")
+            state.RESCAN_STATUS["message"] = "No se encuentra el disco de la biblioteca. Conéctalo e inténtalo otra vez; no se borró nada."
             return []
 
         ensure_db_schema(force_check=True)

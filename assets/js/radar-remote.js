@@ -638,7 +638,7 @@
                         cerrarPlayer();
                     }
                     if (typeof closeFullScreenPlayer === 'function') {
-                        closeFullScreenPlayer();
+                        closeFullScreenPlayer(true);
                     }
                 } catch (_) {}
                 if (typeof showToast === 'function') {

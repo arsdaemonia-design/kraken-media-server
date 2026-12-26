@@ -21,8 +21,8 @@ function switchDownloaderTab(tab) {
     if (hiPanel) hiPanel.classList.toggle('hidden', mode !== 'history');
     if (ptPanel) ptPanel.classList.toggle('hidden', mode !== 'party');
 
-    const activeCls = 'px-3 sm:px-4 py-2 rounded-lg text-xs font-bold transition bg-emerald-600 text-white shadow';
-    const inactiveCls = 'px-3 sm:px-4 py-2 rounded-lg text-xs font-bold transition text-zinc-300 hover:text-white hover:bg-white/5';
+    const activeCls = 'dl-tab is-active';
+    const inactiveCls = 'dl-tab';
 
     if (dlBtn) dlBtn.className = (mode === 'downloader') ? activeCls : inactiveCls;
     if (spBtn) spBtn.className = (mode === 'spotify') ? activeCls : inactiveCls;
@@ -112,7 +112,7 @@ async function loadDownloaderFolders(preferredOverride = null) {
     sel.innerHTML = '';
     const rootOpt = document.createElement('option');
     rootOpt.value = '';
-    rootOpt.textContent = '📁 Raíz (Kraken Media)';
+    rootOpt.textContent = 'Raíz (Kraken Media)';
     sel.appendChild(rootOpt);
 
     const seen = new Set(['']);
@@ -122,7 +122,7 @@ async function loadDownloaderFolders(preferredOverride = null) {
         seen.add(clean);
         const opt = document.createElement('option');
         opt.value = clean;
-        opt.textContent = `📁 ${clean}`;
+        opt.textContent = clean;
         sel.appendChild(opt);
     });
 
@@ -179,7 +179,7 @@ if (document.readyState === 'loading') {
  * `analizarClipboard()`
  * Pega automáticamente el enlace del portapapeles en el buscador de descargas y lo analiza.
  */
-async function analizarClipboard() { try { const t = await navigator.clipboard.readText(); if (t) { document.getElementById('url-input').value = t; analizar(); } } catch (e) { } }
+async function analizarClipboard() { try { const t = await navigator.clipboard.readText(); if (t) { document.getElementById('url-input').value = t; analizar(); } } catch (e) { showToast('El navegador no dejó leer el portapapeles. Pega el enlace en el cuadro.', 'info'); document.getElementById('url-input')?.focus(); } }
 async function syncSpotifyApiConnectionBadge(forceRefresh = false) {
     const targets = [
         document.getElementById('dl-url-spotify-api-badge'),
@@ -260,8 +260,16 @@ async function analizar() {
 
     syncDownloaderQualityPref(false);
     loadDownloaderFolders();
+    const seq = (window._dlAnalyzeSeq = (window._dlAnalyzeSeq || 0) + 1);
+    const goBtn = document.getElementById('btn-dl-analyze');
+    if (goBtn) { goBtn.disabled = true; goBtn.textContent = 'Analizando…'; }
+    downloadList = [];
+    selectedDownloadIndices = new Set();
+    _syncDownloadSelectionUI();
+    const searchEl = document.getElementById('dl-search');
+    if (searchEl) searchEl.value = '';
     document.getElementById('download-area').classList.remove('hidden');
-    document.getElementById('download-list').innerHTML = '<div class="text-center p-8"><i class="fa-solid fa-spinner fa-spin text-3xl text-blue-500"></i></div>';
+    document.getElementById('download-list').innerHTML = '<div class="dl-empty"><i class="fa-solid fa-spinner fa-spin"></i><p>Buscando qué hay en el enlace…</p></div>';
 
     const sumEl = document.getElementById('dl-summary-badges');
     if (sumEl) sumEl.innerText = '';
@@ -282,11 +290,14 @@ async function analizar() {
         });
 
         const data = await res.json();
+        if (seq !== window._dlAnalyzeSeq) return;
         downloadList = Array.isArray(data.entries) ? data.entries : [];
 
         // Limpiar selección previa y paginación
         selectedDownloadIndices = new Set();
         currentLoadedCount = 20;
+        // Un solo resultado que aún no está: ya queda listo para descargar
+        if (downloadList.length === 1 && !downloadList[0].in_library && !downloadList[0].is_downloaded) selectedDownloadIndices.add(0);
 
         if (sumEl) {
             const total = downloadList.length;
@@ -298,8 +309,8 @@ async function analizar() {
             let sumTxt = '';
             if (total > 0) {
                 sumTxt = dupCount > 0
-                    ? `(${uniquePending} faltantes únicas · ${uniqueOwned} ya en Kraken · ${dupCount} repetidas)`
-                    : `(${pending} faltantes · ${owned} ya en Kraken)`;
+                    ? `${uniquePending} faltantes · ${uniqueOwned} ya en Kraken · ${dupCount} repetidas`
+                    : `${pending} faltantes · ${owned} ya en Kraken`;
                 if (data.spotify_api_used) {
                     sumTxt += ' · Spotify API ✓';
                 }
@@ -319,73 +330,90 @@ async function analizar() {
         }
 
         if (!downloadList.length && data.error) {
-            document.getElementById('download-list').innerHTML = `<p class="text-center text-red-400 py-4 text-xs">${escapeHtml(data.error)}</p>`;
-            if (typeof showToast === 'function') showToast(data.error, 'error');
+            document.getElementById('download-list').innerHTML = `<div class="dl-empty is-error"><i class="fa-solid fa-circle-exclamation"></i><p>${escapeHtml(data.error)}</p></div>`;
             return;
         }
 
         renderDownloadList();
     } catch (e) {
+        if (seq !== window._dlAnalyzeSeq) return;
         downloadList = [];
-        document.getElementById('download-list').innerHTML = '<p class="text-center text-red-400 py-4 text-xs">No se pudo analizar el enlace.</p>';
-        if (typeof showToast === 'function') showToast('Error analizando enlace', 'error');
+        document.getElementById('download-list').innerHTML = '<div class="dl-empty is-error"><i class="fa-solid fa-circle-exclamation"></i><p>No se pudo analizar el enlace. Revisa la conexión e inténtalo otra vez.</p></div>';
+    } finally {
+        if (goBtn && seq === window._dlAnalyzeSeq) { goBtn.disabled = false; goBtn.textContent = 'Analizar'; }
+    }
+}
+
+/** Mantiene al día el contador, el botón Descargar y la casilla general según lo seleccionado. */
+function _syncDownloadSelectionUI() {
+    const n = selectedDownloadIndices.size;
+    const countEl = document.getElementById('dl-selected-count');
+    if (countEl) countEl.textContent = !n ? 'Nada seleccionado' : (n === 1 ? '1 seleccionada' : `${n} seleccionadas`);
+    countEl?.classList.toggle('has-some', n > 0);
+    const startBtn = document.getElementById('btn-dl-start');
+    if (startBtn) {
+        startBtn.disabled = !n || Boolean(window._dlRunning);
+        const label = startBtn.querySelector('span');
+        if (label) label.textContent = window._dlRunning ? 'Descargando…' : (n > 1 ? `Descargar ${n}` : 'Descargar');
+    }
+    document.getElementById('btn-dl-clear')?.classList.toggle('hidden', !n);
+    const missing = downloadList.map((v, i) => i).filter(i => downloadList[i]._dlStatus !== 'done' && !downloadList[i].is_downloaded && !downloadList[i].in_library && !downloadList[i].is_duplicate_in_list);
+    const chkAll = document.getElementById('check-all');
+    if (chkAll) {
+        const picked = missing.filter(i => selectedDownloadIndices.has(i)).length;
+        chkAll.checked = missing.length > 0 && picked === missing.length;
+        chkAll.indeterminate = picked > 0 && picked < missing.length;
+        chkAll.disabled = !missing.length;
     }
 }
 
 function _buildDownloadRowBadgesHtml(v) {
     const badges = [];
-    if (v.is_duplicate_in_list) {
-        badges.push('<span class="text-[9px] bg-amber-500/15 border border-amber-500/30 text-amber-300 px-2 py-0.5 rounded font-bold shrink-0" title="Esta canción aparece repetida en la lista analizada">REPETIDA</span>');
-    }
+    if (v.is_duplicate_in_list) badges.push('<span class="dl-badge is-warn" title="Aparece más de una vez en la lista">Repetida</span>');
     if (v.in_library && v.library_match) {
         const lm = v.library_match;
         const kbps = Number(lm.bitrate_kbps || 0);
-        const qTxt = kbps > 0 ? ` · ${kbps}k` : '';
-        const tip = escapeHtml(lm.filename || lm.path || 'En biblioteca');
-        badges.push(`<span class="text-[9px] bg-emerald-900/40 border border-emerald-500/30 text-emerald-300 px-2 py-0.5 rounded font-bold shrink-0" title="${tip}">EN BIBLIOTECA${qTxt}</span>`);
+        badges.push(`<span class="dl-badge is-ok" title="${escapeHtml(lm.filename || lm.path || '')}">En biblioteca${kbps > 0 ? ` · ${kbps}k` : ''}</span>`);
+    } else if (v.is_downloaded) {
+        badges.push('<span class="dl-badge">Ya descargada</span>');
     }
-    if (v.is_downloaded) {
-        badges.push('<span class="text-[9px] bg-blue-900/40 border border-blue-500/30 text-blue-300 px-2 py-0.5 rounded font-bold shrink-0">DESCARGADO</span>');
-    }
-    return badges.join(' ');
+    return badges.join('');
 }
 
-function _buildDownloadRowHtml(v, i, lazyRef = false) {
-    const img = v.thumbnail || '';
-    const isChecked = selectedDownloadIndices.has(i) ? 'checked' : '';
-    const alreadyOwned = Boolean(v.in_library || v.is_downloaded);
-    const dlState = v._dlStatus || '';
-    const dlErr = v._dlError || '';
-    const existsHtml = _buildDownloadRowBadgesHtml(v);
-    const checkboxHtml = `
-<input type="checkbox" class="chk-dl w-4 h-4 accent-emerald-500 cursor-pointer" 
-       value="${i}" ${isChecked} onchange="toggleDownloadSelection(${i}, this.checked)">`;
-    let statusIcon = '<i class="fa-regular fa-circle text-emerald-600"></i>';
-    let rowCls = 'border-white/5';
-    if (dlState === 'error') {
-        statusIcon = `<i class="fa-solid fa-circle-xmark text-red-400" title="${escapeHtml(dlErr || 'Error al descargar')}"></i>`;
-        rowCls = 'border-red-500/35 bg-red-950/15';
-    } else if (dlState === 'done' || alreadyOwned) {
-        statusIcon = '<i class="fa-solid fa-check text-emerald-500" title="Ya existe en tu biblioteca o historial"></i>';
-        if (alreadyOwned) rowCls = 'border-emerald-500/15 bg-emerald-950/10';
-    }
-    const refAttr = lazyRef ? 'referrerpolicy="no-referrer"' : '';
-    const errCls = (dlState === 'error' && dlErr)
-        ? 'text-[10px] text-red-400 truncate mt-0.5 px-1'
-        : 'text-[10px] text-red-400 truncate mt-0.5 px-1 hidden';
+const _DL_ICONS = {
+    done: '<i class="fa-solid fa-circle-check" title="Descargada"></i>',
+    error: '<i class="fa-solid fa-circle-xmark" title="No se descargó"></i>',
+    active: '<i class="fa-solid fa-spinner fa-spin" title="Descargando"></i>'
+};
 
+/** Cambia el estado visible de una fila: '', 'active', 'done' o 'error'. */
+function _setDownloadRowState(i, st, err = '') {
+    const v = downloadList[i];
+    if (v) { v._dlStatus = st; v._dlError = err; }
+    const row = document.getElementById(`row-${i}`);
+    if (!row || (row.dataset.state === st && st !== 'error')) return;
+    row.dataset.state = st;
+    document.getElementById(`status-${i}`).innerHTML = _DL_ICONS[st] || '';
+    const errEl = document.getElementById(`dl-err-${i}`);
+    errEl.textContent = err;
+    errEl.classList.toggle('hidden', !err);
+}
+
+function _buildDownloadRowHtml(v, i) {
+    const st = v._dlStatus || '';
+    const err = st === 'error' ? (v._dlError || 'Error al descargar') : '';
+    const by = v.artist || v.uploader || '';
+    const owned = Boolean(v.in_library || v.is_downloaded);
     return `
-<div class="flex items-center gap-3 p-2 hover:bg-white/5 rounded-lg group transition border ${rowCls}" id="row-${i}">
-    <div class="w-8 flex justify-center shrink-0">${checkboxHtml}</div>
-    <div class="w-6 flex justify-center text-sm" id="status-${i}">
-        ${statusIcon}
+<div class="dl-row${owned ? ' is-owned' : ''}" id="row-${i}" data-state="${st}">
+    <label class="dl-check"><input type="checkbox" class="chk-dl" value="${i}" aria-label="Seleccionar ${escapeHtml(v.title)}" ${selectedDownloadIndices.has(i) ? 'checked' : ''} onchange="toggleDownloadSelection(${i}, this.checked)"></label>
+    <img src="${escapeHtml(v.thumbnail || '/assets/kraken-512.png')}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='/assets/kraken-512.png'">
+    <div class="dl-row-main">
+        <input type="text" id="title-${i}" value="${escapeHtml(v.title)}" title="Puedes cambiar el nombre antes de descargar" aria-label="Nombre del archivo" oninput="if(downloadList[${i}]) downloadList[${i}].title = this.value;">
+        <div class="dl-row-meta">${by ? `<span class="dl-by">${escapeHtml(by)}</span>` : ''}${_buildDownloadRowBadgesHtml(v)}</div>
+        <div id="dl-err-${i}" class="dl-row-err${err ? '' : ' hidden'}">${escapeHtml(err)}</div>
     </div>
-    <img src="${img}" ${refAttr} class="w-12 h-8 object-cover rounded bg-emerald-900 shrink-0" onerror="this.src='data:image/svg+xml,...'">
-    <div class="flex-1 min-w-0">
-        <input type="text" id="title-${i}" value="${escapeHtml(v.title)}" oninput="if(downloadList[${i}]) downloadList[${i}].title = this.value;" class="w-full bg-emerald-900/50 border-b border-emerald-700 focus:border-emerald-500 outline-none text-xs text-white px-2 py-1 rounded">
-        <div id="dl-err-${i}" class="${errCls}">${escapeHtml(dlErr)}</div>
-    </div>
-    <div class="flex items-center gap-1 shrink-0">${existsHtml}</div>
+    <div class="dl-row-status" id="status-${i}">${_DL_ICONS[st] || ''}</div>
 </div>`;
 }
 
@@ -399,13 +427,17 @@ function renderDownloadList() {
     const term = (document.getElementById('dl-search')?.value || '').toLowerCase();
     const filteredIndices = downloadList.map((v, i) => ({ v, i })).filter(item => (item.v.title || '').toLowerCase().includes(term));
 
-    if (!filteredIndices.length) return container.innerHTML = '<p class="text-center text-emerald-500 py-4">No hay resultados.</p>';
+    _syncDownloadSelectionUI();
+    if (!filteredIndices.length) {
+        container.innerHTML = `<div class="dl-empty"><p>${downloadList.length ? 'Nada coincide con el filtro.' : 'No se encontró nada en ese enlace.'}</p></div>`;
+        return;
+    }
 
     const limit = Math.max(20, currentLoadedCount || 20);
     const itemsToShow = filteredIndices.slice(0, limit);
-    const rowsHtml = itemsToShow.map(item => _buildDownloadRowHtml(item.v, item.i, false)).join('');
+    const rowsHtml = itemsToShow.map(item => _buildDownloadRowHtml(item.v, item.i)).join('');
     const moreBtnHtml = filteredIndices.length > limit
-        ? `<button onclick="loadMoreResults(${filteredIndices.length})" class="w-full mt-4 py-3 bg-emerald-800 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs transition">CARGAR MÁS (${filteredIndices.length - limit} restantes)</button>`
+        ? `<button onclick="loadMoreResults(${filteredIndices.length})" class="dl-ghost dl-more">Mostrar más (${filteredIndices.length - limit} restantes)</button>`
         : '';
     container.innerHTML = rowsHtml + moreBtnHtml;
 }
@@ -423,32 +455,18 @@ function loadMoreResults(total) {
     const filteredIndices = downloadList.map((v, i) => ({ v, i })).filter(item => (item.v.title || '').toLowerCase().includes(term));
 
     const newItems = filteredIndices.slice(currentLoadedCount, currentLoadedCount + 20);
-    const rowsHtml = newItems.map(item => _buildDownloadRowHtml(item.v, item.i, true)).join('');
+    const rowsHtml = newItems.map(item => _buildDownloadRowHtml(item.v, item.i)).join('');
     container.insertAdjacentHTML('beforeend', rowsHtml);
 
     currentLoadedCount += 20;
 
     if (currentLoadedCount < filteredIndices.length) {
-        container.insertAdjacentHTML('beforeend', `<button onclick="loadMoreResults(${total})" class="w-full mt-4 py-3 bg-emerald-800 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs transition">CARGAR MÁS (${filteredIndices.length - currentLoadedCount} restantes)</button>`);
+        container.insertAdjacentHTML('beforeend', `<button onclick="loadMoreResults(${total})" class="dl-ghost dl-more">Mostrar más (${filteredIndices.length - currentLoadedCount} restantes)</button>`);
     }
-}
-
-function selectMissingDownloads() {
-    const term = (document.getElementById('dl-search')?.value || '').toLowerCase();
-    downloadList.forEach((v, i) => {
-        if ((v.title || '').toLowerCase().includes(term) && !v.is_downloaded && !v.in_library && !v.is_duplicate_in_list) {
-            selectedDownloadIndices.add(i);
-        }
-    });
-    const chkAll = document.getElementById('check-all');
-    if (chkAll) chkAll.checked = true;
-    renderDownloadList();
 }
 
 function clearDownloadSelection() {
     selectedDownloadIndices.clear();
-    const chkAll = document.getElementById('check-all');
-    if (chkAll) chkAll.checked = false;
     renderDownloadList();
 }
 
@@ -484,20 +502,7 @@ async function iniciarDescarga() {
         const inputEl = document.getElementById(`title-${idx}`);
         const customTitle = inputEl ? inputEl.value.trim() : entry.title;
 
-        const errEl = document.getElementById(`dl-err-${idx}`);
-        if (errEl) {
-            errEl.textContent = '';
-            errEl.classList.add('hidden');
-        }
-        const stEl = document.getElementById(`status-${idx}`);
-        if (stEl) {
-            stEl.innerHTML = '<i class="fa-regular fa-circle text-emerald-600"></i>';
-        }
-        const rowEl = document.getElementById(`row-${idx}`);
-        if (rowEl) {
-            rowEl.classList.remove('border-red-500/35', 'bg-red-950/15');
-            rowEl.classList.add('border-white/5');
-        }
+        _setDownloadRowState(idx, '');
 
         return {
             url: entry.url,
@@ -552,62 +557,20 @@ async function iniciarDescarga() {
     document.getElementById('dl-details').innerText = '';
     document.getElementById('dl-progress').classList.remove('hidden');
 
+    const listAtStart = downloadList;
+    window._dlRunning = true;
+    _syncDownloadSelectionUI();
+
     const syncRowStates = (d) => {
         const completedSet = new Set(Array.isArray(d.completed_indices) ? d.completed_indices : []);
         const failedSet = new Set(Array.isArray(d.failed_indices) ? d.failed_indices : []);
         const failedItemsMap = (d.failed_items && typeof d.failed_items === 'object') ? d.failed_items : {};
 
-        completedSet.forEach(realIdx => {
-            const it = items[realIdx];
-            if (!it) return;
-            const rowId = it.index;
-            if (downloadList[rowId]) {
-                downloadList[rowId]._dlStatus = 'done';
-                downloadList[rowId]._dlError = '';
-            }
-            const iconDiv = document.getElementById(`status-${rowId}`);
-            if (iconDiv) iconDiv.innerHTML = '<i class="fa-solid fa-check text-emerald-500" title="Descargado"></i>';
-            const errDiv = document.getElementById(`dl-err-${rowId}`);
-            if (errDiv) {
-                errDiv.textContent = '';
-                errDiv.classList.add('hidden');
-            }
-            const rowEl = document.getElementById(`row-${rowId}`);
-            if (rowEl) {
-                rowEl.classList.remove('border-red-500/35', 'bg-red-950/15');
-                rowEl.classList.add('border-emerald-500/20');
-            }
-        });
-
-        failedSet.forEach(realIdx => {
-            const it = items[realIdx];
-            if (!it) return;
-            const rowId = it.index;
-            const errMsg = failedItemsMap[String(realIdx)] || 'Error al descargar';
-            if (downloadList[rowId]) {
-                downloadList[rowId]._dlStatus = 'error';
-                downloadList[rowId]._dlError = errMsg;
-            }
-            const iconDiv = document.getElementById(`status-${rowId}`);
-            if (iconDiv) {
-                iconDiv.innerHTML = `<i class="fa-solid fa-circle-xmark text-red-400" title="${escapeHtml(errMsg)}"></i>`;
-            }
-            const errDiv = document.getElementById(`dl-err-${rowId}`);
-            if (errDiv) {
-                errDiv.textContent = errMsg;
-                errDiv.classList.remove('hidden');
-            }
-            const rowEl = document.getElementById(`row-${rowId}`);
-            if (rowEl) {
-                rowEl.classList.remove('border-white/5', 'border-emerald-500/20', 'border-emerald-500/15');
-                rowEl.classList.add('border-red-500/35', 'bg-red-950/15');
-            }
-        });
-
-        if (d.active && d.current_index !== -1 && items[d.current_index] && !completedSet.has(d.current_index) && !failedSet.has(d.current_index)) {
-            const curRowId = items[d.current_index].index;
-            const iconDiv = document.getElementById(`status-${curRowId}`);
-            if (iconDiv) iconDiv.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-blue-500"></i>';
+        if (downloadList !== listAtStart) return { completedSet, failedSet };
+        completedSet.forEach(n => { if (items[n]) _setDownloadRowState(items[n].index, 'done'); });
+        failedSet.forEach(n => { if (items[n]) _setDownloadRowState(items[n].index, 'error', failedItemsMap[String(n)] || 'Error al descargar'); });
+        if (d.active && items[d.current_index] && !completedSet.has(d.current_index) && !failedSet.has(d.current_index)) {
+            _setDownloadRowState(items[d.current_index].index, 'active');
         }
         return { completedSet, failedSet };
     };
@@ -627,13 +590,16 @@ async function iniciarDescarga() {
         document.getElementById('dl-percent').innerText = d.percent || '0%';
         document.getElementById('dl-filename').innerText = d.filename || '';
         document.getElementById('dl-bar').style.width = d.percent || '0%';
-        document.getElementById('dl-details').innerText = d.details || '';
+        const doneN = (d.completed_indices || []).length + (d.failed_indices || []).length;
+        const posTxt = items.length > 1 && d.active ? `${Math.min(items.length, doneN + 1)} de ${items.length}` : '';
+        document.getElementById('dl-details').innerText = [posTxt, d.details].filter(Boolean).join(' · ');
 
         const { completedSet, failedSet } = syncRowStates(d);
 
         if (!d.active) {
             dlStopped = true;
             clearInterval(loop);
+            window._dlRunning = false;
 
             document.getElementById('dl-progress').classList.add('hidden');
 
@@ -641,17 +607,12 @@ async function iniciarDescarga() {
             const failedCount = failedSet.size;
 
             // Desmarcar completadas y conservar marcadas únicamente las fallidas para facilitar reintento
-            const nextSelected = new Set();
-            failedSet.forEach(realIdx => {
-                if (items[realIdx]) nextSelected.add(items[realIdx].index);
-            });
-            selectedDownloadIndices = nextSelected;
-            document.querySelectorAll('.chk-dl').forEach(chk => {
-                const idxVal = parseInt(chk.value, 10);
-                chk.checked = selectedDownloadIndices.has(idxVal);
-            });
-            const chkAll = document.getElementById('check-all');
-            if (chkAll) chkAll.checked = false;
+            if (downloadList === listAtStart) {
+                selectedDownloadIndices = new Set(Array.from(failedSet).filter(n => items[n]).map(n => items[n].index));
+                items.forEach(it => { if (downloadList[it.index]?._dlStatus === 'active') _setDownloadRowState(it.index, ''); });
+                document.querySelectorAll('.chk-dl').forEach(chk => { chk.checked = selectedDownloadIndices.has(parseInt(chk.value, 10)); });
+            }
+            _syncDownloadSelectionUI();
 
             if (d.cancelled) {
                 showStickyToast(d.details || 'Descarga cancelada.', 'warning');
@@ -664,6 +625,10 @@ async function iniciarDescarga() {
                 showStickyToast(targetFolder ? `¡Descarga finalizada en ${targetFolder}!` : '¡Descarga finalizada con éxito!', 'success');
             } else {
                 showToast(d.details || 'No se descargaron elementos.', 'info');
+            }
+
+            if (d.engines_outdated) {
+                setTimeout(() => showStickyToast('Los motores de descarga se quedaron atrás y pueden bajar menos calidad. Pulsa Actualizar motores en el Descargador.', 'warning'), 2500);
             }
 
             if (completedCount > 0) {
@@ -700,12 +665,32 @@ async function detener() {
  * `cargarHistorial()`
  * Consulta y muestra el historial reciente de reproducción del usuario.
  */
-async function cargarHistorial() { const res = await fetch('/historial?limit=200'); const data = await res.json(); const div = document.getElementById('history-container'); div.innerHTML = ""; const ids = Object.keys(data).reverse(); if (!ids.length) { div.innerHTML = "<p class='text-emerald-500 opacity-50 text-center py-10'>El historial está vacío.</p>"; return; } ids.forEach(id => { const item = data[id]; const date = new Date(item.date * 1000).toLocaleString(); div.innerHTML += `<div class="flex justify-between items-center p-3 border-b border-emerald-800 hover:bg-emerald-900 transition"><div class="min-w-0"><div class="text-xs text-white truncate font-bold">${item.title}</div><div class="text-[9px] text-emerald-500 font-mono flex gap-2"><span>${date}</span><span class="text-emerald-500">${item.filename.split('.').pop().toUpperCase()}</span></div></div><button onclick="borrarHistorial('${id}')" class="text-[9px] bg-red-900/20 text-red-400 px-3 py-1 rounded hover:bg-red-900/50">Olvidar</button></div>`; }); }
+async function cargarHistorial() {
+    const div = document.getElementById('history-container');
+    if (!div) return;
+    let data;
+    try {
+        const res = await fetch('/historial?limit=200');
+        if (!res.ok) throw new Error();
+        data = await res.json();
+    } catch (_) {
+        div.innerHTML = '<div class="dl-empty is-error"><p>No se pudo cargar el historial.</p></div>';
+        return;
+    }
+    const ids = Object.keys(data).reverse();
+    div.innerHTML = ids.length ? ids.map(id => {
+        const it = data[id] || {};
+        const when = it.date ? new Date(it.date * 1000).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+        const name = String(it.filename || '');
+        const ext = name.includes('.') ? name.split('.').pop().toUpperCase() : '';
+        return `<div class="dl-row"><div class="dl-row-main"><div class="dl-hist-title">${escapeHtml(it.title || name || 'Sin título')}</div><div class="dl-row-meta"><span>${escapeHtml(when)}</span>${ext ? `<span class="dl-badge">${escapeHtml(ext)}</span>` : ''}</div></div><button type="button" data-id="${escapeHtml(id)}" onclick="borrarHistorial(this.dataset.id)" class="dl-link" title="Quitar del historial. No borra el archivo">Olvidar</button></div>`;
+    }).join('') : '<div class="dl-empty"><p>Todavía no has descargado nada.</p></div>';
+}
 /**
  * `borrarHistorial(id)`
  * Elimina una entrada del historial de reproducción.
  */
-async function borrarHistorial(id) { if (!confirm("¿Olvidar?")) return; await fetch('/borrar_historial', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }); cargarHistorial(); }
+async function borrarHistorial(id) { if (!confirm("¿Quitar esta descarga del historial? El archivo no se borra.")) return; await fetch('/borrar_historial', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }); cargarHistorial(); }
 /**
  * `cargarEstadisticas()`
  * Obtiene de `/api/stats` y renderiza el resumen de escuchas, top artistas y top canciones.
@@ -1676,6 +1661,7 @@ function toggleSelectAll(source) {
         .map((v, i) => ({ v, i }))
         .filter(item =>
             (item.v.title || '').toLowerCase().includes(term) &&
+            item.v._dlStatus !== 'done' &&
             !item.v.is_downloaded &&
             !item.v.in_library &&
             !item.v.is_duplicate_in_list
@@ -1763,8 +1749,7 @@ async function cleanGhosts() {
     if (!confirm("Esto revisará todo tu historial y borrará las entradas de archivos que ya no existen en el disco. ¿Continuar?")) return;
 
     const btn = document.activeElement;
-    const originalText = btn ? btn.innerText : '';
-    if (btn) btn.innerText = "Limpiando...";
+    if (btn) btn.disabled = true;
 
     try {
         const res = await fetch('/clean_ghosts', { method: 'POST' });
@@ -1772,15 +1757,14 @@ async function cleanGhosts() {
 
         if (data.ok) {
             if (data.count > 0) {
-                // CORRECCIÓN AQUÍ: Usamos \\n (doble diagonal)
-                var msg = "✨ ¡Listo!\\nSe eliminaron " + data.count + " fantasmas del historial.";
+                var msg = "✨ ¡Listo!\nSe eliminaron " + data.count + " fantasmas del historial.";
 
                 if (data.names.length > 0) {
-                    msg += "\\n\\nAlgunos eliminados:\\n- " + data.names.slice(0, 5).join('\\n- ');
+                    msg += "\n\nAlgunos eliminados:\n- " + data.names.slice(0, 5).join('\n- ');
                 }
 
                 if (data.names.length > 5) {
-                    msg += "\\n... y más.";
+                    msg += "\n... y más.";
                 }
 
                 showToast(msg);
@@ -1797,7 +1781,7 @@ async function cleanGhosts() {
         showToast("Error de conexión: " + e);
     }
 
-    if (btn) btn.innerText = originalText;
+    if (btn) btn.disabled = false;
 }
 /**
  * `removeFromPlaylist(plName, filePath, e)`
@@ -2188,9 +2172,9 @@ await loadDuplicateCandidates();
                     counting: 'Contando archivos...',
                     scanning: 'Indexando biblioteca...',
                     cleaning: 'Limpiando índice...',
-                    auto_tag: 'Auto-Tag TMDB...',
-                    kid_classify: 'Clasificando Modo Niños...',
-                    subtitles: 'Extrayendo Subtítulos SRT...',
+                    auto_tag: 'Completando películas y series...',
+                    kid_classify: 'Clasificando para niños...',
+                    subtitles: 'Extrayendo subtítulos...',
                     done: 'Completado',
                     error: 'Error en escaneo',
                     idle: 'Listo'
@@ -2354,15 +2338,14 @@ await loadDuplicateCandidates();
                                 clearInterval(st.timer);
                                 st.timer = null;
                                 const shouldRunDoctor = st.runDoctor;
-                                const prevStage = st.lastStage;
                                 st.runDoctor = false;
                                 st.lastStage = '';
 
                                 window.syncRescanProgressUI(status);
                                 st.seenActive = false;
 
-                                const autoTagRunning = (prevStage === 'auto_tag' || prevStage === 'subtitles') &&
-                                    Boolean(document.getElementById('btn-autotag-video')?.disabled);
+                                // El panel "Poner al día" encadena varios pasos y recarga una sola vez al final
+                                const autoTagRunning = Boolean(document.getElementById('maintenance-panel'));
 
                                 if (!autoTagRunning) {
                                     if (typeof cargarLib === 'function') {
@@ -2530,6 +2513,7 @@ await loadDuplicateCandidates();
             function toggleDownloadSelection(idx, checked) {
                 if (checked) selectedDownloadIndices.add(idx);
                 else selectedDownloadIndices.delete(idx);
+                _syncDownloadSelectionUI();
             }
 
 /**
@@ -3044,11 +3028,11 @@ function updateYTDLP() {
         if (labelSpan) labelSpan.innerText = txt;
         else btn.innerText = txt;
     };
-    setLabel('ACTUALIZANDO...');
+    setLabel('Actualizando…');
 
     const restoreBtn = () => {
         btn.disabled = false;
-        setLabel('ACTUALIZAR MOTORES');
+        setLabel('Actualizar motores');
     };
 
     fetch('/update_ytdlp', {

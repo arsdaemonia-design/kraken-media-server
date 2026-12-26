@@ -72,7 +72,8 @@ function startDashboardConsole() {
             return;
         }
         const dashTab = document.getElementById('content-dashboard');
-        if (dashTab && dashTab.classList.contains('hidden')) {
+        const box = document.getElementById('dash-console');
+        if ((dashTab && dashTab.classList.contains('hidden')) || (box && !box.open)) {
             return;
         }
         if (!consolePaused) {

@@ -234,6 +234,33 @@ class TestAdminDashboardAndStreams(unittest.TestCase):
         self.assertTrue(len(areli_evs) >= 1)
         self.assertTrue(all(e['user_email'] == 'areli@kraken.local' for e in areli_evs))
 
+    def _dash(self):
+        return self.client.get('/api/admin/dashboard', headers=self._auth_hdr(self.admin_token)).get_json()
+
+    def test_dashboard_week_summary_and_alerts(self):
+        now = time.time()
+        conn = db_mod.get_db()
+        for title, user, age in [('Uno', 'ana', 60), ('Uno', 'leo', 120), ('Dos', 'ana', 180), ('Vieja', 'ana', 9 * 86400)]:
+            conn.execute("""INSERT INTO user_activity_log (created_at, user_email, username, event_type, title, media_path)
+                            VALUES (?, ?, ?, 'play_audio', ?, ?)""", (now - age, user + '@t.t', user, title, title + '.mp3'))
+        conn.commit()
+        conn.close()
+        week = self._dash()['week']
+        self.assertEqual(week['days'], 7)
+        self.assertEqual([(r['title'], r['plays']) for r in week['top']], [('Uno', 2), ('Dos', 1)])
+        self.assertEqual([(r['username'], r['plays']) for r in week['people']], [('ana', 2), ('leo', 1)])
+
+        # Con el disco desconectado avisa y no muestra el espacio de otro disco
+        folder = config.DOWNLOAD_FOLDER
+        config.DOWNLOAD_FOLDER = os.path.join(self.tmpdir, 'disco_que_no_esta')
+        try:
+            dash = self._dash()
+        finally:
+            config.DOWNLOAD_FOLDER = folder
+        self.assertFalse(dash['storage']['media_online'])
+        self.assertEqual(dash['storage']['disk_free_gb'], 0.0)
+        self.assertEqual(dash['alerts'][0]['level'], 'error')
+
     def test_dashboard_hls_matching_orphans_and_stop_single_stream(self):
         now = time.time()
         hls_dir = os.path.join(self.tmpdir, 'hls_1')

@@ -35,6 +35,8 @@ RESCAN_STATUS = {
     "message": "",
     "start_time": 0
 }
+# Puesta al día de la biblioteca: pasos encadenados (ver /api/maintenance/run)
+MAINTENANCE = {"active": False, "cancel_requested": False, "tasks": [], "index": 0, "task": "", "results": {}}
 GENRE_TAG_STATUS = {
     "active": False, "cancel_requested": False, "mode": None, "dry_run": False,
     "total_artists": 0, "processed_artists": 0, "total_files": 0,

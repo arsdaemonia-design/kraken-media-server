@@ -1,5 +1,5 @@
 from flask import Blueprint, render_template, request, jsonify, send_file, render_template_string, Response, send_from_directory
-import os, time, json, shutil, subprocess, sys, threading, urllib.parse, re, copy, secrets, socket, ipaddress, ctypes
+import os, time, glob, random, json, shutil, sqlite3, subprocess, sys, threading, urllib.parse, re, copy, secrets, socket, ipaddress, ctypes
 import hmac
 import io
 import logging
@@ -23,6 +23,8 @@ from state import *
 import utils
 from utils import *
 from services import devices
+from services import two_factor
+from services import ytdlp_support
 from services.lastfm import *
 from services.auth import (
     get_user_from_request, create_token, hash_password, verify_password,
@@ -2585,20 +2587,31 @@ def create_playlist():
     owner, err = _resolve_playlist_owner(data)
     if err:
         return err
-    n = data.get('name')
-    if n:
-        import uuid
-        pl_id = str(uuid.uuid4())
-        try:
-            conn = get_db()
-            conn.execute("INSERT INTO playlists (id, name, owner_email, created_at) VALUES (?, ?, ?, ?)", (pl_id, n, owner, time.time()))
-            conn.commit()
-            conn.close()
-            _clear_library_caches()
-            return jsonify({"ok": True})
-        except Exception:
-            pass # Probably duplicate name for this owner
-    return jsonify({"error": "Error"})
+    name = str(data.get('name') or '').strip()
+    if not name:
+        return jsonify({"error": "Escribe un nombre para la playlist"}), 400
+    if len(name) > 80:
+        return jsonify({"error": "El nombre puede tener hasta 80 letras"}), 400
+    raw_paths = data.get('paths')
+    paths = list(dict.fromkeys(p for p in raw_paths if isinstance(p, str) and p))[:2000] if isinstance(raw_paths, list) else []
+    import uuid
+    pl_id = str(uuid.uuid4())
+    conn = get_db()
+    try:
+        if conn.execute("SELECT 1 FROM playlists WHERE name = ? COLLATE NOCASE AND owner_email = ?", (name, owner)).fetchone():
+            return jsonify({"error": f'Ya tienes una playlist llamada "{name}"'}), 409
+        conn.execute("INSERT INTO playlists (id, name, owner_email, created_at) VALUES (?, ?, ?, ?)", (pl_id, name, owner, time.time()))
+        if paths:
+            path_col = _playlist_items_path_col(conn.cursor())
+            conn.executemany(f"INSERT INTO playlist_items (playlist_id, {path_col}, position) VALUES (?, ?, ?)",
+                             [(pl_id, p, i) for i, p in enumerate(paths)])
+        conn.commit()
+    except sqlite3.IntegrityError:
+        return jsonify({"error": f'Ya tienes una playlist llamada "{name}"'}), 409
+    finally:
+        conn.close()
+    _clear_library_caches()
+    return jsonify({"ok": True, "name": name, "added": len(paths)})
 
 @api_bp.route('/playlist/rename', methods=['POST'])
 def rename_playlist():
@@ -2607,15 +2620,21 @@ def rename_playlist():
     if err:
         return err
     old = data.get('old_name')
-    new = data.get('new_name')
+    new = str(data.get('new_name') or '').strip()
+    if len(new) > 80:
+        return jsonify({"error": "El nombre puede tener hasta 80 letras"}), 400
     if old and new:
         try:
             conn = get_db()
-            conn.execute("UPDATE playlists SET name = ? WHERE name = ? AND owner_email = ?", (new, old, owner))
-            conn.commit()
-            conn.close()
+            try:
+                conn.execute("UPDATE playlists SET name = ? WHERE name = ? AND owner_email = ?", (new, old, owner))
+                conn.commit()
+            finally:
+                conn.close()
             _clear_library_caches()
             return jsonify({"ok": True})
+        except sqlite3.IntegrityError:
+            return jsonify({"error": f'Ya tienes una playlist llamada "{new}"'}), 409
         except Exception:
             pass
     return jsonify({"error": "Error"})
@@ -3070,6 +3089,9 @@ def _clean_ytdlp_error(err):
     msg = re.sub(r'\x1b\[[0-9;]*m', '', str(err or '')).strip()
     msg = re.sub(r'^ERROR:\s*', '', msg, flags=re.IGNORECASE)
     msg = re.sub(r'\s+', ' ', msg).strip()
+    friendly = ytdlp_support.friendly_error(msg)
+    if friendly:
+        return friendly
     if len(msg) > 140:
         msg = msg[:137].rstrip() + '...'
     return msg or 'Error desconocido en descarga'
@@ -3083,6 +3105,7 @@ def _build_ytdlp_base_opts():
         'quiet': True,
         'no_warnings': False,
         'remote_components': ['ejs:github'],
+        **ytdlp_support.resilient_options(),
     }
     ffmpeg_path = getattr(config, 'FFMPEG_PATH', None)
     if ffmpeg_path and ffmpeg_path != 'ffmpeg' and os.path.exists(ffmpeg_path):
@@ -3687,6 +3710,7 @@ def list_download_folders():
 
 _DOWNLOAD_START_LOCK = threading.Lock()
 _DOWNLOAD_WORK_PREFIX = '.kraken_dl_'
+DOWNLOAD_MIN_FREE_BYTES = 1024 ** 3
 
 
 def _purge_stale_download_dirs(download_dir, max_age_sec=86400):
@@ -3718,6 +3742,8 @@ def descargar():
         return jsonify({"ok": False, "error": "Lista de descargas inválida."}), 400
 
     with _DOWNLOAD_START_LOCK:
+        if _YTDLP_UPDATE_STATUS.get("running"):
+            return jsonify({"ok": False, "error": "Se están actualizando los motores de descarga. Espera a que termine."}), 409
         if progress_status.get("active"):
             return jsonify({"ok": False, "error": "Ya hay una descarga en curso. Espera a que termine o cancélala."}), 409
         # Solo un trabajo aceptado limpia la cancelación anterior
@@ -3728,6 +3754,7 @@ def descargar():
             "completed_indices": [],
             "failed_indices": [],
             "failed_items": {},
+            "engines_outdated": False,
             "failed": False,
             "cancelled": False,
             "completed_at": 0,
@@ -3811,13 +3838,27 @@ def descargar():
             mp3_quality = '192'
 
         try:
-            speed = max(1, int(data.get('speed', 1) or 1))
+            speed = min(8, max(1, int(data.get('speed') or 4)))
         except (TypeError, ValueError):
-            speed = 1
+            speed = 4
+
+        skipped_reason = []
+
+        def _skip_live(info, *, incomplete=False):
+            if info.get('is_live') or info.get('live_status') == 'is_live':
+                skipped_reason.append('Es una transmisión en vivo: podrás descargarla cuando termine.')
+                return skipped_reason[-1]
+            return None
 
         opts = _build_ytdlp_base_opts()
         opts.update({
             'progress_hooks': [progress_hook],
+            'postprocessor_hooks': [ytdlp_support.postprocessor_hook],
+            'logger': ytdlp_support.DownloadLogger(),
+            'match_filter': _skip_live,
+            # Cada elemento es una sola pista: un enlace con &list= no debe bajar la lista entera
+            'noplaylist': True,
+            'playlist_items': '1',
             'writethumbnail': True,
             'postprocessors': [{'key': 'FFmpegMetadata', 'add_metadata': True}],
             'outtmpl': {'default': os.path.join(work["dir"], '%(title)s.%(ext)s')},
@@ -3843,6 +3884,9 @@ def descargar():
         else:
             opts['format'] = 'bestvideo[vcodec^=avc1]+bestaudio[ext=m4a]/bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best'
             opts['merge_output_format'] = 'mp4'
+        if not is_audio_mode:
+            # Los sitios que dan un solo archivo (webm, flv...) no pasan por la unión de pistas
+            opts['postprocessors'].insert(0, {'key': 'FFmpegVideoRemuxer', 'preferedformat': 'mp4'})
 
         def _mark_item_failed(idx, err_msg):
             if idx not in progress_status["failed_indices"]:
@@ -3855,9 +3899,34 @@ def descargar():
             shutil.rmtree(folder, ignore_errors=True)
             os.makedirs(folder, exist_ok=True)
 
+        def _wait(seconds):
+            deadline = time.time() + seconds
+            while time.time() < deadline and not (stop_download or state.stop_download):
+                time.sleep(0.2)
+
+        def _fetch(target, options, folder):
+            """Descarga una pista; si la conexión falla, pide un enlace nuevo una vez más."""
+            for last_try in (False, True):
+                skipped_reason.clear()
+                try:
+                    with yt_dlp.YoutubeDL(options) as single:
+                        single.download([target])
+                    if skipped_reason:
+                        raise ValueError(skipped_reason[0])
+                    return
+                except Exception as dl_err:
+                    if last_try or stop_download or state.stop_download or not ytdlp_support.is_transient(dl_err):
+                        raise
+                    progress_status["details"] = "La conexión falló. Reintentando..."
+                    _reset_item_dir(folder)
+                    _wait(3)
+
         was_cancelled = False
         downloaded_paths = []
         for i, item in enumerate(items):
+            if downloaded_paths and len(items) > 5:
+                # Una pausa corta evita que el sitio bloquee las listas largas
+                _wait(random.uniform(1, 2.5))
             if stop_download or state.stop_download:
                 was_cancelled = True
                 break
@@ -3951,9 +4020,12 @@ def descargar():
                     progress_status["details"] = "Ya estaba descargado"
                     progress_status["completed_indices"].append(i)
                     continue
+                if shutil.disk_usage(download_dir).free < DOWNLOAD_MIN_FREE_BYTES:
+                    raise OSError('No space left: menos de 1 GB libre')
                 expected_output = os.path.join(item_dir, f"{clean}.{target_ext}")
                 cur_opts = copy.deepcopy(opts)
-                cur_opts['outtmpl']['default'] = os.path.join(item_dir, f'{clean}.%(ext)s')
+                # El % es especial en la plantilla de yt-dlp ("100% Real" sería otra cosa)
+                cur_opts['outtmpl']['default'] = os.path.join(item_dir, clean).replace('%', '%%') + '.%(ext)s'
 
                 def _ensure_m4a_native_output():
                     if not is_m4a_native or os.path.isfile(expected_output):
@@ -3961,15 +4033,20 @@ def descargar():
                     for alt_ext in ('.webm', '.opus', '.ogg', '.mp4', '.aac'):
                         alt_file = os.path.join(item_dir, f"{clean}{alt_ext}")
                         if os.path.isfile(alt_file) and os.path.getsize(alt_file) > 0:
-                            if alt_ext == '.mp4':
-                                os.replace(alt_file, expected_output)
-                                return
+                            progress_status["details"] = "Convirtiendo el audio..."
                             ffmpeg_bin = getattr(config, 'FFMPEG_PATH', None) or 'ffmpeg'
-                            subprocess.run(
-                                [ffmpeg_bin, '-y', '-i', alt_file, '-vn', '-c:a', 'aac', '-b:a', '160k',
-                                 '-movflags', '+faststart', expected_output],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120, check=True,
-                            )
+                            kwargs = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {}
+                            # Un .mp4 puede traer imagen: se queda solo el audio, sin recodificar si ya es AAC
+                            codecs = [['-c:a', 'copy']] if alt_ext in ('.mp4', '.aac') else []
+                            codecs.append(['-c:a', 'aac', '-b:a', '160k'])
+                            for n, codec in enumerate(codecs, 1):
+                                done = subprocess.run(
+                                    [ffmpeg_bin, '-y', '-i', alt_file, '-vn', *codec, '-movflags', '+faststart', expected_output],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1800,
+                                    check=n == len(codecs), **kwargs
+                                )
+                                if done.returncode == 0:
+                                    break
                             if os.path.isfile(expected_output) and os.path.getsize(expected_output) > 0:
                                 try:
                                     os.remove(alt_file)
@@ -3987,8 +4064,7 @@ def descargar():
                             was_cancelled = True
                             break
                         try:
-                            with yt_dlp.YoutubeDL(cur_opts) as single:
-                                single.download([cand_url])
+                            _fetch(cand_url, cur_opts, item_dir)
                             _ensure_m4a_native_output()
                             if os.path.isfile(expected_output):
                                 break
@@ -4012,15 +4088,14 @@ def descargar():
                         ffmpeg_path = getattr(config, 'FFMPEG_PATH', None)
                         if ffmpeg_path and ffmpeg_path != 'ffmpeg' and os.path.exists(ffmpeg_path):
                             spotdl_cmd.extend(["--ffmpeg", ffmpeg_path])
-                        subprocess.run(spotdl_cmd, check=True, **kwargs)
+                        subprocess.run(spotdl_cmd, check=True, timeout=900, **kwargs)
 
                     if not os.path.isfile(expected_output):
                         if last_err is not None and candidates:
                             raise last_err
                         raise FileNotFoundError("No se encontró una coincidencia descargable en YouTube")
                 else:
-                    with yt_dlp.YoutubeDL(cur_opts) as single:
-                        single.download([download_target])
+                    _fetch(download_target, cur_opts, item_dir)
                     _ensure_m4a_native_output()
                     if not os.path.isfile(expected_output):
                         raise FileNotFoundError("No se generó el archivo final de descarga")
@@ -4097,6 +4172,9 @@ def descargar():
                     downloaded_paths.append(final_output)
 
             except Exception as e:
+                if stop_download or state.stop_download:
+                    was_cancelled = True
+                    break
                 print(f"❌ Error descargando {url or i + 1}: {e}")
                 _mark_item_failed(i, _clean_ytdlp_error(e))
                 continue
@@ -5289,6 +5367,27 @@ def _update_wheel_from_pypi(pkg_name, target_py_dir):
             pass
 
 
+def _update_engines_safely(pkgs, target_py_dir):
+    """Actualiza los motores y vuelve a los anteriores si los nuevos no cargan: Kraken los necesita para abrir."""
+    backup = target_py_dir + '.anterior'
+    shutil.rmtree(backup, ignore_errors=True)
+    if os.path.isdir(target_py_dir):
+        shutil.copytree(target_py_dir, backup)
+    try:
+        for pkg in pkgs:
+            _update_wheel_from_pypi(pkg, target_py_dir)
+        with _reload_ytdlp_modules().YoutubeDL(_build_ytdlp_base_opts()):
+            pass
+    except Exception as err:
+        shutil.rmtree(target_py_dir, ignore_errors=True)
+        if os.path.isdir(backup):
+            os.rename(backup, target_py_dir)
+        _reload_ytdlp_modules()
+        raise RuntimeError(f'No se pudo actualizar y se conservó la versión anterior: {_clean_ytdlp_error(err)}') from err
+    finally:
+        shutil.rmtree(backup, ignore_errors=True)
+
+
 def _ensure_portable_deno(force_update=False):
     """Comprueba/actualiza el binario Deno en engines/bin (prioritario en modo instalado y fuente)."""
     import platform
@@ -5421,6 +5520,9 @@ def update_ytdlp():
             "message": "Ya hay una actualización de motores en curso..."
         })
 
+    if progress_status.get("active"):
+        return jsonify({"ok": False, "error": "Hay una descarga en curso. Actualiza los motores cuando termine."}), 409
+
     _YTDLP_UPDATE_STATUS.update({
         "running": True,
         "ok": None,
@@ -5438,9 +5540,7 @@ def update_ytdlp():
                 if is_frozen:
                     target_py = getattr(config, 'ENGINES_PY_DIR', os.path.join(config.app_data_dir, 'engines', 'py'))
                     print(f"🔄 Actualizando motores portables en {target_py}...")
-                    for pkg in pkgs:
-                        _update_wheel_from_pypi(pkg, target_py)
-                    _reload_ytdlp_modules()
+                    _update_engines_safely(pkgs, target_py)
                     deno_ok, _, deno_note = _ensure_portable_deno(force_update=True)
                     new_versions = _get_downloader_tool_versions()
                     msg = f"Motores actualizados: yt-dlp {new_versions.get('yt_dlp') or ''}"
@@ -5593,12 +5693,50 @@ def _finish_rescan_status():
         })
 
 
+def _library_task_running():
+    """Proceso de biblioteca en marcha, o ''. Dos a la vez se pisarían al escribir en la misma base."""
+    if state.MAINTENANCE.get('active'):
+        return 'mantenimiento'
+    if state.RESCAN_STATUS.get('active'):
+        return state.RESCAN_STATUS.get('stage') or 'scanning'
+    return 'genres' if state.GENRE_TAG_STATUS.get('active') else ''
+
+
+def _maintenance_cancelled():
+    return bool(state.MAINTENANCE.get('active') and state.MAINTENANCE.get('cancel_requested'))
+
+
+def _rescan_job(finished_evt=None, enrich=True):
+    """Busca archivos nuevos, movidos o borrados y regenera la biblioteca en memoria."""
+    try:
+        escanear_archivos_fisicos(finalize_status=False)
+    except Exception as e:
+        print(f"⚠️ Error en /actualizar_cache: {e}")
+    finally:
+        if finished_evt:
+            finished_evt.set()
+    try:
+        _clear_library_caches()
+        try:
+            generar_biblioteca_viva()
+        except Exception as e:
+            print(f"⚠️ Error regenerando biblioteca viva: {e}")
+        if enrich and state.RESCAN_STATUS.get("stage") != "error":
+            try:
+                from services.video_tagger import enrich_extended_tmdb_metadata_async
+                threading.Thread(target=enrich_extended_tmdb_metadata_async, daemon=True).start()
+            except Exception as e:
+                print(f"Warning lanzando enrich_extended_tmdb_metadata_async: {e}")
+    finally:
+        _finish_rescan_status()
+
+
 @api_bp.route('/actualizar_cache')
 def actualizar_cache():
     admin_err = _admin_error()
     if admin_err:
         return admin_err
-    if state.RESCAN_STATUS.get("active"):
+    if _library_task_running():
         return jsonify({
             "ok": True,
             "already_running": True,
@@ -5607,28 +5745,7 @@ def actualizar_cache():
 
     finished_evt = threading.Event()
 
-    def _run_manual_rescan():
-        try:
-            escanear_archivos_fisicos(finalize_status=False)
-        except Exception as e:
-            print(f"⚠️ Error en /actualizar_cache: {e}")
-        finally:
-            finished_evt.set()
-        try:
-            _clear_library_caches()
-            try:
-                generar_biblioteca_viva()
-            except Exception as e:
-                print(f"⚠️ Error regenerando biblioteca viva: {e}")
-            try:
-                from services.video_tagger import enrich_extended_tmdb_metadata_async
-                threading.Thread(target=enrich_extended_tmdb_metadata_async, daemon=True).start()
-            except Exception as e:
-                print(f"Warning lanzando enrich_extended_tmdb_metadata_async: {e}")
-        finally:
-            _finish_rescan_status()
-
-    threading.Thread(target=_run_manual_rescan, daemon=True).start()
+    threading.Thread(target=_rescan_job, args=(finished_evt,), daemon=True).start()
     deadline = time.time() + 0.15
     while not state.RESCAN_STATUS.get("active") and not finished_evt.is_set() and time.time() < deadline:
         time.sleep(0.015)
@@ -6388,6 +6505,32 @@ def get_video_metadata():
         return jsonify({'error': str(e)}), 500
 
 
+def _keep_file_date(file_path, before):
+    """Devuelve al archivo su fecha: es la que ordena 'Recién agregadas'."""
+    try:
+        os.utime(file_path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    except OSError:
+        pass
+    return os.stat(file_path)
+
+
+def _genre_sources_reachable():
+    try:
+        requests.head('https://itunes.apple.com/', timeout=6)
+        return True
+    except requests.RequestException:
+        return False
+
+
+def _prune_genre_backups(db_path, keep=5):
+    backups = sorted(glob.glob(glob.escape(db_path) + '.bak_genres_*'), key=os.path.getmtime, reverse=True)
+    for old in backups[keep:]:
+        try:
+            os.remove(old)
+        except OSError:
+            pass
+
+
 # Resumable background genre tagging
 def _run_genre_tag_worker(mode, write_files, dry_run):
     import sqlite3
@@ -6413,7 +6556,7 @@ def _run_genre_tag_worker(mode, write_files, dry_run):
     cur = conn.cursor()
 
     try:
-        cur.execute("SELECT id, rel_path, title, artist, genre FROM media WHERE media_type = 'audio' ORDER BY artist, id")
+        cur.execute("SELECT id, rel_path, title, artist, genre, COALESCE(metadata_locked, 0) AS locked FROM media WHERE media_type = 'audio' ORDER BY artist, id")
         rows = cur.fetchall()
 
         if mode == 'repair_covers':
@@ -6438,7 +6581,8 @@ def _run_genre_tag_worker(mode, write_files, dry_run):
                     status['percent'] = int(idx * 100 / max(1, len(rows)))
                     continue
 
-                if _audio_has_square_cover(file_path):
+                # Lo editado a mano solo se completa si no tiene ninguna portada
+                if _audio_has_square_cover(file_path) or (r['locked'] and _get_audio_embedded_cover_bytes(file_path)):
                     status['files_skipped'] += 1
                     status['processed_artists'] = idx
                     status['percent'] = int(idx * 100 / max(1, len(rows)))
@@ -6459,7 +6603,12 @@ def _run_genre_tag_worker(mode, write_files, dry_run):
                     if cover_bytes:
                         ok_emb = True
                         if write_files:
+                            before = os.stat(file_path)
                             ok_emb = _embed_cover_jpeg_into_audio(file_path, cover_bytes)
+                            if ok_emb:
+                                new_stat = _keep_file_date(file_path, before)
+                                cur.execute('UPDATE media SET size_bytes = ?, date_added = ? WHERE id = ?', (new_stat.st_size, new_stat.st_mtime, r['id']))
+                                conn.commit()
                         _write_cached_audio_cover(rel_p, cover_bytes)
                         if ok_emb:
                             status['files_updated'] += 1
@@ -6499,6 +6648,8 @@ def _run_genre_tag_worker(mode, write_files, dry_run):
                 artist_counts[norm_g] = artist_counts.get(norm_g, 0) + 1
 
         def _row_needs_change(r):
+            if r['locked']:
+                return False
             old_raw = (r['genre'] or '').strip()
             if is_junk_genre(old_raw):
                 return True
@@ -6516,7 +6667,7 @@ def _run_genre_tag_worker(mode, write_files, dry_run):
             message='Analizando vista previa...' if dry_run else 'Procesando biblioteca...',
         )
 
-        if not dry_run:
+        if not dry_run and targets:
             stamp = time.strftime('%Y%m%d_%H%M%S') + '_' + str(time.time_ns() % 1000000).zfill(6)
             backup_path = db_path + '.bak_genres_' + stamp
             status['backup_path'] = backup_path
@@ -6527,6 +6678,7 @@ def _run_genre_tag_worker(mode, write_files, dry_run):
             finally:
                 backup_dst.close()
                 backup_src.close()
+            _prune_genre_backups(db_path)
 
             cur.execute(
                 '''CREATE TABLE IF NOT EXISTS artist_genre_cache (
@@ -6557,7 +6709,7 @@ def _run_genre_tag_worker(mode, write_files, dry_run):
                     break
 
             is_compilation = artist_ck in {'desconocido', 'unknown', 'various artists', 'varios', ''}
-            has_junk_track = any(is_junk_genre(f['genre']) for f in files)
+            has_junk_track = any(is_junk_genre(f['genre']) for f in files if not f['locked'])
             needs_remote = (
                 not is_compilation
                 and mode != 'normalize_only'
@@ -6589,11 +6741,17 @@ def _run_genre_tag_worker(mode, write_files, dry_run):
                         if artist_genre != 'Otros':
                             resolved_candidate = candidate
                             break
+                    if artist_genre == 'Otros' and not _genre_sources_reachable():
+                        # Sin internet todos parecerían "Otros", y así quedarían guardados una semana
+                        raise ConnectionError('sin conexión a internet; lo ya corregido se conserva')
                     if not dry_run:
                         cache_to_save = (artist, artist_genre, artist_source, resolved_candidate)
 
             planned_changes = []
             for f in files:
+                if f['locked']:
+                    status['files_skipped'] += 1
+                    continue
                 current_exact = f['genre'] if f['genre'] is not None else ''
                 old_raw = str(current_exact).strip()
                 old_is_junk = is_junk_genre(old_raw)
@@ -6660,11 +6818,12 @@ def _run_genre_tag_worker(mode, write_files, dry_run):
                 file_path = os.path.join(config.DOWNLOAD_FOLDER, f['rel_path'])
                 ext = os.path.splitext(file_path)[1].lower()
                 if write_files and os.path.isfile(file_path) and ext in {'.mp3', '.m4a', '.mp4', '.flac', '.ogg', '.opus'}:
+                    before = os.stat(file_path)
                     ok, _ = write_genre_to_file(file_path, new_genre)
                     if not ok:
                         status['files_failed'] += 1
                         continue
-                    stat = os.stat(file_path)
+                    stat = _keep_file_date(file_path, before)
                     pending_db_updates.append((
                         'UPDATE media SET genre = ?, size_bytes = ?, date_added = ? WHERE id = ?',
                         (new_genre, stat.st_size, stat.st_mtime, f['id']),
@@ -6715,22 +6874,12 @@ def _run_genre_tag_worker(mode, write_files, dry_run):
         status['active'] = False
 
 
-@api_bp.route('/api/autotag_library', methods=['POST'])
-def autotag_library():
-    data = request.get_json(silent=True) or {}
-    admin_err = _admin_error(data)
-    if admin_err:
-        return admin_err
-    if state.GENRE_TAG_STATUS.get('active'):
-        return jsonify({'error': 'Ya hay un proceso activo'}), 409
-    mode = data.get('mode', 'missing_and_junk')
-    if mode not in {'normalize_only', 'missing_and_junk', 'full_audit', 'repair_covers'}:
-        return jsonify({'error': 'Modo inválido'}), 400
+def _reset_genre_status(mode, dry_run):
     state.GENRE_TAG_STATUS.update({
         'active': True,
         'cancel_requested': False,
         'mode': mode,
-        'dry_run': bool(data.get('dry_run', False)),
+        'dry_run': dry_run,
         'total_artists': 0,
         'processed_artists': 0,
         'total_files': 0,
@@ -6744,6 +6893,20 @@ def autotag_library():
         'message': 'Iniciando',
         'percent': 0,
     })
+
+
+@api_bp.route('/api/autotag_library', methods=['POST'])
+def autotag_library():
+    data = request.get_json(silent=True) or {}
+    admin_err = _admin_error(data)
+    if admin_err:
+        return admin_err
+    if _library_task_running():
+        return jsonify({'error': 'Ya hay un proceso de biblioteca en marcha. Espera a que termine o detenlo.'}), 409
+    mode = data.get('mode', 'missing_and_junk')
+    if mode not in {'normalize_only', 'missing_and_junk', 'full_audit', 'repair_covers'}:
+        return jsonify({'error': 'Modo inválido'}), 400
+    _reset_genre_status(mode, bool(data.get('dry_run', False)))
     threading.Thread(
         target=_run_genre_tag_worker,
         args=(mode, bool(data.get('write_files', True)), bool(data.get('dry_run', False))),
@@ -7426,23 +7589,25 @@ def auto_tag_video_endpoint():
 
 @api_bp.route('/api/auto_tag_library_videos', methods=['POST'])
 def auto_tag_library_videos():
-    import time
-    """
-    Auto-tag de TODOS los videos de la biblioteca:
-    - Fase 1: Busca metadata y posters en TMDB para videos sin etiquetar
-    - Fase 2: Actualiza clasificaciones de edad (tmdb_rating) pendientes
-    - Fase 3: Extrae subtítulos de texto embebidos a archivos .srt (estilo subti.py)
-    """
-    data = request.json or {}
-    
-    import config
-    admin_err = _admin_error(data)
+    """Completa los videos que faltan. Responde al terminar; la web usa /api/maintenance/run."""
+    admin_err = _admin_error(request.get_json(silent=True) or {})
     if admin_err:
         return admin_err
+    if _library_task_running():
+        return jsonify({'error': 'Ya hay un proceso de biblioteca en marcha'}), 409
+    result = _video_tag_job()
+    return jsonify(result), (500 if result.get('error') else 200)
 
-    if state.RESCAN_STATUS.get("active"):
-        return jsonify({'error': 'Ya hay un proceso de sincronización o auto-tag en curso'}), 409
-    
+
+def _video_tag_job():
+    """
+    Completa los videos de la biblioteca:
+    - Fase 1: Busca metadata y posters en TMDB para videos sin etiquetar
+    - Fase 2: Actualiza clasificaciones de edad (tmdb_rating) y sagas/reparto pendientes
+    - Fase 3: Extrae subtítulos de texto embebidos a archivos .srt
+    """
+    import config
+    conn = None
     try:
         from services.database import get_db
         from services.video_tagger import (
@@ -7454,6 +7619,7 @@ def auto_tag_library_videos():
             extract_series_name_from_path,
             get_series_folder_name,
             extract_embedded_subtitles_for_video,
+            normalize_rating,
             TEXT_SUBTITLE_CODECS
         )
         
@@ -7555,7 +7721,7 @@ def auto_tag_library_videos():
 
         if not videos and pending_ratings_count == 0 and not pending_extended and not subtitle_candidates:
             conn.close()
-            return jsonify({
+            return ({
                 'message': 'Todos tus videos ya cuentan con Sagas, Directores, Reparto, Clasificación y Subtítulos al día',
                 'processed': 0,
                 'subtitles_extracted': 0
@@ -7578,6 +7744,8 @@ def auto_tag_library_videos():
         folder_posters_cache = {}
         
         for video in videos:
+            if _maintenance_cancelled():
+                break
             video_path = video[0]  # rel_path
             video_title = video[1] if len(video) > 1 else ''
             video_folder_type = video[2] if len(video) > 2 else 'movie'
@@ -7670,6 +7838,7 @@ def auto_tag_library_videos():
                         tmdb_genres = ?,
                         tmdb_poster = COALESCE(?, tmdb_poster),
                         tmdb_rating = ?,
+                        is_adult = MAX(COALESCE(is_adult, 0), ?),
                         tmdb_collection_id = ?,
                         tmdb_collection_name = ?,
                         tmdb_collection_poster = ?,
@@ -7694,6 +7863,8 @@ def auto_tag_library_videos():
                         ','.join(genres),
                         poster_filename,
                         result.get('content_rating'),
+                        # Ocultarlo ya, sin esperar al paso de niños
+                        int((normalize_rating(result.get('content_rating')) or '') in config.expand_adult_ratings(config.ADULT_RATINGS)),
                         ext.get('tmdb_collection_id'),
                         ext.get('tmdb_collection_name'),
                         coll_poster or ext.get('tmdb_collection_poster'),
@@ -7734,6 +7905,8 @@ def auto_tag_library_videos():
         if rating_videos:
             from services.video_tagger import normalize_rating as _norm_r
             for i, video in enumerate(rating_videos):
+                if _maintenance_cancelled():
+                    break
                 try:
                     import time as _time; _time.sleep(0.05)
                     if (video[2] or 'movie') == 'movie':
@@ -7751,7 +7924,7 @@ def auto_tag_library_videos():
                         updated_ratings += 1
                         
                     if i % 3 == 0 or i == len(rating_videos) - 1:
-                        pct = 35 + int(((i + 1) / len(rating_videos)) * 15)
+                        pct = 45 + int(((i + 1) / len(rating_videos)) * 10)
                         state.RESCAN_STATUS["percent"] = pct
                         state.RESCAN_STATUS["message"] = f"Clasificando: {i+1}/{len(rating_videos)} ({pct}%)"
                 except Exception:
@@ -7763,6 +7936,8 @@ def auto_tag_library_videos():
             from services.video_tagger import get_movie_details, get_tv_details, extract_extended_tmdb_fields, tmdb_group_filter
             total_ext = len(pending_extended)
             for idx_e, erow in enumerate(pending_extended, 1):
+                if _maintenance_cancelled():
+                    break
                 try:
                     import time as _time; _time.sleep(0.06)
                     e_tmdb_id = erow[0]
@@ -7805,7 +7980,7 @@ def auto_tag_library_videos():
                         ))
                         conn.commit()
                         enriched_extended_count += 1
-                    pct = 50 + int((idx_e / max(1, total_ext)) * 25)
+                    pct = 55 + int((idx_e / max(1, total_ext)) * 20)
                     state.RESCAN_STATUS["processed"] = idx_e
                     state.RESCAN_STATUS["total"] = total_ext
                     state.RESCAN_STATUS["percent"] = pct
@@ -7822,8 +7997,10 @@ def auto_tag_library_videos():
             state.RESCAN_STATUS["stage"] = "subtitles"
             state.RESCAN_STATUS["total"] = len(subtitle_candidates)
             for idx_s, full_vpath in enumerate(subtitle_candidates, 1):
+                if _maintenance_cancelled():
+                    break
                 try:
-                    pct = 65 + int((idx_s / len(subtitle_candidates)) * 35)
+                    pct = 75 + int((idx_s / len(subtitle_candidates)) * 25)
                     state.RESCAN_STATUS["processed"] = idx_s
                     state.RESCAN_STATUS["percent"] = min(99, pct)
                     state.RESCAN_STATUS["message"] = (
@@ -7847,7 +8024,7 @@ def auto_tag_library_videos():
             f"{updated_ratings} clasificaciones y {subtitles_extracted} subtítulos .srt extraídos"
         )
         
-        return jsonify({
+        return ({
             'message': (
                 f'Procesados {processed} videos TMDB, {posters_downloaded} posters descargados, '
                 f'{updated_ratings} clasificaciones actualizadas y {subtitles_extracted} subtítulos .srt extraídos '
@@ -7870,7 +8047,7 @@ def auto_tag_library_videos():
         state.RESCAN_STATUS["active"] = False
         state.RESCAN_STATUS["stage"] = "error"
         print(f"Error en auto_tag_library_videos: {e}")
-        return jsonify({'error': str(e)}), 500
+        return {'error': str(e)}
 
 
 @api_bp.route('/api/admin/repair_kid_classifications', methods=['POST'])
@@ -7879,7 +8056,13 @@ def repair_kid_classifications():
     data = request.get_json(silent=True) or {}
     if not _is_request_superadmin(data):
         return jsonify({'ok': False, 'error': 'Solo el administrador puede hacer esto'}), 403
+    if _library_task_running():
+        return jsonify({'ok': False, 'error': 'Ya hay un proceso de biblioteca en marcha'}), 409
+    result = _kid_ratings_job()
+    return jsonify(result), (200 if result.get('ok') else 500)
 
+
+def _kid_ratings_job():
     from concurrent.futures import ThreadPoolExecutor, as_completed
     from services.video_tagger import (
         normalize_rating,
@@ -8000,6 +8183,9 @@ def repair_kid_classifications():
             with ThreadPoolExecutor(max_workers=4) as executor:
                 futures = {executor.submit(_fetch_tmdb_group, gk): gk for gk in unique_groups}
                 for done_idx, fut in enumerate(as_completed(futures), start=1):
+                    if _maintenance_cancelled():
+                        executor.shutdown(wait=False, cancel_futures=True)
+                        break
                     try:
                         gkey, info = fut.result()
                     except Exception:
@@ -8053,7 +8239,7 @@ def repair_kid_classifications():
         state.RESCAN_STATUS["stage"] = "done"
         state.RESCAN_STATUS["percent"] = 100
         state.RESCAN_STATUS["message"] = f"Modo Niños clasificado: {kid_safe_count}/{total_videos} aptos"
-        return jsonify({
+        return ({
             'ok': True,
             'normalized': normalized_count,
             'nfo_updated': nfo_updated,
@@ -8064,9 +8250,124 @@ def repair_kid_classifications():
     except Exception as exc:
         state.RESCAN_STATUS["active"] = False
         state.RESCAN_STATUS["stage"] = "error"
-        return jsonify({'ok': False, 'error': str(exc)}), 500
+        return {'ok': False, 'error': str(exc)}
     finally:
         conn.close()
+
+
+MAINTENANCE_TASKS = ('sync', 'video', 'kids', 'music', 'covers')
+_MAINTENANCE_LOCK = threading.Lock()
+
+
+def _run_maintenance_task(task, write_files, enrich=True):
+    """Ejecuta un paso y devuelve (salió bien, resumen para la persona)."""
+    if task == 'sync':
+        _rescan_job(enrich=enrich)
+        st = state.RESCAN_STATUS
+        return st.get('stage') != 'error', st.get('message') or 'Biblioteca sincronizada'
+    if task == 'video':
+        r = _video_tag_job()
+        if r.get('error'):
+            return False, r['error']
+        if not r.get('processed') and not r.get('subtitles_extracted') and not r.get('ratings_updated'):
+            return True, 'Todo estaba completo'
+        return True, f"{r.get('found', 0)} títulos completados · {r.get('ratings_updated', 0)} clasificaciones · {r.get('subtitles_extracted', 0)} subtítulos"
+    if task == 'kids':
+        r = _kid_ratings_job()
+        return (True, f"{r['kid_safe_videos']} de {r['total_videos']} videos aptos para niños") if r.get('ok') else (False, r.get('error') or 'Error')
+    mode = 'missing_and_junk' if task == 'music' else 'repair_covers'
+    _reset_genre_status(mode, False)
+    _run_genre_tag_worker(mode, write_files, False)
+    st = state.GENRE_TAG_STATUS
+    if str(st.get('message') or '').startswith('Error'):
+        return False, st['message']
+    noun = 'canciones corregidas' if task == 'music' else 'portadas añadidas'
+    failed = st.get('files_failed') or 0
+    return True, f"{st.get('files_updated', 0)} {noun}" + (f' · {failed} sin resultado' if failed else '')
+
+
+def _maintenance_worker(tasks, write_files):
+    job = state.MAINTENANCE
+    try:
+        for index, task in enumerate(tasks):
+            if job.get('cancel_requested'):
+                break
+            job.update(task=task, index=index)
+            try:
+                ok, summary = _run_maintenance_task(task, write_files, enrich='video' not in tasks)
+            except Exception as exc:
+                print(f'[Mantenimiento] {task}: {exc}')
+                ok, summary = False, str(exc)
+            stopped = bool(job.get('cancel_requested'))
+            job['results'] = {**job['results'], task: {'ok': ok, 'stopped': stopped, 'summary': summary, 'at': time.time()}}
+            if ok and not stopped:
+                done = dict(_load_runtime_config().get('maintenance_last') or {})
+                done[task] = time.time()
+                _save_runtime_config('maintenance_last', done)
+        _clear_library_caches()
+    finally:
+        job.update(active=False, task='')
+
+
+@api_bp.route('/api/maintenance/run', methods=['POST'])
+def maintenance_run():
+    """Pone al día la biblioteca en segundo plano, un paso detrás de otro."""
+    data = request.get_json(silent=True) or {}
+    admin_err = _admin_error(data)
+    if admin_err:
+        return admin_err
+    wanted = data.get('tasks')
+    tasks = [t for t in MAINTENANCE_TASKS if isinstance(wanted, list) and t in wanted]
+    if not tasks:
+        return jsonify({'error': 'Elige al menos una tarea'}), 400
+    with _MAINTENANCE_LOCK:
+        if _library_task_running():
+            return jsonify({'error': 'Ya hay un proceso de biblioteca en marcha. Espera a que termine o detenlo.'}), 409
+        state.MAINTENANCE.update(active=True, cancel_requested=False, tasks=tasks, index=0, task=tasks[0], results={})
+    threading.Thread(target=_maintenance_worker, args=(tasks, bool(data.get('write_files', True))), daemon=True).start()
+    return jsonify({'ok': True})
+
+
+@api_bp.route('/api/maintenance/stop', methods=['POST'])
+def maintenance_stop():
+    admin_err = _admin_error(request.get_json(silent=True) or {})
+    if admin_err:
+        return admin_err
+    if state.MAINTENANCE.get('active'):
+        state.MAINTENANCE['cancel_requested'] = True
+        if state.GENRE_TAG_STATUS.get('active'):
+            state.GENRE_TAG_STATUS['cancel_requested'] = True
+    return jsonify({'ok': True})
+
+
+@api_bp.route('/api/maintenance/status', methods=['GET'])
+def maintenance_status():
+    admin_err = _admin_error()
+    if admin_err:
+        return admin_err
+    job = dict(state.MAINTENANCE)
+    if job.get('active') and job.get('task') in ('music', 'covers'):
+        st = state.GENRE_TAG_STATUS
+        job['percent'] = st.get('percent') or 0
+        job['detail'] = f"{st.get('processed_artists') or 0}/{st.get('total_artists') or 0} · {st.get('current_artist') or st.get('message') or ''}"
+    elif job.get('active'):
+        job['percent'] = state.RESCAN_STATUS.get('percent') or 0
+        job['detail'] = state.RESCAN_STATUS.get('message') or ''
+    job['other_task'] = '' if job.get('active') else _library_task_running()
+    job['last'] = _load_runtime_config().get('maintenance_last') or {}
+    if request.args.get('pending') == '1':
+        conn = get_db()
+        try:
+            def count(where):
+                return conn.execute(f'SELECT COUNT(*) FROM media WHERE {where}').fetchone()[0]
+            job['pending'] = {
+                'video': count("media_type = 'video' AND COALESCE(metadata_locked, 0) = 0 AND (tmdb_title IS NULL OR tmdb_title = '')"),
+                'kids': count("media_type = 'video' AND tmdb_id > 0 AND (tmdb_rating IS NULL OR tmdb_rating = '')"),
+                'music': count("media_type = 'audio' AND (genre IS NULL OR TRIM(genre) = '' OR LOWER(TRIM(genre)) IN ('otros', 'unknown', 'desconocido', 'other', 'music'))"),
+            }
+        finally:
+            conn.close()
+    return jsonify(job)
 
 
 @api_bp.route('/api/update_video_ratings', methods=['POST'])
@@ -8460,6 +8761,7 @@ def admin_list_users():
 
         users = []
         now = time.time()
+        with_two_factor = two_factor.enabled_accounts()
         for row in c.fetchall():
             trial_exp = row['trial_expires_at'] if 'trial_expires_at' in columns else None
             role_val = row['role'] if 'role' in columns and row['role'] else ('admin' if row['is_superadmin'] else 'user')
@@ -8472,7 +8774,8 @@ def admin_list_users():
                 'created_at': row['created_at'],
                 'is_kid_mode': bool(row['is_kid_mode']) if 'is_kid_mode' in columns else False,
                 'trial_expires_at': trial_exp,
-                'is_expired': bool(trial_exp and now > trial_exp)
+                'is_expired': bool(trial_exp and now > trial_exp),
+                'two_factor': str(row['email']).lower() in with_two_factor
             }
             if 'id' in columns:
                 user_data['id'] = row['id']
@@ -8542,6 +8845,7 @@ def admin_delete_user(email):
     c.execute("DELETE FROM users WHERE email = ?", (email,))
     conn.commit()
     conn.close()
+    two_factor.remove(email)
     try:
         delete_user_from_vault(email)
     except Exception as e:
@@ -9013,6 +9317,108 @@ def admin_update_config():
     
     return jsonify({'ok': True})
 
+def _check_second_step(email, code):
+    """Comprueba el código con su propio límite por cuenta, para que no se pueda adivinar cambiando de IP."""
+    key = '2fa:' + str(email).lower()
+    if _check_rate_limit(key).get('locked'):
+        return False
+    if two_factor.verify(email, code):
+        _clear_failed_attempts(key)
+        return True
+    _record_failed_attempt(key)
+    return False
+
+
+def _own_password_error(user_email, password):
+    """None si es la contraseña actual de la cuenta (o si todavía no tiene ninguna); si no, la respuesta de error."""
+    key = 'ownpass:' + str(user_email).lower()
+    conn = get_db()
+    row = conn.execute('SELECT pin_hash FROM users WHERE email = ? COLLATE NOCASE', (user_email,)).fetchone()
+    conn.close()
+    if not row:
+        return jsonify({'error': 'Usuario no encontrado'}), 404
+    if not row['pin_hash']:
+        return None
+    if _check_rate_limit(key).get('locked'):
+        return jsonify({'error': 'Demasiados intentos. Espera 5 minutos.'}), 429
+    if not verify_password(str(password or ''), row['pin_hash']):
+        _record_failed_attempt(key)
+        return jsonify({'error': 'Tu contraseña actual no es correcta'}), 403
+    _clear_failed_attempts(key)
+    return None
+
+
+@api_bp.route('/api/auth/2fa', methods=['GET'])
+def two_factor_status():
+    user_email = get_user_from_request(request)
+    if not user_email:
+        return jsonify({'error': 'No autorizado'}), 401
+    return jsonify({'enabled': two_factor.is_enabled(user_email), 'recovery_left': two_factor.recovery_left(user_email)})
+
+
+@api_bp.route('/api/auth/2fa/setup', methods=['POST'])
+def two_factor_setup():
+    user_email = get_user_from_request(request)
+    if not user_email:
+        return jsonify({'error': 'No autorizado'}), 401
+    err = _own_password_error(user_email, (request.get_json(silent=True) or {}).get('password'))
+    if err:
+        return err
+    started = two_factor.begin_setup(user_email, user_email.split('@')[0])
+    if not started:
+        return jsonify({'error': 'El código en dos pasos ya está activo'}), 409
+    return jsonify({'ok': True, **started})
+
+
+@api_bp.route('/api/auth/2fa/confirm', methods=['POST'])
+def two_factor_confirm():
+    user_email = get_user_from_request(request)
+    if not user_email:
+        return jsonify({'error': 'No autorizado'}), 401
+    codes = two_factor.confirm_setup(user_email, (request.get_json(silent=True) or {}).get('code'))
+    if not codes:
+        return jsonify({'error': 'El código no coincide. Revisa que la hora del teléfono sea automática e inténtalo otra vez.'}), 400
+    security_logger.info(f'2 PASOS ACTIVADO: email={user_email} IP={_get_client_ip()}')
+    return jsonify({'ok': True, 'recovery_codes': codes})
+
+
+@api_bp.route('/api/auth/2fa/disable', methods=['POST'])
+def two_factor_disable():
+    user_email = get_user_from_request(request)
+    if not user_email:
+        return jsonify({'error': 'No autorizado'}), 401
+    if not _check_second_step(user_email, (request.get_json(silent=True) or {}).get('code')):
+        return jsonify({'error': 'Código incorrecto o ya usado'}), 403
+    two_factor.remove(user_email)
+    security_logger.warning(f'2 PASOS DESACTIVADO: email={user_email} IP={_get_client_ip()}')
+    return jsonify({'ok': True})
+
+
+@api_bp.route('/api/admin/users/<email>/2fa', methods=['DELETE'])
+def admin_remove_two_factor(email):
+    """Para quien perdió el teléfono: lo quita otro administrador, o cualquiera en el propio equipo con el PIN."""
+    admin_err = _admin_error(request.get_json(silent=True) or {})
+    if admin_err:
+        return admin_err
+    if email.startswith('perfil-'):
+        conn = get_db()
+        email = next((r[0] for r in conn.execute('SELECT email FROM users').fetchall() if hmac.compare_digest(_public_profile_id(r[0]), email)), email)
+        conn.close()
+    me = get_user_from_request(request)
+    if me and me.lower() == email.lower():
+        return jsonify({'error': 'Para quitarlo de tu cuenta usa Mi Cuenta y escribe un código'}), 400
+    removed = two_factor.remove(email)
+    security_logger.warning(f'2 PASOS QUITADO POR ADMIN: email={email} IP={_get_client_ip()}')
+    return jsonify({'ok': True, 'removed': removed})
+
+
+@api_bp.route('/api/admin/login-events', methods=['GET'])
+@require_admin
+def admin_login_events():
+    events, failed_today = two_factor.recent_logins()
+    return jsonify({'events': events, 'failed_today': failed_today})
+
+
 @api_bp.route('/api/auth/login', methods=['POST'])
 def auth_login():
     """Login por email + contraseña obligatoria."""
@@ -9055,8 +9461,10 @@ def auth_login():
 
         # Misma respuesta (y mismo trabajo) exista o no la cuenta: no revelar cuáles hay
         stored = (user['pin_hash'] if user else '') or f"kraken:{'0' * 64}"
+        dev_n, dev_t = _infer_device_from_ua(request.headers.get('User-Agent', ''), data.get('device_name', ''), data.get('device_type', ''))
         if not verify_password(password, stored) or not user:
             attempts = _record_failed_attempt(client_ip)
+            two_factor.record_login(email, 'locked' if attempts >= MAX_LOGIN_ATTEMPTS else 'password', client_ip, dev_n)
             remaining = MAX_LOGIN_ATTEMPTS - attempts
             security_logger.warning(f'LOGIN FALLIDO: email={email} IP={client_ip} intentos={attempts}')
             return jsonify({
@@ -9067,19 +9475,34 @@ def auth_login():
         trial_expires_at = user['trial_expires_at'] if 'trial_expires_at' in user.keys() else None
         if trial_expires_at and time.time() > trial_expires_at:
             security_logger.warning(f'LOGIN BETA EXPIRADO: email={email} IP={client_ip}')
+            two_factor.record_login(user['email'], 'expired', client_ip, dev_n)
             return jsonify({
                 "error": "Tu período de prueba beta ha expirado. Contacta al administrador para renovar tu acceso.",
                 "expired": True
             }), 403
 
+        # Segundo paso: además de la contraseña hace falta el código de la app (o uno de recuperación)
+        if two_factor.is_enabled(user['email']):
+            code = str(data.get('code') or '').strip()
+            if not code:
+                return jsonify({
+                    "error": "Esta cuenta usa código en dos pasos. En la TV, entra escaneando el QR desde tu teléfono.",
+                    "two_factor_required": True
+                }), 401
+            if not _check_second_step(user['email'], code):
+                attempts = _record_failed_attempt(client_ip)
+                security_logger.warning(f'CÓDIGO 2 PASOS FALLIDO: email={user["email"]} IP={client_ip} intentos={attempts}')
+                two_factor.record_login(user['email'], 'locked' if attempts >= MAX_LOGIN_ATTEMPTS else 'code', client_ip, dev_n)
+                return jsonify({"error": "Código incorrecto o ya usado. Espera al siguiente e inténtalo otra vez.", "two_factor_required": True}), 401
+
         # Login successful - clear failed attempts
         _clear_failed_attempts(client_ip)
+        two_factor.record_login(user['email'], 'ok', client_ip, dev_n)
         state.unrevoke_user_email(user['email'])
 
         user_role = user['role'] if 'role' in user.keys() and user['role'] else ('admin' if user['is_superadmin'] else 'user')
         token = create_token(user['email'], user['username'] or '', bool(user['is_superadmin']), expires_at=trial_expires_at, role=user_role)
         security_logger.info(f'LOGIN EXITOSO: email={email} IP={client_ip} username={user["username"]} role={user_role}')
-        dev_n, dev_t = _infer_device_from_ua(request.headers.get('User-Agent', ''), data.get('device_name', ''), data.get('device_type', ''))
         record_user_activity(
             event_type='login',
             user_email=user['email'],
@@ -9249,6 +9672,10 @@ def auth_set_password():
     valid, error_msg = validate_password_strength(new_password)
     if not valid:
         return jsonify({"error": error_msg}), 400
+    # Una sesión olvidada abierta no debe bastar para quedarse con la cuenta
+    err = _own_password_error(user_email, data.get('current_password'))
+    if err:
+        return err
     
     conn = get_db()
     password_hash = hash_password(new_password)
@@ -14516,6 +14943,49 @@ def spotify_create_playlist():
         conn.close()
 
 
+def _dashboard_alerts(storage, beta_alerts):
+    """Lo que necesita atención del administrador, con lo más grave primero."""
+    alerts = []
+
+    def add(level, text, action='', label=''):
+        alerts.append({'level': level, 'text': text, 'action': action, 'label': label})
+
+    if not storage['media_online']:
+        add('error', 'No se encuentra el disco de la biblioteca. Conéctalo; mientras tanto no se puede reproducir nada.')
+    elif 0 < storage['disk_free_gb'] < 20:
+        add('warn', f"Quedan {storage['disk_free_gb']:.0f} GB libres en el disco de la biblioteca.", 'duplicates', 'Ver duplicados')
+    if 0 < storage['temp_free_gb'] < 5:
+        add('error', f"El servidor tiene {storage['temp_free_gb']:.1f} GB libres: no puede convertir videos hasta que tenga al menos 5 GB.")
+    try:
+        failed = two_factor.recent_logins(1)[1]
+        if failed >= 3:
+            add('warn', f'{failed} intentos fallidos de entrar en las últimas 24 horas.', 'users', 'Ver accesos')
+    except Exception:
+        pass
+    if str(get_master_pin()) == _DEFAULT_RUNTIME['pin']:
+        add('warn', 'Sigues usando el PIN de fábrica, que cualquiera puede conocer.', 'general', 'Cambiar PIN')
+    if state.progress_status.get('engines_outdated'):
+        add('warn', 'Los motores de descarga están desactualizados y pueden fallar.', 'downloader', 'Actualizar')
+    ending = [b['username'] for b in beta_alerts if b['expiring_soon']]
+    if ending:
+        add('info', f"Caduca en menos de 24 horas: {', '.join(ending[:3])}{' y más' if len(ending) > 3 else ''}.", 'users', 'Ver usuarios')
+    return alerts
+
+
+def _dashboard_week(cur, now):
+    """Lo más visto y quién usó más Kraken en los últimos 7 días (o desde donde alcance el registro)."""
+    plays = "event_type IN ('play_audio', 'play_video') AND created_at > ?"
+    since = now - 7 * 86400
+    oldest = cur.execute('SELECT MIN(created_at) FROM user_activity_log').fetchone()[0] or now
+    top = cur.execute(f"""SELECT MAX(title) AS title, MAX(subtitle) AS subtitle, MAX(event_type) AS event_type, COUNT(*) AS plays
+        FROM user_activity_log WHERE {plays} AND title != ''
+        GROUP BY COALESCE(NULLIF(media_path, ''), title) ORDER BY plays DESC, MAX(created_at) DESC LIMIT 5""", (since,)).fetchall()
+    people = cur.execute(f"""SELECT MAX(username) AS username, COUNT(*) AS plays, MAX(created_at) AS last_at
+        FROM user_activity_log WHERE {plays}
+        GROUP BY COALESCE(NULLIF(lower(user_email), ''), lower(username)) ORDER BY plays DESC LIMIT 5""", (since,)).fetchall()
+    return {'days': min(7, max(1, int((now - oldest) // 86400) + 1)), 'top': [dict(r) for r in top], 'people': [dict(r) for r in people]}
+
+
 @api_bp.route('/api/admin/dashboard', methods=['GET'])
 @require_admin
 def admin_dashboard_telemetry():
@@ -14751,6 +15221,8 @@ def admin_dashboard_telemetry():
         'disk_total_gb': 0.0,
         'disk_used_gb': 0.0,
         'disk_free_gb': 0.0,
+        'media_online': os.path.isdir(media_root),
+        'temp_free_gb': 0.0,
         'disk_used_pct': 0,
         'audio_count': 0,
         'audio_gb': 0.0,
@@ -14759,8 +15231,9 @@ def admin_dashboard_telemetry():
         'playlists_count': 0,
     }
     try:
-        probe_dir = media_root if os.path.exists(media_root) else getattr(config, 'BASE_DIR', '.')
-        du = shutil.disk_usage(probe_dir)
+        storage['temp_free_gb'] = round(shutil.disk_usage(config.HLS_TEMP_DIR).free / (1024 ** 3), 2)
+        # Sin el disco conectado se muestra vacío: antes salía el espacio de otro disco
+        du = shutil.disk_usage(media_root)
         storage['disk_total_gb'] = round(du.total / (1024 ** 3), 2)
         storage['disk_used_gb'] = round(du.used / (1024 ** 3), 2)
         storage['disk_free_gb'] = round(du.free / (1024 ** 3), 2)
@@ -14769,6 +15242,7 @@ def admin_dashboard_telemetry():
         pass
 
     total_users = 0
+    week = {'days': 7, 'top': [], 'people': []}
     beta_alerts = []
     recent_activity = []
     activity_users = []
@@ -14827,6 +15301,10 @@ def admin_dashboard_telemetry():
             total_act_log = 0
 
         if total_act_log > 0:
+            try:
+                week = _dashboard_week(c, now)
+            except Exception as exc:
+                print(f'[Dashboard] No se pudo resumir la semana: {exc}')
             try:
                 c.execute("""
                     SELECT MAX(lower(trim(user_email))) AS u_email, MAX(username) AS u_name
@@ -15042,6 +15520,8 @@ def admin_dashboard_telemetry():
             },
             'hls_sessions': hls_sessions_info,
         },
+        'alerts': _dashboard_alerts(storage, beta_alerts),
+        'week': week,
         'beta_alerts': beta_alerts,
         'recent_activity': recent_activity,
         'activity_users': activity_users,

@@ -226,7 +226,10 @@ def progress_hook(d):
     if d['status'] == 'downloading':
         total = d.get('total_bytes') or d.get('total_bytes_estimate')
         downloaded = d.get('downloaded_bytes', 0)
-        p = (downloaded / total) * 100 if total else 0
+        if total:
+            p = min(100, (downloaded / total) * 100)
+        else:
+            p = (d.get('fragment_index') or 0) / (d.get('fragment_count') or 1) * 100 if d.get('fragment_count') else 0
         state.progress_status["percent"] = f"{p:.1f}%"
         state.progress_status["filename"] = os.path.basename(d.get('filename', ''))
         s = d.get('speed', 0); state.progress_status["details"] = f"🚀 {s/1048576:.1f} MB/s" if s else "Descargando..."
