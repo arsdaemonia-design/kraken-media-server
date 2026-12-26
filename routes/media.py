@@ -44,20 +44,82 @@ def serve_sw():
     return "Service Worker not found", 404
 
 _INTERNAL_BLOCKED_DIRS = {'_tmp', '_internal', '__pycache__'}
-_KID_BLOCKED_RATINGS = {
-    'PG-13', 'R', 'NC-17', 'TV-14', 'TV-MA', '18', '16', '16+', '18+',
-    'MA15+', 'M', 'C', 'D', 'MA', 'R18+', 'R15+'
+
+# Archivos que acompañan a un video/canción: no tienen fila propia, heredan la restricción del título.
+_SIDECAR_EXTENSIONS = {
+    '.srt', '.vtt', '.ass', '.ssa', '.sub', '.lrc', '.txt', '.nfo',
+    '.jpg', '.jpeg', '.png', '.webp', '.gif',
 }
 
 
-def _authorize_media_access(norm_rel):
-    """Valida expiración de sesión, Bóveda +18, is_hidden y Modo Niños para descargas directas."""
-    import hmac as _hmac
+def canonical_rel_path(rel_path):
+    """Ruta relativa sin '//', '.', '..' ni barras invertidas (no cambia mayúsculas)."""
+    out = []
+    for part in str(rel_path or '').replace('\\', '/').split('/'):
+        if part in ('', '.'):
+            continue
+        if part == '..':
+            if out:
+                out.pop()
+            continue
+        out.append(part)
+    return '/'.join(out)
+
+
+def _rel_match_key(rel_path):
+    """Clave de comparación equivalente a la del disco (APFS/exFAT/NTFS ignoran mayúsculas y forma Unicode)."""
+    folded = unicodedata.normalize('NFC', canonical_rel_path(rel_path)).casefold()
+    return unicodedata.normalize('NFC', folded)
+
+
+def find_media_rows(conn, rel_path):
+    """
+    Filas de `media` que corresponden a una ruta pedida, sin que un cambio de mayúsculas,
+    '//' o la forma Unicode las oculte. Para subtítulos/imágenes devuelve las del título que acompañan.
+    """
+    canon = canonical_rel_path(rel_path)
+    if not canon:
+        return []
+    ext = os.path.splitext(canon)[1].lower()
+    is_sidecar = ext in _SIDECAR_EXTENSIONS
+    if not is_sidecar:
+        forms = {canon, unicodedata.normalize('NFC', canon), unicodedata.normalize('NFD', canon)}
+        forms |= {f.replace('/', '\\') for f in forms}
+        marks = ','.join('?' for _ in forms)
+        rows = conn.execute(f"SELECT * FROM media WHERE rel_path IN ({marks})", tuple(forms)).fetchall()
+        if rows:
+            return rows
+
+    key = _rel_match_key(canon)
+    ids = []
+    for row in conn.execute("SELECT id, rel_path FROM media").fetchall():
+        row_key = _rel_match_key(row['rel_path'])
+        if is_sidecar:
+            if key.startswith(os.path.splitext(row_key)[0] + '.'):
+                ids.append(row['id'])
+        elif row_key == key:
+            ids.append(row['id'])
+    rows = []
+    for media_id in ids[:50]:
+        found = conn.execute("SELECT * FROM media WHERE id = ?", (media_id,)).fetchone()
+        if found:
+            rows.append(found)
+    return rows
+
+
+def _authorize_media_access(norm_rel, require_login=True):
+    """
+    Valida expiración de sesión, Bóveda +18, is_hidden y Modo Niños para descargas directas.
+    Si no se puede comprobar (error de BD) o el archivo no está en la biblioteca, se niega.
+    """
     import time as _time
     import state
     from services.auth import get_user_from_request
-    from routes.api import _get_token_expiry_status, get_master_pin, _is_direct_local_request, _get_client_ip
+    from services.video_tagger import is_kid_safe_video
+    from routes.api import _get_token_expiry_status, _check_header_master_pin, _is_direct_local_request, _get_client_ip
     from services.database import get_db
+
+    norm_rel = canonical_rel_path(norm_rel)
 
     is_exp, exp_msg = _get_token_expiry_status(request)
     if is_exp:
@@ -72,8 +134,7 @@ def _authorize_media_access(norm_rel):
         tok_data = None
 
     pin = (request.headers.get('X-Master-Pin') or request.args.get('pin') or '').strip()
-    expected_pin = str(get_master_pin() or '').strip()
-    has_valid_pin = bool(pin and expected_pin and _hmac.compare_digest(pin, expected_pin))
+    has_valid_pin = _check_header_master_pin(pin)
 
     user_email = get_user_from_request(request)
     if user_email and state.is_stream_key_revoked(f"media:{user_email.lower()}:{norm_rel.lower()}"):
@@ -85,23 +146,16 @@ def _authorize_media_access(norm_rel):
         request.headers.get(h)
         for h in ('CF-Connecting-IP', 'X-Forwarded-For', 'CF-Ray', 'Forwarded', 'X-Real-IP')
     )
-    if is_proxied_remote and not user_email and not tok_data and not has_valid_pin:
+    if require_login and is_proxied_remote and not user_email and not tok_data and not has_valid_pin:
         return False, ("Autenticación requerida", 401)
     is_direct_local = _is_direct_local_request() and not request.headers.get('Authorization')
 
     conn = None
     try:
         conn = get_db()
-        row = conn.execute(
-            "SELECT id, is_adult, is_hidden, tmdb_rating FROM media WHERE rel_path = ? OR rel_path = ? LIMIT 1",
-            (norm_rel, norm_rel.replace('/', '\\')),
-        ).fetchone()
-        if not row:
-            return True, None
-
-        is_adult = bool(row['is_adult'])
-        is_hidden = bool(row['is_hidden'])
-        rating = str(row['tmdb_rating'] or '').upper().strip()
+        rows = find_media_rows(conn, norm_rel)
+        is_adult = any(bool(r['is_adult']) for r in rows)
+        is_hidden = any(bool(r['is_hidden']) for r in rows)
 
         is_kid = False
         is_admin = False
@@ -114,22 +168,34 @@ def _authorize_media_access(norm_rel):
                 is_kid = bool(u_row['is_kid_mode'])
                 is_admin = bool(u_row['is_superadmin'])
 
-        if is_kid and (is_adult or is_hidden or rating in _KID_BLOCKED_RATINGS):
+        if not rows and os.path.splitext(norm_rel)[1].lower() not in _SIDECAR_EXTENSIONS:
+            # Fuera de la biblioteca no hay clasificación que comprobar: solo administrador, PIN o equipo local.
+            if (is_admin and not is_kid) or has_valid_pin or is_direct_local:
+                return True, None
+            return False, ("No encontrado", 404)
+
+        # Mismo filtro que el catálogo infantil: lo que no se muestra tampoco se abre por su dirección
+        kid_blocked = is_adult or is_hidden or any(
+            r['media_type'] == 'video' and not is_kid_safe_video(r) for r in rows
+        )
+        if is_kid and kid_blocked:
             return False, ("Contenido restringido en Modo Niños", 403)
 
-        if is_hidden and not (is_admin or has_valid_pin or is_direct_local):
+        # Token de reproducción de este mismo título, emitido tras validar el PIN maestro
+        tok_ok = bool(
+            tok_data
+            and str(tok_data.get('id')) in {str(r['id']) for r in rows}
+            and tok_data.get('adult_authorized')
+        )
+        if is_hidden and not (tok_ok or is_admin or has_valid_pin or is_direct_local):
             return False, ("Contenido privado", 403)
 
         if is_adult:
-            tok_ok = bool(
-                tok_data
-                and str(tok_data.get('id')) == str(row['id'])
-                and tok_data.get('adult_authorized')
-            )
             if not (tok_ok or has_valid_pin or is_admin or is_direct_local):
                 return False, ("Se requiere PIN maestro para contenido +18", 403)
-    except Exception:
-        pass
+    except Exception as exc:
+        print(f"⚠️ No se pudo comprobar el acceso a {norm_rel}: {exc}")
+        return False, ("Recurso temporalmente no disponible", 503)
     finally:
         if conn:
             conn.close()

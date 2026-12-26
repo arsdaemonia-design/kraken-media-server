@@ -1,5 +1,4 @@
 sub init()
-    m.border = m.top.findNode("border")
     m.bg = m.top.findNode("bg")
     m.thumb = m.top.findNode("thumb")
     m.titleLbl = m.top.findNode("titleLbl")
@@ -33,12 +32,16 @@ end sub
 
 sub onFocusChanged()
     if m.top.focusPercent > 0.4
-        m.border.color = "0xFFFFFFFF"
-        m.bg.color = "0x162033FF"
-        m.titleLbl.color = "0x34D399FF"
+        m.bg.blendColor = "0xFFFFFFFF"
+        m.titleLbl.color = "0x05070BFF"
+        m.metaLbl.color = "0x475569FF"
+        m.playTag.color = "0x047857FF"
+        m.progBg.color = "0x05070B26"
     else
-        m.border.color = "0x1F2937FF"
-        m.bg.color = "0x0B101BFF"
+        m.bg.blendColor = "0xFFFFFF12"
         m.titleLbl.color = "0xFFFFFFFF"
+        m.metaLbl.color = "0x9CA3AFFF"
+        m.playTag.color = "0x34D399FF"
+        m.progBg.color = "0xFFFFFF26"
     end if
 end sub

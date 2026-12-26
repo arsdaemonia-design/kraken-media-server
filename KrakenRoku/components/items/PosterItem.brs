@@ -8,11 +8,14 @@ sub init()
     m.progFill = m.top.findNode("progFill")
     m.titleLbl = m.top.findNode("titleLbl")
     m.metaLbl = m.top.findNode("metaLbl")
+    m.listKnown = false
+    m.inRow = false
 end sub
 
 sub onContentChanged()
     c = m.top.itemContent
     if c = invalid then return
+    m.inRow = (c.description = "row")
     m.poster.uri = asStr(c.hdposterurl)
     m.titleLbl.text = cleanText(c.title)
     m.metaLbl.text = cleanText(c.shortdescriptionline2)
@@ -43,7 +46,7 @@ sub onContentChanged()
 end sub
 
 sub onFocusChanged()
-    if m.top.focusPercent > 0.4
+    if isCardFocused()
         m.cardRoot.scale = [1.05, 1.05]
         m.focusBorder.blendColor = "0xFFFFFFFF"
         m.titleLbl.color = "0xFFFFFFFF"
@@ -53,3 +56,16 @@ sub onFocusChanged()
         m.titleLbl.color = "0xE2E8F0FF"
     end if
 end sub
+
+' La lista avisa cuando gana o pierde el foco: sin él, ninguna tarjeta se resalta.
+sub onListFocusChanged()
+    m.listKnown = true
+    onFocusChanged()
+end sub
+
+function isCardFocused() as boolean
+    if m.top.focusPercent <= 0.4 then return false
+    if m.inRow and m.top.rowFocusPercent <= 0.4 then return false
+    if m.listKnown and not m.top.gridHasFocus and not m.top.rowListHasFocus then return false
+    return true
+end function

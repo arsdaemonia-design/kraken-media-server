@@ -331,9 +331,13 @@
     window.renderPodcastsHub = async function (container, rawQuery = '') {
         if (!container) return;
         const q = String(rawQuery || '').trim();
+        const viewSeq = window.krkBeginView();
+        const stale = () => viewSeq !== window.krkCurrentView()
+            || currentLibrary !== 'audio' || currentAudioSection !== 'podcasts';
 
         if (!_podState.loadedSubs) {
             await _refreshSubscriptions(false);
+            if (stale()) return;
         }
         if (!_podState.loadedHomeCharts && !q && !Array.isArray(_podState.activeSearchResults)) {
             _refreshHomeCharts(false);
@@ -350,16 +354,20 @@
             try {
                 const res = await fetch(`/api/podcasts/search?q=${encodeURIComponent(q)}&limit=36`, { headers: _hdrs() });
                 const data = await res.json();
+                if (q !== _podState.lastQuery) return;
                 _podState.activeRecommended = (data && data.ok && Array.isArray(data.recommended)) ? data.recommended : [];
                 _podState.activeSearchResults = (data && data.ok && Array.isArray(data.items)) ? data.items : [];
             } catch (_) {
+                if (q !== _podState.lastQuery) return;
                 _podState.activeRecommended = [];
                 _podState.activeSearchResults = [];
             } finally {
-                _podState.loading = false;
+                if (q === _podState.lastQuery) _podState.loading = false;
             }
+            if (stale()) return;
         } else if (!q && _podState.lastQuery) {
             _podState.lastQuery = '';
+            _podState.loading = false;
             _podState.activeRecommended = [];
             _podState.activeSearchResults = null;
             _podState.activeSearchLabel = '';

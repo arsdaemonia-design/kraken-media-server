@@ -464,7 +464,7 @@ class TestBetaSocialAndRealtimeRemote(unittest.TestCase):
         html_body = r_idx.get_data(as_text=True)
         from services.offline_template import OFFLINE_VERSION as _offline_ver
         self.assertIn('id="view-offline"', html_body)
-        self.assertIn(f'OFFLINE_VERSION="{_offline_ver}"', html_body)
+        self.assertRegex(html_body, r'OFFLINE_VERSION = (window\.OFFLINE_VERSION \|\| )?"' + _offline_ver.replace('.', r'\.') + '"')
         self.assertIn('window.MY_EMAIL = window.MY_EMAIL || ""', html_body)
 
         orig_getloadavg = getattr(os, 'getloadavg', None)

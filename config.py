@@ -479,9 +479,19 @@ GENRE_MAPPING = {
 }
 
 # Adult Vault Auto-Ratings (cargado dinámicamente desde runtime_config.json)
-DEFAULT_ADULT_RATINGS = ['18', '18+']
+DEFAULT_ADULT_RATINGS = ['18', '18+', 'R18+', 'NC-17']
+
+
+def expand_adult_ratings(ratings):
+    """Si se bloquea '18', también sus equivalentes (NC-17, R18+): son la misma edad con otro nombre."""
+    out = [str(r).strip() for r in (ratings or []) if str(r).strip()]
+    if '18' in out or '18+' in out:
+        out.extend(r for r in DEFAULT_ADULT_RATINGS if r not in out)
+    return out
+
+
 _cfg_adult_ratings = _runtime.get('adult_ratings')
-ADULT_RATINGS = list(_cfg_adult_ratings) if isinstance(_cfg_adult_ratings, list) else list(DEFAULT_ADULT_RATINGS)
+ADULT_RATINGS = expand_adult_ratings(_cfg_adult_ratings if isinstance(_cfg_adult_ratings, list) else DEFAULT_ADULT_RATINGS)
 
 # En macOS asegurar permisos de ejecución en scripts .command / .sh
 if sys.platform == 'darwin' and not getattr(sys, 'frozen', False):

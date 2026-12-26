@@ -70,12 +70,22 @@ def get_smart_folder_name(root_path):
     parent_name = os.path.basename(os.path.dirname(root_path))
     
     # Si la carpeta actual parece una temporada, usar el padre como nombre de serie
-    season_keywords = ['temporada', 'season', 's0', 't0', 'season', 'temp']
-    if any(k in folder_name.lower() for k in season_keywords):
+    if re.match(r'^(?:(?:temporadas?|seasons?|temp)\b[\s._-]*\d*|[st]\d{1,2})$', folder_name.strip(), re.IGNORECASE):
         # Evitar usar "Video" o "Descargas" como nombre de serie
         if parent_name.lower() not in ['video', 'descargas', 'downloads']:
             return parent_name
     return folder_name
+
+
+def is_theme_song(name, folder):
+    """theme.mp3 junto a videos o en la carpeta de una serie es la sintonía (convención de Plex), no una canción."""
+    if str(name).lower() not in ('theme.mp3', 'theme.m4a'):
+        return False
+    has_video = lambda d: any(e.lower().endswith(('.mp4', '.mkv', '.webm', '.avi', '.m4v')) for e in os.listdir(d))
+    try:
+        return has_video(folder) or any(has_video(e.path) for e in os.scandir(folder) if e.is_dir())
+    except OSError:
+        return False
 
 
 def detect_folder_type(file_path):
@@ -86,7 +96,8 @@ def detect_folder_type(file_path):
     path_str = str(file_path).replace('\\', '/')
     if re.search(r'(?:^|/)((?:temporadas?|seasons?|temp)\b[\s._-]*\d*|s\d{1,2}|ovas?|especiales?|specials?)(?:/|$)', path_str, re.IGNORECASE):
         return 'series'
-    if re.search(r'\b(?:temporada|season)\s*\d*\b', path_str, re.IGNORECASE):
+    # Con número: "Temporada de Zopilotes" es una película
+    if re.search(r'\b(?:temporada|season)\s*\d+\b', path_str, re.IGNORECASE):
         return 'series'
     parts = [p for p in path_str.split('/') if p]
     base_no_ext = os.path.splitext(parts[-1])[0] if parts else ''
@@ -190,13 +201,15 @@ def _upsert_media_file(c, path, existing_genres=None, stat=None):
     ON CONFLICT(rel_path) DO UPDATE SET
     filename=excluded.filename, folder=excluded.folder,
     full_folder=excluded.full_folder, media_type=excluded.media_type,
-    title=excluded.title, artist=excluded.artist,
-    album=excluded.album, genre=excluded.genre,
+    title=CASE WHEN COALESCE(media.metadata_locked, 0) = 1 THEN COALESCE(NULLIF(media.title, ''), excluded.title) ELSE excluded.title END,
+    artist=CASE WHEN COALESCE(media.metadata_locked, 0) = 1 THEN COALESCE(NULLIF(media.artist, ''), excluded.artist) ELSE excluded.artist END,
+    album=CASE WHEN COALESCE(media.metadata_locked, 0) = 1 THEN COALESCE(NULLIF(media.album, ''), excluded.album) ELSE excluded.album END,
+    genre=CASE WHEN COALESCE(media.metadata_locked, 0) = 1 THEN COALESCE(NULLIF(media.genre, ''), excluded.genre) ELSE excluded.genre END,
     duration_sec=COALESCE(NULLIF(excluded.duration_sec, 0), media.duration_sec),
     size_bytes=excluded.size_bytes,
     language=excluded.language,
     tmdb_id=CASE WHEN COALESCE(media.metadata_locked, 0) = 1 THEN media.tmdb_id ELSE COALESCE(NULLIF(excluded.tmdb_id, 0), media.tmdb_id) END,
-    folder_type=excluded.folder_type,
+    folder_type=CASE WHEN COALESCE(media.metadata_locked, 0) = 1 THEN COALESCE(NULLIF(media.folder_type, ''), excluded.folder_type) ELSE excluded.folder_type END,
     video_resolution=COALESCE(excluded.video_resolution, media.video_resolution),
     video_codec=COALESCE(excluded.video_codec, media.video_codec),
     audio_codec=COALESCE(excluded.audio_codec, media.audio_codec),
@@ -238,6 +251,84 @@ def _upsert_media_file(c, path, existing_genres=None, stat=None):
         nfo_data.get('tmdb_poster'), nfo_data.get('tmdb_backdrop'), nfo_data.get('tmdb_trailer'),
         nfo_is_adult, nfo_is_adult,
     ))
+
+
+def _relink_moved_files(c, missing_rows, new_paths):
+    """
+    Un archivo movido o renombrado fuera de Kraken aparece como "uno falta y otro es nuevo".
+    Si la pareja es inequívoca (mismo tamaño y extensión, y mismo nombre o misma fecha) se conserva
+    la ficha original con sus reproducciones, candado, favoritos y listas. Devuelve las rutas viejas resueltas.
+    """
+    if not missing_rows or not new_paths:
+        return set()
+
+    def _ext(p):
+        return os.path.splitext(p)[1].lower()
+
+    def _mtime(row):
+        try:
+            return float(row['date_added'] or 0)
+        except (TypeError, ValueError):
+            return 0.0  # fichas antiguas guardaron la fecha como texto
+
+    new_by_key = {}
+    for new_rel in new_paths:
+        row = c.execute(
+            "SELECT id, rel_path, filename, folder, full_folder, folder_type, language, size_bytes, date_added FROM media WHERE rel_path = ?",
+            (new_rel,),
+        ).fetchone()
+        if row and int(row['size_bytes'] or 0) > 0:
+            new_by_key.setdefault((_ext(new_rel), int(row['size_bytes'])), []).append(row)
+
+    pairs = {}
+    claims = {}
+    for old in missing_rows:
+        old_path = str(old['rel_path'])
+        old_name = old_path.replace('\\', '/').rsplit('/', 1)[-1].lower()
+        matches = [
+            n for n in new_by_key.get((_ext(old_path), int(old['size_bytes'] or 0)), [])
+            if str(n['filename'] or '').lower() == old_name
+            or (_mtime(old) > 0 and abs(_mtime(n) - _mtime(old)) < 2.1)
+        ]
+        if len(matches) == 1:
+            pairs[old_path] = matches[0]
+            claims[matches[0]['id']] = claims.get(matches[0]['id'], 0) + 1
+
+    playlist_cols = {r[1] for r in c.execute("PRAGMA table_info(playlist_items)").fetchall()}
+    side_columns = [('playlist_items', col) for col in ('media_path', 'rel_path', 'track_path') if col in playlist_cols]
+    side_columns += [('play_history', 'media_path'), ('play_history', 'track_path'),
+                     ('user_favorites', 'media_path'), ('user_watchlist', 'media_path'), ('video_metadata', 'path')]
+
+    relinked = set()
+    for old_path, new in pairs.items():
+        if claims[new['id']] != 1:
+            continue
+        new_path = new['rel_path']
+        try:
+            c.execute("SAVEPOINT relink")
+            c.execute("PRAGMA defer_foreign_keys = ON")
+            c.execute("DELETE FROM media WHERE id = ?", (new['id'],))
+            c.execute(
+                """UPDATE media SET rel_path = ?, filename = ?, folder = ?, full_folder = ?, language = ?, date_added = ?,
+                       folder_type = CASE WHEN COALESCE(metadata_locked, 0) = 1 THEN folder_type ELSE ? END
+                   WHERE rel_path = ?""",
+                (new_path, new['filename'], new['folder'], new['full_folder'], new['language'], new['date_added'],
+                 new['folder_type'], old_path),
+            )
+            for table, col in side_columns:
+                try:
+                    c.execute(f"UPDATE OR IGNORE {table} SET {col} = ? WHERE {col} = ?", (new_path, old_path))
+                except sqlite3.OperationalError:
+                    pass  # tabla o columna ausente en bases antiguas
+            c.execute("RELEASE relink")
+            relinked.add(old_path)
+        except Exception as exc:
+            c.execute("ROLLBACK TO relink")
+            c.execute("RELEASE relink")
+            print(f"⚠️ No se pudo conservar la ficha de {old_path}: {exc}")
+    if relinked:
+        print(f"🔀 {len(relinked)} archivos movidos fuera de Kraken conservaron su ficha.")
+    return relinked
 
 
 def index_downloaded_files(abs_paths):
@@ -350,7 +441,7 @@ def escanear_archivos_fisicos(finalize_status=True):
             if 'thumbnails' in root.lower().split(os.sep):
                 continue
             for f in files:
-                if utils.is_ignored_os_entry(f):
+                if utils.is_ignored_os_entry(f) or is_theme_song(f, root):
                     continue
                 ext = f.split('.')[-1].lower()
                 if ext in ['mp3', 'm4a', 'wav', 'mp4', 'webm', 'mkv']:
@@ -377,7 +468,7 @@ def escanear_archivos_fisicos(finalize_status=True):
             serie_name = "Raíz" if folder_name == '.' else get_smart_folder_name(root)
 
             for f in files:
-                if utils.is_ignored_os_entry(f):
+                if utils.is_ignored_os_entry(f) or is_theme_song(f, root):
                     continue
                 ext = f.split('.')[-1].lower()
                 if ext not in ['mp3', 'm4a', 'wav', 'mp4', 'webm', 'mkv']:
@@ -524,11 +615,18 @@ def escanear_archivos_fisicos(finalize_status=True):
                 f"(walk_errors={len(walk_errors)}, scanned={len(scanned_paths)}, db={len(existing_rows)})."
             )
         else:
-            for dp in existing_rows.keys():
-                norm_dp = str(dp).replace('\\', '/')
-                if dp not in scanned_paths and norm_dp not in scanned_paths:
-                    c.execute("DELETE FROM media WHERE rel_path = ?", (dp,))
-                    deleted_count += 1
+            missing = [
+                dp for dp in existing_rows.keys()
+                if dp not in scanned_paths and str(dp).replace('\\', '/') not in scanned_paths
+            ]
+            relinked = _relink_moved_files(
+                c, [existing_rows[dp] for dp in missing], [p for p in scanned_paths if p not in existing_rows]
+            )
+            for dp in missing:
+                if dp in relinked:
+                    continue
+                c.execute("DELETE FROM media WHERE rel_path = ?", (dp,))
+                deleted_count += 1
 
         conn.commit()
         conn.close()
@@ -607,7 +705,7 @@ def recalcular_mixes(files):
 
     # 1. Para Ti Hoy (Recomendaciones basadas en artistas/géneros más escuchados y pistas afines aún poco exploradas)
     top_played = sorted([f for f in audio_only if _safe_num(f.get('play_count')) > 0],
-                        key=lambda x: (_safe_num(x.get('rating')), _safe_num(x.get('play_count'))), reverse=True)
+                        key=lambda x: (_safe_num(x.get('play_count')), _safe_num(x.get('last_played'))), reverse=True)
     if top_played:
         fav_artists = {(f.get('artist') or '').strip().lower() for f in top_played[:25]
                        if (f.get('artist') or '').strip().lower() not in ('desconocido', 'unknown', '')}

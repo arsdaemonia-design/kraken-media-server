@@ -117,7 +117,9 @@ function updateAudioSectionNav() {
 }
 
 window.selectAudioVaultPill = function (section) {
+    if (currentLibrary !== 'audio' || currentAudioSection !== (section || 'general')) window.krkResetSearchInputs();
     currentLibrary = 'audio';
+    currentView = 'library';
     currentAudioSection = section || 'general';
     window.mobileSearchForcedOpen = false;
     if (currentAudioSection !== 'nerd') currentNerdSubfilter = 'all';
@@ -170,32 +172,37 @@ function enterNerdLibrary() {
 function buildSectionSmartMixes(audioPool) {
     const nowSec = Date.now() / 1000;
     const mixes = [];
+    // Estables durante el día: antes cambiaban cada vez que se redibujaba la pantalla.
+    const daily = (pool, salt) => (window.KrakenDynamicMusic && window.KrakenDynamicMusic.pickDailyMix)
+        ? window.KrakenDynamicMusic.pickDailyMix(pool, `smart:${currentAudioSection}:${salt}`)
+        : shuffleArray(pool).slice(0, 50);
+    const byPlays = (a, b) => ((b.play_count || 0) - (a.play_count || 0)) || ((b.last_played || 0) - (a.last_played || 0));
 
     if (currentAudioSection === 'nerd') {
         const topOst = audioPool.filter(f => (f.play_count || 0) > 0)
-            .sort((a, b) => ((b.rating || 0) - (a.rating || 0)) || ((b.play_count || 0) - (a.play_count || 0)))
+            .sort(byPlays)
             .slice(0, 50);
         if (topOst.length > 0) {
             mixes.push({ id: 'smart_top50', name: 'Top OST Más Escuchadas', icon: 'fa-fire', files: topOst.map(x => x.path), cover: topOst[0].path });
         }
         const bossPool = audioPool.filter(f => (f.bpm || 0) >= 120 || (f.energy || 0) >= 55);
         if (bossPool.length > 0) {
-            const sel = shuffleArray(bossPool).slice(0, 50);
+            const sel = daily(bossPool, 'boss');
             mixes.push({ id: 'smart_energy', name: 'Boss Fight & Acción', icon: 'fa-bolt', files: sel.map(x => x.path), cover: sel[0].path });
         }
         const chillOst = audioPool.filter(f => ((f.bpm || 0) > 0 && (f.bpm || 0) <= 108) || (f.energy || 0) <= 50);
         if (chillOst.length > 0) {
-            const sel = shuffleArray(chillOst).slice(0, 50);
+            const sel = daily(chillOst, 'chill');
             mixes.push({ id: 'smart_chill', name: 'Exploración & Chill', icon: 'fa-moon', files: sel.map(x => x.path), cover: sel[0].path });
         }
         const gamesPool = audioPool.filter(f => getNerdSubtype(f) === 'games');
         if (gamesPool.length > 0) {
-            const sel = shuffleArray(gamesPool).slice(0, 50);
+            const sel = daily(gamesPool, 'games');
             mixes.push({ id: 'smart_discover', name: 'Videojuegos Clásicos', icon: 'fa-gamepad', files: sel.map(x => x.path), cover: sel[0].path });
         }
         const animePool = audioPool.filter(f => getNerdSubtype(f) === 'anime');
         if (animePool.length > 0) {
-            const sel = shuffleArray(animePool).slice(0, 50);
+            const sel = daily(animePool, 'anime');
             mixes.push({ id: 'smart_gems', name: 'Anime Soundtracks', icon: 'fa-wand-magic-sparkles', files: sel.map(x => x.path), cover: sel[0].path });
         }
         const rndOst = shuffleArray(audioPool).slice(0, 50);
@@ -206,7 +213,7 @@ function buildSectionSmartMixes(audioPool) {
     }
 
     const topPlayed = audioPool.filter(f => (f.play_count || 0) > 0)
-        .sort((a, b) => ((b.rating || 0) - (a.rating || 0)) || ((b.play_count || 0) - (a.play_count || 0)));
+        .sort(byPlays);
 
     // 1. Para Ti Hoy (Recomendaciones según artistas/géneros más escuchados)
     if (topPlayed.length > 0) {
@@ -227,10 +234,9 @@ function buildSectionSmartMixes(audioPool) {
             )
         );
         if (discoverCandidates.length >= 8) {
-            const discoverMix = shuffleArray([
-                ...shuffleArray(discoverCandidates).slice(0, 35),
-                ...shuffleArray(topPlayed.slice(0, 30)).slice(0, 15)
-            ]).slice(0, 50);
+            const fresh35 = daily(discoverCandidates, 'discover').slice(0, 35);
+            const known = daily(topPlayed.slice(0, 30).filter(t => !fresh35.includes(t)), 'known').slice(0, 15);
+            const discoverMix = daily([...fresh35, ...known], 'para-ti');
             mixes.push({
                 id: 'smart_discover',
                 name: 'Para Ti Hoy',
@@ -256,9 +262,8 @@ function buildSectionSmartMixes(audioPool) {
         return (bpm >= 118 && energy >= 40) || (energy >= 60) || (bpm === 0 && highEnergyGenres.some(k => g.includes(k)));
     });
     if (upbeat.length >= 8) {
-        const analyzed = shuffleArray(upbeat.filter(f => (f.bpm || 0) > 0));
-        const fallback = shuffleArray(upbeat.filter(f => (f.bpm || 0) === 0));
-        const sel = [...analyzed, ...fallback].slice(0, 50);
+        const analyzed = upbeat.filter(f => (f.bpm || 0) > 0);
+        const sel = daily(analyzed.length >= 50 ? analyzed : upbeat, 'upbeat');
         mixes.push({ id: 'smart_energy', name: 'Alta Energía & Ritmo', icon: 'fa-bolt', files: sel.map(x => x.path), cover: sel[0].path });
     }
 
@@ -271,9 +276,8 @@ function buildSectionSmartMixes(audioPool) {
         return (bpm > 0 && bpm <= 108 && energy > 0 && energy <= 55) || (bpm === 0 && chillGenres.some(k => g.includes(k)));
     });
     if (chill.length >= 8) {
-        const analyzed = shuffleArray(chill.filter(f => (f.bpm || 0) > 0));
-        const fallback = shuffleArray(chill.filter(f => (f.bpm || 0) === 0));
-        const sel = [...analyzed, ...fallback].slice(0, 50);
+        const analyzed = chill.filter(f => (f.bpm || 0) > 0);
+        const sel = daily(analyzed.length >= 50 ? analyzed : chill, 'chill');
         mixes.push({ id: 'smart_chill', name: 'Chill & Noche', icon: 'fa-moon', files: sel.map(x => x.path), cover: sel[0].path });
     }
 
@@ -285,7 +289,7 @@ function buildSectionSmartMixes(audioPool) {
         gems = audioPool.filter(f => (f.play_count || 0) >= 1 && (f.last_played || 0) < twoWeeksAgo);
     }
     if (gems.length > 0) {
-        const shuffled = shuffleArray(gems).slice(0, 50);
+        const shuffled = daily(gems, 'gems');
         mixes.push({ id: 'smart_gems', name: 'Joyas Olvidadas', icon: 'fa-gem', files: shuffled.map(x => x.path), cover: shuffled[0].path });
     }
 
@@ -845,6 +849,11 @@ function filterNetflixRows(category) {
                         videoUIState.activeCategory = parts[1];
                     }
                     currentPath = "";
+                    // La portada de video no pinta el encabezado: sin esto queda el nombre de la última serie
+                    ['lib-title-desktop', 'lib-title-mobile'].forEach(id => {
+                        const el = document.getElementById(id);
+                        if (el) el.innerText = getCurrentLibraryTitle();
+                    });
                 }
                 renderLimit = renderStep;
                 renderLib();
@@ -1121,6 +1130,8 @@ function filterNetflixRows(category) {
                     btn.classList.toggle('flex', hasText);
                 });
             }
+
+            window.krkSyncSearchClearButtons = _syncSearchClearButtons;
 
             window.clearLibrarySearch = function () {
                 const mobileInput = document.getElementById('lib-search-mobile');
@@ -1576,7 +1587,9 @@ function filterNetflixRows(category) {
              * Motor principal de renderizado que construye la interfaz de catálogo para Video (Netflix/Directorios) y Audio (Lista/Grid).
              */
             function _renderLibActual() {
-                console.count("renderLib ejecutado");
+                window.krkBeginView();
+                // La ficha de artista ocupa el mismo contenedor: al volver a pintar la biblioteca deja de estar activa.
+                if (currentView === 'artist') currentView = 'library';
                 if (discografiaMode) {
                     renderDiscografiasView();
                     return;
@@ -1617,6 +1630,7 @@ function filterNetflixRows(category) {
                 const artistSection = document.getElementById('artist-mixes-section');
                 const artistRow = document.getElementById('artist-mixes-row');
                 renderLibraryStats();
+                if (typeof refreshMixRailArrows === 'function') setTimeout(refreshMixRailArrows, 60);
 
 
 
@@ -1656,10 +1670,11 @@ function filterNetflixRows(category) {
                             id: 'smart_favorites',
                             name: 'Mis Favoritos',
                             icon: 'fa-heart',
-                            files: favFiles,
+                            files: favFiles.map(f => f.path),
                             desc: 'Tu selección personal'
                         };
                         mixesToShow.unshift(favMix); // ¡Primero en la lista!
+                        sectionSmartMixes.push(favMix); // solo favoritas de esta sección, como dice la tarjeta
                     }
 
                     // 🎨 PALETA DE COLORES INTELIGENTE
@@ -1962,7 +1977,7 @@ function filterNetflixRows(category) {
                                 text-emerald-300 hover:text-white shadow-[0_0_10px_rgba(0,0,0,0.45)]
                                 active:scale-95 transition-all duration-200 tv-focusable">
                                 <i class="fa-solid fa-layer-group"></i>
-                                <span>${window.netflixActiveCategory || 'Categorías'}</span>
+                                <span>${window.netflixActiveCategory === 'Peliculas' ? 'Películas' : (window.netflixActiveCategory || 'Categorías')}</span>
                                 <i class="fa-solid fa-chevron-down text-xs ml-0.5 transition-transform" data-category-chevron></i>
                             </button>
                             <div data-category-menu
@@ -2901,6 +2916,7 @@ function filterNetflixRows(category) {
              */
             async function appendContinueWatchingSection(container) {
                 if (currentLibrary !== 'video' || currentPath !== '' || !container) return;
+                const viewSeq = window.krkCurrentView();
                 try {
                     if (window._lastProgressSavePromise) {
                         try { await window._lastProgressSavePromise; } catch (_) {}
@@ -2916,7 +2932,7 @@ function filterNetflixRows(category) {
                     if (!response.ok) return;
                     const payload = await response.json();
                     const items = Array.isArray(payload.items) ? payload.items : [];
-                    if (!items.length || !container.isConnected) return;
+                    if (!items.length || !container.isConnected || viewSeq !== window.krkCurrentView()) return;
 
                     items.forEach(item => {
                         window.krakenVideoProgress[item.id] = item;
@@ -3193,9 +3209,14 @@ function filterNetflixRows(category) {
                         class="px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[11px] font-bold transition-all duration-200 mb-1">
                     <i class="fa-solid fa-circle-info mr-1"></i> Más información
                 </button>` : '';
+                const isVideoLibCard = currentLibrary === 'video' && typeof window.getPreferredVideoTitle === 'function';
+                const rawCardTitle = isVideoLibCard
+                    ? window.getPreferredVideoTitle(f, f.clean_title || f.name || f.tmdb_title || (f.title || '').replace(/\s*[\(\[\{]?tmdb[-_]?\d+[\)\]\}]?/gi, '').trim())
+                    : (f.clean_title || f.tmdb_title || (f.title || '').replace(/\s*[\(\[\{]?tmdb[-_]?\d+[\)\]]?/gi, '').trim());
+                const cardTitle = (isVideoLibCard && typeof window.splitTitleYear === 'function') ? window.splitTitleYear(rawCardTitle) : { title: rawCardTitle, year: '' };
                 const videoSubtitleText = (f.type === 'folder')
                     ? (source.tmdb_year || 'Serie').toString().replace(/\s*[\(\[\{]?tmdb[-_]?\d+[\)\]\}]?/gi, '').trim()
-                    : (source.tmdb_year || f.artist || 'Video').toString().replace(/\s*[\(\[\{]?tmdb[-_]?\d+[\)\]\}]?/gi, '').trim() || 'Video';
+                    : (source.tmdb_year || cardTitle.year || (/^(desconocido|unknown)$/i.test(String(f.artist || '').trim()) ? '' : f.artist) || (isMovieFolder || f.folder_type === 'movie' ? 'Película' : 'Video')).toString().replace(/\s*[\(\[\{]?tmdb[-_]?\d+[\)\]\}]?/gi, '').trim() || 'Video';
                 const artistOrMetaEl = (isVideoCard || f.type === 'video' || f.type === 'folder')
                     ? `<span class="text-[10px] text-zinc-400 truncate flex-1 text-left">${escapeHtml(videoSubtitleText)}</span>`
                     : `<button onclick="event.stopPropagation(); verArtista(this.dataset.artist)" 
@@ -3232,7 +3253,7 @@ function filterNetflixRows(category) {
         </div>
         
         <h3 class="font-bold text-white truncate text-xs mb-0.5 leading-tight flex items-center gap-1">
-            ${escapeHtml((currentLibrary === 'video' && typeof window.getPreferredVideoTitle === 'function') ? window.getPreferredVideoTitle(f, f.clean_title || f.name || f.tmdb_title || (f.title || '').replace(/\s*[\(\[\{]?tmdb[-_]?\d+[\)\]\}]?/gi, '').trim()) : (f.clean_title || f.tmdb_title || (f.title || '').replace(/\s*[\(\[\{]?tmdb[-_]?\d+[\)\]]?/gi, '').trim()))} ${inPlaylistIcon}
+            ${escapeHtml(cardTitle.title)} ${inPlaylistIcon}
         </h3>
         ${videoInfoCta}
         
@@ -3248,6 +3269,21 @@ function filterNetflixRows(category) {
     </div>`;
             }
 
+            /* Dentro de la ficha ya se lee la serie: el renglón muestra solo lo propio del capítulo. */
+            function episodeRowTitle(f) {
+                const full = String(f.title || f.filename || 'Episodio').trim();
+                const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+                const names = String(f.path || '').split('/').slice(0, -1).map(p => p.replace(/\s*[\[(]\d{4}[\])]\s*$/, '').trim());
+                const hit = names.filter(n => n.length > 2 && norm(full).startsWith(norm(n)))
+                    .sort((a, b) => b.length - a.length)[0];
+                const after = hit ? full.slice(hit.length) : '';
+                if (!hit || (after && /^[\p{L}\p{N}]/u.test(after))) return full;
+                const rest = after.replace(/^[\s\-–—._:|]+/, '').trim();
+                const code = rest.match(/^S(\d{1,2})\s*E(\d{1,3})[\s\-–—._:|]*(.*)$/i);
+                if (code) return code[3].trim() || `Episodio ${Number(code[2])}`;
+                return rest || full;
+            }
+
             /* --- EPISODE ROW (Netflix-style para capítulos de series) --- */
             function createEpisodeRow(f, index) {
                 const coverUrl = (typeof window.getEpisodeThumbUrl === 'function') ? window.getEpisodeThumbUrl(f) : getCoverUrl(f);
@@ -3258,7 +3294,7 @@ function filterNetflixRows(category) {
                 const isSelected = selectedFiles.has(f.path);
 
                 return `
-    <div class="group flex items-center gap-4 p-3 rounded-xl hover:bg-white/5 transition cursor-pointer border border-transparent hover:border-white/10"
+    <div class="group flex items-center gap-3 sm:gap-4 py-3 px-1 sm:px-3 rounded-xl hover:bg-white/5 transition cursor-pointer border border-transparent hover:border-white/10"
          data-path="${escapeHtml(f.path)}"
          onclick="${selectionMode ? 'event.stopPropagation(); selectRow(this.dataset.path)' : 'playNow(this.dataset.path)'}">
         
@@ -3270,7 +3306,7 @@ function filterNetflixRows(category) {
         ` : ''}
         
         <!-- Número -->
-        <span class="text-zinc-600 font-bold text-lg w-8 text-center shrink-0 group-hover:text-emerald-400 transition">${index}</span>
+        <span class="text-zinc-600 font-bold text-base sm:text-lg w-5 sm:w-8 text-center shrink-0 group-hover:text-emerald-400 transition">${index}</span>
         
         <!-- Miniatura -->
         <div class="relative w-28 sm:w-36 aspect-video bg-[#0a0a0a] rounded-lg overflow-hidden shrink-0 shadow-md">
@@ -3290,8 +3326,8 @@ function filterNetflixRows(category) {
         
         <!-- Info -->
         <div class="flex-1 min-w-0">
-            <h4 class="text-white font-semibold text-sm truncate group-hover:text-emerald-400 transition">${escapeHtml(f.title || f.filename || 'Episodio')}${favHeart}</h4>
-            <p class="text-zinc-500 text-xs mt-0.5">${duration}${f.size ? ' · ' + f.size : ''}</p>
+            <h4 class="text-white font-semibold text-sm line-clamp-2 sm:truncate group-hover:text-emerald-400 transition">${escapeHtml(episodeRowTitle(f))}${favHeart}</h4>
+            <p class="text-zinc-400 text-xs mt-0.5">${duration}${f.size ? `<span class="hidden sm:inline"> · ${f.size}</span>` : ''}</p>
         </div>
         
         <!-- Compartir capítulo -->
@@ -3306,7 +3342,7 @@ function filterNetflixRows(category) {
         <!-- Menú -->
         <button onclick="openContextMenu(event, this.dataset.path)"
                 data-path="${escapeHtml(f.path)}"
-                class="w-8 h-8 flex items-center justify-center text-zinc-600 hover:text-white rounded-full hover:bg-white/10 transition opacity-0 group-hover:opacity-100 shrink-0"
+                class="w-8 h-8 -ml-2 sm:ml-0 flex items-center justify-center text-zinc-400 hover:text-white rounded-full hover:bg-white/10 transition sm:opacity-0 sm:group-hover:opacity-100 shrink-0"
                 title="Más opciones">
             <i class="fa-solid fa-ellipsis-vertical text-sm"></i>
         </button>
@@ -3574,6 +3610,13 @@ async function verArtista(artistName) {
             const container = document.getElementById('lib-container') || document.getElementById('library-container');
             if (!container) return console.error("Falta lib-container");
 
+            // Un render pendiente de la búsqueda pisaría esta ficha; y si el usuario sigue navegando
+            // mientras responde la API, la ficha ya no debe pintarse.
+            clearTimeout(renderTimeout);
+            const viewSeq = window.krkBeginView();
+            currentView = 'artist';
+            window.krkResetSearchInputs();
+
             // 2. Loader
             container.className = "w-full min-w-0 overflow-x-hidden";
             container.innerHTML = '<div class="flex items-center justify-center h-64"><i class="fa-solid fa-spinner fa-spin text-4xl text-emerald-400"></i></div>';
@@ -3606,6 +3649,7 @@ async function verArtista(artistName) {
             } finally {
                 if (timeoutId) clearTimeout(timeoutId);
             }
+            if (viewSeq !== window.krkCurrentView()) return;
 
             const safeArtist = {
                 name: (resApi && resApi.name) || artistName,
@@ -3616,7 +3660,6 @@ async function verArtista(artistName) {
                 followers: Number((resApi && resApi.followers) || 0)
             };
 
-            currentView = 'artist';
             try {
                 renderArtistPage(container, safeArtist, localTracks);
             } catch (err) {

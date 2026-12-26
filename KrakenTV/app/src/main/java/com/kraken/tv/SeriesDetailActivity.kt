@@ -60,17 +60,18 @@ class SeriesDetailActivity : FragmentActivity() {
 
     // Views
     private lateinit var backdropImage: ImageView
-    private lateinit var btnBack: TextView
-    private lateinit var seriesBadgeTop: TextView
     private lateinit var seriesTitleView: TextView
     private lateinit var metaInfoView: TextView
     private lateinit var genresContainer: LinearLayout
     private lateinit var seriesOverviewView: TextView
-    private lateinit var btnResume: LinearLayout
-    private lateinit var btnResumeIcon: TextView
-    private lateinit var btnResumeTitle: TextView
-    private lateinit var btnResumeSubtitle: TextView
-    private lateinit var btnShuffle: LinearLayout
+    private lateinit var btnResume: TextView
+    private lateinit var btnAudio: RoundIconButton
+    private lateinit var btnShuffle: RoundIconButton
+    private lateinit var btnWatchlist: RoundIconButton
+    private var audioTracks: List<AudioTrack> = emptyList()
+    private var selectedAudio: AudioTrack? = null
+    private var audioTracksFor = -1
+    private var inWatchlist = false
     private lateinit var seasonsRecycler: RecyclerView
     private lateinit var episodesRecycler: RecyclerView
     private lateinit var loadingIndicator: ProgressBar
@@ -79,7 +80,7 @@ class SeriesDetailActivity : FragmentActivity() {
     private lateinit var episodeAdapter: EpisodeRailAdapter
 
     private val playerLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        loadSeries(silent = true)
+        // onResume ya vuelve a pedir el progreso.
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -124,16 +125,13 @@ class SeriesDetailActivity : FragmentActivity() {
 
     private fun bindViews() {
         backdropImage = findViewById(R.id.series_backdrop)
-        btnBack = findViewById(R.id.btn_back)
-        seriesBadgeTop = findViewById(R.id.series_badge_top)
         seriesTitleView = findViewById(R.id.series_title)
         metaInfoView = findViewById(R.id.meta_info)
         genresContainer = findViewById(R.id.genres_container)
         seriesOverviewView = findViewById(R.id.series_overview)
         btnResume = findViewById(R.id.btn_resume)
-        btnResumeIcon = findViewById(R.id.btn_resume_icon)
-        btnResumeTitle = findViewById(R.id.btn_resume_title)
-        btnResumeSubtitle = findViewById(R.id.btn_resume_subtitle)
+        btnAudio = findViewById(R.id.btn_audio)
+        btnWatchlist = findViewById(R.id.btn_watchlist)
         btnShuffle = findViewById(R.id.btn_shuffle)
         seasonsRecycler = findViewById(R.id.seasons_recycler)
         episodesRecycler = findViewById(R.id.episodes_recycler)
@@ -146,17 +144,17 @@ class SeriesDetailActivity : FragmentActivity() {
         }
         seasonsRecycler.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         seasonsRecycler.adapter = seasonAdapter
+        seasonsRecycler.itemAnimator = null
 
         episodeAdapter = EpisodeRailAdapter(api) { episode ->
             playEpisode(episode)
         }
         episodesRecycler.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         episodesRecycler.adapter = episodeAdapter
+        episodesRecycler.itemAnimator = null
     }
 
     private fun setupListeners() {
-        btnBack.setOnClickListener { finish() }
-
         btnResume.setOnClickListener {
             val resumeEp = seriesDetail?.resumeEpisode ?: seriesDetail?.seasons?.values?.firstOrNull()?.firstOrNull()
             if (resumeEp != null) {
@@ -170,25 +168,60 @@ class SeriesDetailActivity : FragmentActivity() {
             val allEpisodes = seriesDetail?.seasons?.values?.flatten().orEmpty()
             if (allEpisodes.isNotEmpty()) {
                 val randomEp = allEpisodes.random()
-                Toast.makeText(this, "🔀 Episodio aleatorio: ${randomEp.title}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Episodio al azar: ${randomEp.title}", Toast.LENGTH_SHORT).show()
                 playEpisode(randomEp)
             } else {
                 Toast.makeText(this, "No hay episodios disponibles", Toast.LENGTH_SHORT).show()
             }
         }
 
-        // Focus styling
-        btnResume.setOnFocusChangeListener { v, hasFocus ->
-            v.scaleX = if (hasFocus) 1.04f else 1.0f
-            v.scaleY = if (hasFocus) 1.04f else 1.0f
+        btnAudio.setOnClickListener {
+            SidePanel(this, "Audio") {
+                option("Automático", "El idioma principal de cada episodio", selected = selectedAudio == null) { pickAudio(null); dismiss() }
+                audioTracks.forEach { t -> option(trackName(t), selected = selectedAudio?.index == t.index) { pickAudio(t); dismiss() } }
+            }.show()
         }
-        btnShuffle.setOnFocusChangeListener { v, hasFocus ->
-            v.scaleX = if (hasFocus) 1.04f else 1.0f
-            v.scaleY = if (hasFocus) 1.04f else 1.0f
+        val key = TvVideo(0, "", seriesPath, null, "", null, false, kind = "series").watchlistKey()
+        btnWatchlist.setOnClickListener {
+            executor.execute {
+                val added = runCatching { api.toggleWatchlist(key, seriesPath) }.getOrNull()
+                runOnUiThread {
+                    if (added == null) Toast.makeText(this, "No se pudo actualizar Por ver", Toast.LENGTH_SHORT).show()
+                    else paintWatchlist(added)
+                }
+            }
         }
-        btnBack.setOnFocusChangeListener { v, hasFocus ->
-            v.scaleX = if (hasFocus) 1.04f else 1.0f
-            v.scaleY = if (hasFocus) 1.04f else 1.0f
+        executor.execute {
+            val keys = runCatching { api.watchlistKeys() }.getOrDefault(emptySet())
+            runOnUiThread { paintWatchlist(key in keys || seriesPath in keys) }
+        }
+        TvUi.clampRowFocus(btnResume, btnWatchlist)
+        btnResume.setOnFocusChangeListener { v, f -> v.animate().scaleX(if (f) 1.05f else 1f).scaleY(if (f) 1.05f else 1f).setDuration(120).start() }
+    }
+
+    private fun trackName(t: AudioTrack) = t.title.ifBlank { t.language.uppercase(Locale.ROOT) }
+
+    private fun pickAudio(track: AudioTrack?) {
+        selectedAudio = track
+        btnAudio.set(R.drawable.ic_tv_audio, track?.let { trackName(it).substringBefore(" (").take(14) } ?: "Audio")
+        btnAudio.accented = track != null
+    }
+
+    private fun paintWatchlist(added: Boolean) {
+        inWatchlist = added
+        btnWatchlist.set(if (added) R.drawable.ic_tv_check else R.drawable.ic_tv_plus, "Por ver")
+        btnWatchlist.accented = added
+    }
+
+    private fun loadAudioTracks(episode: TvEpisode?) {
+        if (episode == null || episode.id <= 0 || audioTracksFor == episode.id) return
+        audioTracksFor = episode.id
+        executor.execute {
+            val found = api.getMediaTracks(episode.id)
+            runOnUiThread {
+                audioTracks = found
+                btnAudio.visibility = if (found.size > 1) View.VISIBLE else View.GONE
+            }
         }
     }
 
@@ -235,8 +268,8 @@ class SeriesDetailActivity : FragmentActivity() {
         val year = detail.year ?: seriesYearFallback ?: ""
         val seasonCount = detail.seasons.size
         val totalEpisodes = detail.seasons.values.sumOf { it.size }
-        val seasonLabel = if (seasonCount == 1) "1 Temporada" else "$seasonCount Temporadas"
-        val episodeLabel = if (totalEpisodes == 1) "1 Episodio" else "$totalEpisodes Episodios"
+        val seasonLabel = if (seasonCount == 1) "1 temporada" else "$seasonCount temporadas"
+        val episodeLabel = if (totalEpisodes == 1) "1 episodio" else "$totalEpisodes episodios"
         val metaParts = listOf(year, seasonLabel, episodeLabel).filter { it.isNotBlank() }
         metaInfoView.text = metaParts.joinToString("  ·  ")
 
@@ -245,7 +278,7 @@ class SeriesDetailActivity : FragmentActivity() {
         val density = resources.displayMetrics.density
         detail.genres.take(3).forEach { genre ->
             val badge = TextView(this).apply {
-                text = genre
+                text = genreLabel(genre)
                 textSize = 11f
                 setTextColor(0xFFD1D5DB.toInt())
                 setPadding((8 * density).toInt(), (3 * density).toInt(), (8 * density).toInt(), (3 * density).toInt())
@@ -271,24 +304,16 @@ class SeriesDetailActivity : FragmentActivity() {
 
         // Resume Button Configuration
         val resume = detail.resumeEpisode
-        if (resume != null && resume.progressSeconds > 0L) {
-            val progressPercent = if (resume.durationSeconds > 0) {
-                ((resume.progressSeconds * 100) / resume.durationSeconds).coerceIn(1, 99)
-            } else 0
+        if (resume != null && resume.resumeSeconds > 0L) {
             val epNumberStr = resume.episodeNumber?.let { "E$it" } ?: ""
             val seasonStr = resume.season.replace("Temporada", "T").trim()
             val badge = listOf(seasonStr, epNumberStr).filter { it.isNotBlank() }.joinToString(":")
 
-            btnResumeTitle.text = if (badge.isNotBlank()) "Continuar viendo $badge" else "Continuar viendo"
-            val timeFormatted = formatTime(resume.progressSeconds)
-            btnResumeSubtitle.text = if (progressPercent > 0) "$timeFormatted ($progressPercent%)" else timeFormatted
-            btnResumeSubtitle.visibility = View.VISIBLE
+            btnResume.text = listOf("Continuar", badge, formatTime(resume.resumeSeconds)).filter { it.isNotBlank() }.joinToString(" · ")
         } else {
-            val firstEp = detail.seasons.values.firstOrNull()?.firstOrNull()
-            btnResumeTitle.text = if (firstEp != null) "Ver primer episodio" else "Ver ahora"
-            btnResumeSubtitle.text = firstEp?.title ?: ""
-            btnResumeSubtitle.visibility = if (firstEp != null) View.VISIBLE else View.GONE
+            btnResume.text = if (resume != null && resume.id != detail.seasons.values.firstOrNull()?.firstOrNull()?.id) "Ver siguiente episodio" else "Ver primer episodio"
         }
+        loadAudioTracks(resume ?: detail.seasons.values.firstOrNull()?.firstOrNull())
 
         // Seasons Setup
         val seasonNames = detail.seasons.keys.toList()
@@ -297,7 +322,11 @@ class SeriesDetailActivity : FragmentActivity() {
                 selectedSeason = resume?.season?.takeIf { it in seasonNames } ?: seasonNames.first()
             }
             seasonAdapter.submit(seasonNames, selectedSeason)
-            updateEpisodesForSeason(selectedSeason)
+            updateEpisodesForSeason(selectedSeason, keepPlace = preserveSeason)
+            if (!preserveSeason) {
+                val at = detail.seasons[selectedSeason].orEmpty().indexOfFirst { it.id == resume?.id }
+                if (at > 0) episodesRecycler.scrollToPosition(at)
+            }
         }
 
         if (!preserveSeason) {
@@ -312,10 +341,11 @@ class SeriesDetailActivity : FragmentActivity() {
         updateEpisodesForSeason(season)
     }
 
-    private fun updateEpisodesForSeason(season: String) {
+    private fun updateEpisodesForSeason(season: String, keepPlace: Boolean = false) {
         val episodes = seriesDetail?.seasons?.get(season).orEmpty()
+        episodeAdapter.seriesTitle = seriesTitleView.text.toString()
         episodeAdapter.submit(episodes)
-        episodesRecycler.scrollToPosition(0)
+        if (!keepPlace) episodesRecycler.scrollToPosition(0)
     }
 
     private fun playEpisode(episode: TvEpisode) {
@@ -332,29 +362,12 @@ class SeriesDetailActivity : FragmentActivity() {
             durationSeconds = episode.durationSeconds
         )
 
-        Toast.makeText(this, "🍿 Preparando ${episode.title}…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Preparando ${episode.title}…", Toast.LENGTH_SHORT).show()
         executor.execute {
             try {
                 val qual = SessionStore.videoQuality(this@SeriesDetailActivity)
-                val playback = api.startPlayback(video, startSeconds = episode.progressSeconds, forceHls = qual != "original", quality = qual)
-                val intent = Intent(this@SeriesDetailActivity, PlayerActivity::class.java).apply {
-                    putExtra("url", playback.url)
-                    putExtra("direct", playback.direct)
-                    putExtra("virtual_vod", playback.virtualVod)
-                    putExtra("quality", playback.quality)
-                    putExtra("title", playback.title)
-                    putExtra("media_id", playback.mediaId)
-                    putExtra("path", episode.path)
-                    putExtra("sid", playback.sessionId)
-                    putExtra("token", playback.token)
-                    putExtra("resume_seconds", episode.progressSeconds)
-                    putExtra("duration_seconds", playback.durationSeconds.takeIf { it > 0L } ?: episode.durationSeconds)
-                    putExtra("start_offset_seconds", playback.startOffsetSeconds)
-                    putExtra("audio_mode", false)
-                    putExtra("subtitles", playback.subtitleTracks.joinToString("\n") { listOf(it.url, it.language, it.title, it.mime).joinToString("\t") })
-                    putExtra("audio_tracks", playback.audioTracks.joinToString("\n") { listOf(it.index, it.language, it.title).joinToString("\t") })
-                    putExtra("selected_audio_track", playback.selectedAudioTrack)
-                }
+                val playback = api.startPlayback(video, startSeconds = episode.resumeSeconds, audioTrack = selectedAudio?.index, forceHls = qual != "original" || (selectedAudio?.index ?: 0) > 0, quality = qual)
+                val intent = PlayerActivity.videoIntent(this@SeriesDetailActivity, playback, video, episode.resumeSeconds)
                 runOnUiThread { playerLauncher.launch(intent) }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -386,6 +399,7 @@ private class SeasonPillAdapter(
     private var selectedSeason: String = ""
 
     fun submit(seasons: List<String>, active: String) {
+        if (items == seasons) { if (active != selectedSeason) setSelected(active); return }
         items.clear()
         items.addAll(seasons)
         selectedSeason = active
@@ -413,15 +427,12 @@ private class SeasonPillAdapter(
 
         holder.pill.text = season
         holder.pill.isSelected = isSelected
-        holder.pill.setTextColor(if (isSelected) Color.WHITE else 0xFFA1A1AA.toInt())
 
         holder.pill.setOnClickListener {
             onSeasonClicked(season)
         }
 
         holder.pill.setOnFocusChangeListener { view, focused ->
-            view.scaleX = if (focused) 1.05f else 1.0f
-            view.scaleY = if (focused) 1.05f else 1.0f
             if (focused && !view.isSelected) {
                 onSeasonClicked(season)
             }
@@ -440,8 +451,15 @@ private class EpisodeRailAdapter(
 ) : RecyclerView.Adapter<EpisodeRailAdapter.EpisodeHolder>() {
 
     private val episodes = mutableListOf<TvEpisode>()
+    var seriesTitle: String = ""
+
+    // Con identificadores estables, al volver del reproductor el foco sigue en el mismo episodio.
+    init { setHasStableIds(true) }
+
+    override fun getItemId(position: Int) = episodes[position].path.hashCode().toLong()
 
     fun submit(newEpisodes: List<TvEpisode>) {
+        if (episodes == newEpisodes) return
         episodes.clear()
         episodes.addAll(newEpisodes)
         notifyDataSetChanged()
@@ -451,6 +469,7 @@ private class EpisodeRailAdapter(
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): EpisodeHolder {
         val view = LayoutInflater.from(parent.context).inflate(R.layout.item_series_episode_card, parent, false)
+        view.clipToOutline = true
         return EpisodeHolder(view)
     }
 
@@ -459,13 +478,11 @@ private class EpisodeRailAdapter(
 
         // Title: prepend episode number if available and not in title
         val epNumStr = episode.episodeNumber?.let { "$it. " } ?: "${position + 1}. "
-        val displayTitle = if (episode.title.startsWith(epNumStr) || episode.title.matches(Regex("^\\d+\\..*"))) {
-            episode.title
-        } else {
-            "$epNumStr${episode.title}"
-        }
+        val shortTitle = episodeShortTitle(episode.title, seriesTitle)
+        val displayTitle = if (shortTitle.matches(Regex("^(\\d+\\.|Episodio\\b).*", RegexOption.IGNORE_CASE))) shortTitle else "$epNumStr$shortTitle"
         holder.titleView.text = displayTitle
-        holder.subtextView.text = episode.season
+        // La temporada ya está marcada en las pestañas de arriba.
+        holder.subtextView.visibility = View.GONE
 
         // Badge: E01, E02...
         val badgeText = episode.episodeNumber?.let { String.format(Locale.US, "E%02d", it) }
@@ -490,7 +507,8 @@ private class EpisodeRailAdapter(
             val percent = ((episode.progressSeconds * 100) / episode.durationSeconds).toInt().coerceIn(1, 99)
             holder.progressBar.progress = percent
             holder.progressBar.visibility = View.VISIBLE
-            holder.subtextView.text = "${episode.season} · Continuar en ${formatTime(episode.progressSeconds)}"
+            holder.subtextView.text = "Continuar en ${formatTime(episode.progressSeconds)}"
+            holder.subtextView.visibility = View.VISIBLE
         } else {
             holder.watchedCheckView.visibility = View.GONE
             holder.progressBar.visibility = View.GONE
@@ -522,8 +540,7 @@ private class EpisodeRailAdapter(
         }
 
         holder.itemView.setOnFocusChangeListener { v, focused ->
-            v.scaleX = if (focused) 1.04f else 1.0f
-            v.scaleY = if (focused) 1.04f else 1.0f
+            v.animate().scaleX(if (focused) 1.04f else 1f).scaleY(if (focused) 1.04f else 1f).setDuration(130).start()
         }
     }
 

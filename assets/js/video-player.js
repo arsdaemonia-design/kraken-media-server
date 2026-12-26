@@ -116,8 +116,8 @@
                             <i class="fa-solid fa-arrow-left transition-transform group-hover:-translate-x-1"></i>
                         </button>
                         <div id="krk-video-top-right-controls" class="absolute top-4 right-4 z-[9999] flex items-center gap-2.5 transition-all duration-300">
-                            <button id="krk-watch-party-chat-btn" onclick="if(typeof toggleWatchPartyChat==='function') toggleWatchPartyChat();" class="bg-black/80 hover:bg-black/95 text-amber-300 hover:text-amber-200 rounded-full px-4 py-2.5 ${window.KRAKEN_SYNC_WATCH_PARTY ? 'flex' : 'hidden'} items-center gap-2.5 transition-all duration-300 backdrop-blur border border-amber-500/40 shadow-xl text-xs sm:text-sm font-bold" title="Chat de Watch Party">
-                                <i class="fa-solid fa-comments text-amber-400 text-sm"></i>
+                            <button id="krk-watch-party-chat-btn" onclick="if(typeof toggleWatchPartyChat==='function') toggleWatchPartyChat();" class="bg-black/80 hover:bg-black/95 text-emerald-300 hover:text-emerald-200 rounded-full px-4 py-2.5 ${window.KRAKEN_SYNC_WATCH_PARTY ? 'flex' : 'hidden'} items-center gap-2.5 transition-all duration-300 backdrop-blur border border-emerald-500/40 shadow-xl text-xs sm:text-sm font-bold" title="Chat de Watch Party">
+                                <i class="fa-solid fa-comments text-emerald-400 text-sm"></i>
                                 <span>Chat</span>
                                 <span id="krk-chat-unread-badge" class="hidden w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping"></span>
                             </button>
@@ -125,13 +125,13 @@
                                 <i class="fa-solid fa-share-nodes text-emerald-400 text-sm"></i>
                                 <span class="hidden sm:inline">Compartir</span>
                             </button>
-                            <button id="krk-video-watch-party-btn" onclick="if(typeof openWatchPartyInviteModal==='function') openWatchPartyInviteModal();" class="bg-black/80 hover:bg-black/95 text-amber-300 hover:text-amber-200 rounded-full px-4 py-2.5 flex items-center gap-2.5 transition-all duration-300 backdrop-blur border border-amber-500/40 shadow-xl text-xs sm:text-sm font-bold" title="Ver juntos o abrir Sala">
-                                <i class="fa-solid fa-users text-amber-400 text-sm"></i>
+                            <button id="krk-video-watch-party-btn" onclick="if(typeof openWatchPartyInviteModal==='function') openWatchPartyInviteModal();" class="bg-black/80 hover:bg-black/95 text-emerald-300 hover:text-emerald-200 rounded-full px-4 py-2.5 flex items-center gap-2.5 transition-all duration-300 backdrop-blur border border-emerald-500/40 shadow-xl text-xs sm:text-sm font-bold" title="Ver juntos o abrir Sala">
+                                <i class="fa-solid fa-users text-emerald-400 text-sm"></i>
                                 <span id="krk-video-wp-btn-label" class="hidden sm:inline">${window.KRAKEN_SYNC_WATCH_PARTY ? (window.KRAKEN_SYNC_WATCH_PARTY.mode === 'room' ? 'Sala Activa' : 'En Watch Party') : 'Ver Juntos / Sala'}</span>
                             </button>
                         </div>
-                        <div id="krk-watch-party-quick-emojis" class="absolute bottom-20 left-1/2 -translate-x-1/2 z-[9999] flex items-center gap-1.5 sm:gap-2 bg-black/75 backdrop-blur-md px-3 sm:px-4 py-1.5 sm:py-2 rounded-full border border-amber-500/30 shadow-2xl transition-all duration-300 opacity-0 pointer-events-none select-none">
-                            <span class="text-[10px] font-bold text-amber-400 uppercase tracking-widest hidden sm:inline mr-1">Reaccionar:</span>
+                        <div id="krk-watch-party-quick-emojis" class="absolute bottom-20 left-1/2 -translate-x-1/2 z-[9999] flex items-center gap-1.5 sm:gap-2 bg-black/75 backdrop-blur-md px-3 sm:px-4 py-1.5 sm:py-2 rounded-full border border-emerald-500/30 shadow-2xl transition-all duration-300 opacity-0 pointer-events-none select-none">
+                            <span class="text-[10px] font-bold text-emerald-400 uppercase tracking-widest hidden sm:inline mr-1">Reaccionar:</span>
                             <button onclick="sendWatchPartyQuickReaction('🍿')" class="text-xl sm:text-2xl hover:scale-125 focus:scale-125 active:scale-95 transition-transform p-1 outline-none" title="Palomitas">🍿</button>
                             <button onclick="sendWatchPartyQuickReaction('🔥')" class="text-xl sm:text-2xl hover:scale-125 focus:scale-125 active:scale-95 transition-transform p-1 outline-none" title="Fuego">🔥</button>
                             <button onclick="sendWatchPartyQuickReaction('😂')" class="text-xl sm:text-2xl hover:scale-125 focus:scale-125 active:scale-95 transition-transform p-1 outline-none" title="Risa">😂</button>
@@ -379,6 +379,8 @@
                                         for (let i = 0; i < nativeAudioTracks.length; i++) {
                                             nativeAudioTracks[i].enabled = i === idx;
                                         }
+                                        // Al cambiar de calidad o saltar se pide esta misma pista al servidor.
+                                        selectedBackendAudio = idx;
                                         return item.html;
                                     }
 
@@ -513,6 +515,20 @@
                                 url: playbackUrl,
                                 title: file.title || '',
                                 theme: '#10b981',
+                                lang: 'es',
+                                i18n: {
+                                    es: {
+                                        'Play Speed': 'Velocidad', 'Rate': 'Velocidad', 'Normal': 'Normal', 'Default': 'Automático',
+                                        'Aspect Ratio': 'Proporción', 'Subtitle Offset': 'Ajustar subtítulos', 'Switch Subtitle': 'Cambiar subtítulos',
+                                        'Show Setting': 'Ajustes', 'PIP Mode': 'Ventana flotante', 'Exit PIP Mode': 'Cerrar ventana flotante',
+                                        'PIP Not Supported': 'Ventana flotante no disponible', 'Fullscreen': 'Pantalla completa',
+                                        'Exit Fullscreen': 'Salir de pantalla completa', 'Fullscreen Not Supported': 'Pantalla completa no disponible',
+                                        'Play': 'Reproducir', 'Pause': 'Pausa', 'Volume': 'Volumen', 'Mute': 'Silenciar', 'Close': 'Cerrar',
+                                        'Video Info': 'Información del video', 'Video Load Failed': 'No se pudo cargar el video',
+                                        'Reconnect': 'Reconectando', 'AirPlay Not Available': 'AirPlay no disponible',
+                                        'Last Seen': 'Visto hasta', 'Jump Play': 'Continuar'
+                                    }
+                                },
                                 setting: true,
                                 settings: artSettings,
                                 playsInline: true,
@@ -520,6 +536,10 @@
                                 fullscreenWeb: false,
                                 pip: true,
                                 playbackRate: true,
+                                aspectRatio: true,
+                                subtitleOffset: true,
+                                miniProgressBar: true,
+                                lock: true,
                                 fastForward: true,
                                 gesture: true,
                                 autoOrientation: true,
@@ -545,6 +565,7 @@
                                 },
                                 controls: [
                                     {
+                                        name: 'krk-prev',
                                         position: 'left',
                                         index: 10,
                                         html: '<i class="fa-solid fa-backward-step"></i>',
@@ -559,6 +580,7 @@
                                         }
                                     },
                                     {
+                                        name: 'krk-next',
                                         position: 'left',
                                         index: 20,
                                         html: '<i class="fa-solid fa-forward-step"></i>',
@@ -825,7 +847,7 @@
                                 : Number(data.start_time || (initialResumeSeconds > 5 ? initialResumeSeconds : 0));
                             art._hlsStartPosition = (data.virtual_vod && initialResumeSeconds > 5) ? initialResumeSeconds : 0;
                             if (!data.direct_play && !data.virtual_vod && art._hlsTimeOffset > 0) {
-                                try { art.subtitleOffset = -art._hlsTimeOffset; } catch (_) { }
+                                try { art.subtitleOffset = -art._hlsTimeOffset; art._krkAutoSubOffset = true; } catch (_) { }
                             }
 
                             // Para Direct Play (.mp4/.webm/.m4v), saltar de inmediato vía HTTP 206 Range request.
@@ -847,10 +869,56 @@
                                 art.on('video:canplay', applyDirectResume);
                             }
 
+                            // Antes de cambiar de URL: si lo nuevo es el archivo original, soltar hls.js. Si sigue
+                            // enganchado al <video>, el MP4 se queda en 0:00 sin imagen ni sonido.
+                            art.prepareStreamSwitch = (nextData) => {
+                                data.direct_play = !!nextData.direct_play;
+                                if (data.direct_play && art.hls) {
+                                    try { art.hls.destroy(); } catch (_) { }
+                                    art.hls = null;
+                                }
+                            };
+
+                            // ArtPlayer lleva el video a 0 en cada switchUrl. Aquí se cambia de URL y se
+                            // comprueba que acabe en el segundo pedido (WebKit, la app de escritorio, lo perdía).
+                            art.switchStreamTo = (nextUrl, startSec = 0) => {
+                                const target = Number(startSec) > 2 ? Number(startSec) : 0;
+                                const seq = art._switchSeq = (art._switchSeq || 0) + 1;
+                                const events = ['video:loadedmetadata', 'video:canplay', 'video:playing'];
+                                let settled = false;
+                                const place = () => {
+                                    if (settled || art.isDestroy || seq !== art._switchSeq) return;
+                                    const vid = art.video;
+                                    if (target && Math.abs(vid.currentTime - target) > 3) {
+                                        try { vid.currentTime = target; } catch (_) { }
+                                    } else if (vid.readyState >= 2) {
+                                        settled = true;
+                                    }
+                                };
+                                const switched = art.switchUrl(nextUrl);
+                                events.forEach(ev => art.on(ev, place));
+                                setTimeout(() => events.forEach(ev => art.off(ev, place)), 12000);
+                                if (switched && typeof switched.catch === 'function') switched.catch(() => { });
+                                return switched;
+                            };
+                            // Retraso automático de subtítulos cuando el stream no empieza en 0; respeta el del usuario.
+                            const syncSubtitleOffset = () => {
+                                try {
+                                    if (!data.direct_play && !data.virtual_vod && art._hlsTimeOffset > 0) {
+                                        art.subtitleOffset = -art._hlsTimeOffset;
+                                        art._krkAutoSubOffset = true;
+                                    } else if (art._krkAutoSubOffset) {
+                                        art.subtitleOffset = 0;
+                                        art._krkAutoSubOffset = false;
+                                    }
+                                } catch (_) { }
+                            };
+
                             // Función universal para saltar a cualquier segundo real de la película.
                             art.seekToMovieTime = async (targetSeconds) => {
                                 const desiredSec = Math.max(0, Math.floor(Number(targetSeconds || 0)));
                                 if (data.direct_play || data.virtual_vod || !art.hls) {
+                                    art._switchSeq = (art._switchSeq || 0) + 1; // el salto del usuario manda
                                     art.currentTime = desiredSec;
                                     return;
                                 }
@@ -884,14 +952,12 @@
                                     art._hlsTimeOffset = (nextData.direct_play || nextData.virtual_vod) ? 0 : desiredSec;
                                     art._hlsStartPosition = nextData.virtual_vod ? desiredSec : 0;
                                     art._hlsJumpedToZero = false;
-                                    if (!nextData.direct_play && !nextData.virtual_vod && art._hlsTimeOffset > 0) {
-                                        try { art.subtitleOffset = -art._hlsTimeOffset; } catch (_) { }
-                                    } else {
-                                        try { art.subtitleOffset = 0; } catch (_) { }
-                                    }
+                                    data.direct_play = !!nextData.direct_play;
+                                    syncSubtitleOffset();
+                                    art.prepareStreamSwitch(nextData);
                                     const nextFullUrl = nextData.url.startsWith('/') ? (window.location.origin + nextData.url) : nextData.url;
                                     if (typeof art.switchUrl === 'function') {
-                                        art.switchUrl(nextFullUrl);
+                                        art.switchStreamTo(nextFullUrl, (nextData.direct_play || nextData.virtual_vod) ? desiredSec : 0);
                                     } else {
                                         art.url = nextFullUrl;
                                     }
@@ -1082,7 +1148,10 @@
                                 controlsCenter.innerHTML = '';
                                 const centerTitle = document.createElement('span');
                                 centerTitle.className = 'krk-art-now-title';
-                                centerTitle.textContent = currentMeta ? `${currentTitle} • ${currentMeta}` : currentTitle;
+                                const _normTitle = t => String(t || '').toLowerCase().replace(/\(.*?\)/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+                                // El nombre del archivo suele repetir el título: solo se añade si dice algo más
+                                const metaAdds = currentMeta && !_normTitle(currentTitle).includes(_normTitle(currentMeta)) && !_normTitle(currentMeta).startsWith(_normTitle(currentTitle));
+                                centerTitle.textContent = metaAdds ? `${currentTitle} • ${currentMeta}` : currentTitle;
                                 controlsCenter.appendChild(centerTitle);
                             }
 
@@ -1217,14 +1286,12 @@
                                     art._hlsTimeOffset = (nextData.direct_play || nextData.virtual_vod) ? 0 : (previousTime > 2 ? previousTime : 0);
                                     art._hlsStartPosition = (nextData.virtual_vod && previousTime > 2) ? previousTime : 0;
                                     art._hlsJumpedToZero = false;
-                                    if (!nextData.direct_play && !nextData.virtual_vod && art._hlsTimeOffset > 0) {
-                                        try { art.subtitleOffset = -art._hlsTimeOffset; } catch (_) { }
-                                    } else {
-                                        try { art.subtitleOffset = 0; } catch (_) { }
-                                    }
+                                    data.direct_play = !!nextData.direct_play;
+                                    syncSubtitleOffset();
+                                    art.prepareStreamSwitch(nextData);
                                     const nextFullUrl = nextData.url.startsWith('/') ? (window.location.origin + nextData.url) : nextData.url;
                                     if (typeof art.switchUrl === 'function') {
-                                        art.switchUrl(nextFullUrl);
+                                        art.switchStreamTo(nextFullUrl, (nextData.direct_play || nextData.virtual_vod) ? previousTime : 0);
                                     } else {
                                         art.url = nextFullUrl;
                                     }
@@ -1328,15 +1395,13 @@
                                     art._hlsTimeOffset = (nextData.direct_play || nextData.virtual_vod) ? 0 : (previousTime > 2 ? previousTime : 0);
                                     art._hlsStartPosition = (nextData.virtual_vod && previousTime > 2) ? previousTime : 0;
                                     art._hlsJumpedToZero = false;
-                                    if (!nextData.direct_play && !nextData.virtual_vod && art._hlsTimeOffset > 0) {
-                                        try { art.subtitleOffset = -art._hlsTimeOffset; } catch (_) {}
-                                    } else {
-                                        try { art.subtitleOffset = 0; } catch (_) {}
-                                    }
+                                    data.direct_play = !!nextData.direct_play;
+                                    syncSubtitleOffset();
 
+                                    art.prepareStreamSwitch(nextData);
                                     const nextFullUrl = nextData.url.startsWith('/') ? (window.location.origin + nextData.url) : nextData.url;
                                     if (typeof art.switchUrl === 'function') {
-                                        await art.switchUrl(nextFullUrl);
+                                        await art.switchStreamTo(nextFullUrl, (nextData.direct_play || nextData.virtual_vod) ? previousTime : 0);
                                     } else {
                                         art.url = nextFullUrl;
                                     }
@@ -1432,9 +1497,10 @@
                                     art._hlsTimeOffset = (nextData.direct_play || nextData.virtual_vod) ? 0 : targetSec;
                                     art._hlsStartPosition = (nextData.virtual_vod && targetSec > 2) ? targetSec : 0;
                                     art._hlsJumpedToZero = false;
+                                    art.prepareStreamSwitch(nextData);
                                     const nextFullUrl = nextData.url.startsWith('/') ? (window.location.origin + nextData.url) : nextData.url;
                                     if (typeof art.switchUrl === 'function') {
-                                        await art.switchUrl(nextFullUrl);
+                                        await art.switchStreamTo(nextFullUrl, (nextData.direct_play || nextData.virtual_vod) ? targetSec : 0);
                                     } else {
                                         art.url = nextFullUrl;
                                     }
@@ -1582,7 +1648,7 @@ art.on('ended', () => {
                                     try {
                                         const res = await fetch(`/api/hls/status?sid=${_currentHlsSessionId}`);
                                         const status = await res.json();
-                                        if (!status.alive) {
+                                        if (!(status.session ?? status.alive)) {
                                             // Sesión murió — limpiar keepalive
                                             stopHlsKeepalive();
                                             console.warn('[HLS] Sesión expirada, keepalive detenido');
@@ -1665,7 +1731,7 @@ art.on('ended', () => {
                                                 caller_sid: (typeof MY_SESSION_ID !== 'undefined' && MY_SESSION_ID) ? MY_SESSION_ID : (localStorage.getItem('kraken_sid') || 'default'),
                                                 token: _currentToken,
                                                 media_id: _currentMediaId,
-                                                audio_track: data.selected_audio_track || null,
+                                                audio_track: selectedBackendAudio,
                                                 quality: selectedVideoQuality || 'original',
                                                 start_time: resumeAt
                                             })
@@ -1683,17 +1749,15 @@ art.on('ended', () => {
                                         art._hlsTimeOffset = (newData.direct_play || newData.virtual_vod) ? 0 : resumeAt;
                                         art._hlsStartPosition = (newData.virtual_vod && resumeAt > 2) ? resumeAt : 0;
                                         art._hlsJumpedToZero = false;
-                                        if (!newData.direct_play && !newData.virtual_vod && art._hlsTimeOffset > 0) {
-                                            try { art.subtitleOffset = -art._hlsTimeOffset; } catch (_) { }
-                                        } else {
-                                            try { art.subtitleOffset = 0; } catch (_) { }
-                                        }
+                                        data.direct_play = !!newData.direct_play;
+                                        syncSubtitleOffset();
 
                                         // Actualizar URL del reproductor
+                                        art.prepareStreamSwitch(newData);
                                         const newUrl = newData.url.startsWith('/')
                                             ? (window.location.origin + newData.url)
                                             : newData.url;
-                                        art.switchUrl(newUrl);
+                                        art.switchStreamTo(newUrl, (newData.direct_play || newData.virtual_vod) ? resumeAt : 0);
 
                                         overlay.remove();
                                         _reconnecting = false;

@@ -53,6 +53,22 @@ let currentPath = "";
 let renderLimit = 100;
 let renderStep = 100;
 let renderTimeout = null;
+
+// Número de la vista actual: toda respuesta asíncrona lo captura al empezar y se descarta
+// si cambió, para que nunca se dibuje encima de otra búsqueda o sección.
+let _krkViewSeq = 0;
+window.krkBeginView = function () { _krkViewSeq += 1; return _krkViewSeq; };
+window.krkCurrentView = function () { return _krkViewSeq; };
+
+/** Vacía el buscador al cambiar de sección, sin volver a renderizar. */
+window.krkResetSearchInputs = function () {
+    ['lib-search-mobile', 'lib-search-desktop'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+    if (typeof videoUIState !== 'undefined') videoUIState.search = '';
+    if (typeof window.krkSyncSearchClearButtons === 'function') window.krkSyncSearchClearButtons('');
+};
 let lastFilters = null;
 let playerQueue = []; let currentTrackIndex = -1; let isShuffleOn = false; let loopMode = 'off';
 const isMobileViewport = window.matchMedia?.('(max-width: 767px)').matches ?? false;
@@ -274,10 +290,7 @@ function goHome() {
     });
 
     // Limpiar inputs de búsqueda
-    const mobileInput = document.getElementById('lib-search-mobile');
-    const desktopInput = document.getElementById('lib-search-desktop');
-    if (mobileInput) mobileInput.value = '';
-    if (desktopInput) desktopInput.value = '';
+    window.krkResetSearchInputs();
 
     ver('library');
     updateAudioSectionNav();
@@ -443,6 +456,8 @@ window.selectVideoSidebarSection = function (catName) {
         setLibraryMode('video');
     }
     window.mobileSearchForcedOpen = false;
+    window.krkResetSearchInputs();
+    currentView = 'library';
     currentPath = '';
     currentFolderView = null;
     window.netflixGenreFilter = null;
@@ -457,6 +472,8 @@ window.selectVideoSidebarSection = function (catName) {
 window.openAudioExploreView = function () {
     if (currentLibrary !== 'audio') setLibraryMode('audio');
     audioExploreActive = true;
+    window.krkResetSearchInputs();
+    currentView = 'library';
     currentAudioSection = 'general';
     filters = { ...defaults };
     currentPath = '';
@@ -473,6 +490,8 @@ window.openAudioExploreView = function () {
 
 window.openAudioFavoritesView = function () {
     window.mobileSearchForcedOpen = false;
+    window.krkResetSearchInputs();
+    currentView = 'library';
     audioExploreActive = false;
     currentLibrary = 'favorites:audio';
     currentAudioSection = 'general';
@@ -570,10 +589,7 @@ function setLibraryMode(mode) {
     }
 
     // Limpiar búsqueda al cambiar de modo
-    const mobileInput = document.getElementById('lib-search-mobile');
-    const desktopInput = document.getElementById('lib-search-desktop');
-    if (mobileInput) mobileInput.value = '';
-    if (desktopInput) desktopInput.value = '';
+    window.krkResetSearchInputs();
 
     // Volver al inicio y cerrar drawer lateral (especialmente útil en móvil)
     goHome();

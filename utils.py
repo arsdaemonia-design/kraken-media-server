@@ -1,6 +1,8 @@
 import os
 import json
 import re
+import shutil
+import threading
 from pathlib import Path
 import config
 
@@ -22,15 +24,42 @@ def load_json(filepath):
     if not os.path.exists(filepath): return {}
     try:
         with open(filepath, 'r', encoding='utf-8') as f: return json.load(f)
+    except ValueError as e:
+        # Archivo cortado: apartarlo para no perderlo y usar la última copia buena
+        print("Error cargando JSON:", filepath, e)
+        try:
+            os.replace(filepath, f"{filepath}.corrupt")
+        except OSError:
+            pass
+        try:
+            with open(f"{filepath}.bak", 'r', encoding='utf-8') as f: data = json.load(f)
+            shutil.copyfile(f"{filepath}.bak", filepath)
+            return data
+        except Exception:
+            return {}
     except Exception as e:
         print("Error cargando JSON:", filepath, e)
         return {}
 
 def save_json(filepath, data):
+    """Escribe en un temporal y reemplaza: un corte a mitad nunca deja el archivo a medias."""
+    tmp = f"{filepath}.tmp.{os.getpid()}.{threading.get_ident()}"
     try:
-        with open(filepath, 'w', encoding='utf-8') as f: json.dump(data, f, indent=2, ensure_ascii=False)
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        if os.path.exists(filepath):
+            shutil.copyfile(filepath, f"{filepath}.bak")
+        os.replace(tmp, filepath)
+        return True
     except Exception as e:
         print("Error guardando JSON:", filepath, e)
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return False
 
 def sanitize_name(name):
     if not name:
@@ -41,6 +70,14 @@ def sanitize_name(name):
 
     # Normaliza espacios
     name = re.sub(r'\s+', ' ', name).strip()
+
+    # Un punto inicial lo vuelve archivo oculto y /descargas lo bloquea ("...And Justice" sí es válido)
+    if not re.match(r'\.{3}[^.]', name):
+        name = name.lstrip('. ')
+
+    # El disco admite 255 bytes por nombre: dejar sitio para la extensión y los sufijos
+    if len(name.encode('utf-8')) > 200:
+        name = name.encode('utf-8')[:200].decode('utf-8', errors='ignore').strip()
 
     # Evita nombres vacíos
     return name if name else "sin_titulo"
@@ -213,6 +250,7 @@ _IGNORED_OS_PREFIXES = (
     '.com.apple.',
     '.pkinstallsandboxmanager',
     '.kraken_write_test_',
+    '.kraken_dl_',
 )
 
 

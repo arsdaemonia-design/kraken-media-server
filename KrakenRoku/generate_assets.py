@@ -248,6 +248,61 @@ def generate_icons():
         d.arc([s*0.48, s*0.32, s*0.74, s*0.68], start=-55, end=55, fill=WHITE, width=w)
         d.arc([s*0.44, s*0.18, s*0.88, s*0.82], start=-55, end=55, fill=WHITE, width=w)
 
+    def bookmark(d, s):
+        d.polygon([(s*0.26, s*0.14), (s*0.74, s*0.14), (s*0.74, s*0.86), (s*0.50, s*0.66), (s*0.26, s*0.86)], fill=WHITE)
+
+    def rooms(d, s):
+        d.ellipse([s*0.22, s*0.20, s*0.48, s*0.46], fill=WHITE)
+        d.ellipse([s*0.58, s*0.26, s*0.78, s*0.46], fill=WHITE)
+        d.chord([s*0.08, s*0.52, s*0.62, s*1.04], start=180, end=360, fill=WHITE)
+        d.chord([s*0.56, s*0.54, s*0.94, s*1.02], start=180, end=360, fill=WHITE)
+
+    def headphones(d, s):
+        d.arc([s*0.14, s*0.16, s*0.86, s*0.88], start=180, end=360, fill=WHITE, width=int(s*0.09))
+        d.rounded_rectangle([s*0.12, s*0.52, s*0.32, s*0.84], radius=int(s*0.07), fill=WHITE)
+        d.rounded_rectangle([s*0.68, s*0.52, s*0.88, s*0.84], radius=int(s*0.07), fill=WHITE)
+
+    def kids(d, s):
+        d.ellipse([s*0.12, s*0.12, s*0.88, s*0.88], outline=WHITE, width=int(s*0.08))
+        d.ellipse([s*0.32, s*0.36, s*0.43, s*0.47], fill=WHITE)
+        d.ellipse([s*0.57, s*0.36, s*0.68, s*0.47], fill=WHITE)
+        d.arc([s*0.30, s*0.36, s*0.70, s*0.72], start=20, end=160, fill=WHITE, width=int(s*0.08))
+
+    def plus(d, s):
+        d.line([s*0.50, s*0.18, s*0.50, s*0.82], fill=WHITE, width=int(s*0.11))
+        d.line([s*0.18, s*0.50, s*0.82, s*0.50], fill=WHITE, width=int(s*0.11))
+
+    def check(d, s):
+        d.line([s*0.16, s*0.52, s*0.40, s*0.76, s*0.84, s*0.26], fill=WHITE, width=int(s*0.11), joint="curve")
+
+    def restart(d, s):
+        d.arc([s*0.16, s*0.16, s*0.84, s*0.84], start=-60, end=210, fill=WHITE, width=int(s*0.09))
+        d.polygon([(s*0.06, s*0.46), (s*0.36, s*0.40), (s*0.18, s*0.70)], fill=WHITE)
+
+    def forward(d, s):
+        for x in (0.12, 0.48):
+            d.polygon([(s*x, s*0.22), (s*x, s*0.78), (s*(x+0.38), s*0.50)], fill=WHITE)
+
+    def rewind(d, s):
+        for x in (0.52, 0.88):
+            d.polygon([(s*x, s*0.22), (s*x, s*0.78), (s*(x-0.38), s*0.50)], fill=WHITE)
+
+    def quality(d, s):
+        for y, k in ((0.26, 0.66), (0.50, 0.34), (0.74, 0.58)):
+            d.line([s*0.12, s*y, s*0.88, s*y], fill=WHITE, width=int(s*0.07))
+            d.ellipse([s*(k-0.10), s*(y-0.10), s*(k+0.10), s*(y+0.10)], fill=WHITE)
+
+    for name, fn in (("bookmark", bookmark), ("rooms", rooms), ("headphones", headphones), ("kids", kids), ("plus", plus),
+                     ("check", check), ("restart", restart), ("forward", forward), ("rewind", rewind), ("quality", quality)):
+        draw_icon_4x(f"ic_{name}.png", 36, fn)
+    def repeat_ic(d, s):
+        w = int(s * 0.08)
+        d.line([(s*0.18, s*0.50), (s*0.18, s*0.30), (s*0.70, s*0.30)], fill=WHITE, width=w, joint="curve")
+        d.polygon([(s*0.68, s*0.14), (s*0.68, s*0.46), (s*0.90, s*0.30)], fill=WHITE)
+        d.line([(s*0.82, s*0.50), (s*0.82, s*0.70), (s*0.30, s*0.70)], fill=WHITE, width=w, joint="curve")
+        d.polygon([(s*0.32, s*0.54), (s*0.32, s*0.86), (s*0.10, s*0.70)], fill=WHITE)
+
+    draw_icon_4x("ic_repeat.png", 36, repeat_ic)
     draw_icon_4x("ic_search.png", 36, search)
     draw_icon_4x("ic_home.png", 36, home)
     draw_icon_4x("ic_movies.png", 36, movies)
@@ -303,6 +358,14 @@ def main():
     make_rounded_rect("focus_ring_244x358.png", 244, 358, 16, stroke_only=True, stroke_width=4)
     make_rounded_rect("poster_border_208x308.png", 208, 308, 14, stroke_only=True, stroke_width=2, outline_col=(255, 255, 255, 48))
     make_frost_assets()
+
+    # Píldoras, tarjeta de episodio y panel de acceso (blancos: el color lo da blendColor)
+    for w, h in ((168, 44), (260, 50), (180, 44), (360, 54), (420, 54), (200, 56), (300, 56)):
+        make_rounded_rect(f"round_{w}x{h}.png", w, h, h // 2)
+    make_rounded_rect("round_line_168x44.png", 168, 44, 22, stroke_only=True, stroke_width=2)
+    make_rounded_rect("round_line_260x50.png", 260, 50, 25, stroke_only=True, stroke_width=2)
+    make_rounded_rect("episode_card_1440x118.png", 1440, 118, 18)
+    make_rounded_rect("login_card_880x580.png", 880, 580, 28)
 
     # Controles y panel Music / Karaoke OLED
     make_corner_mask("cover_mask_376x376.png", 376, 376, 18)
@@ -371,6 +434,28 @@ def main():
         glow_a = int(28 * ((x - 280) / 19.0))
         sbd.line([(x, 0), (x, 1079)], fill=(16, 185, 129, glow_a))
     sb.save(os.path.join(IMAGES, "sidebar_bg.png"))
+
+    # Barra superior, botones y filas: un PNG por tamaño para que las esquinas no se deformen
+    make_rounded_rect("nav_pill_784x64.png", 784, 64, 32, fill_col=(15, 23, 42, 200))
+    make_circle("btn_circle_64.png", 64)
+    for w, h in ((236, 54), (184, 54), (300, 64), (160, 60)):
+        make_rounded_rect(f"btn_{w}x{h}.png", w, h, h // 2)
+    make_rounded_rect("search_760x60.png", 760, 60, 30)
+    make_rounded_rect("row_680x50.png", 680, 50, 12)
+    make_rounded_rect("row_700x52.png", 700, 52, 12)
+    make_rounded_rect("next_card_560x150.png", 560, 150, 20, fill_col=(10, 15, 24, 235))
+
+    # Velo de página: oscurece izquierda y abajo sobre el arte a pantalla completa
+    shade = Image.new("RGBA", (480, 270))
+    px = shade.load()
+    for y in range(270):
+        down = max(0.0, (y / 269.0 - 0.22) / 0.33)
+        for x in range(480):
+            side = max(0.0, 1.0 - x / 400.0) ** 0.9
+            top = 0.45 * max(0.0, 1.0 - y / 45.0)
+            clear = (1.0 - min(0.90, 0.92 * side)) * (1.0 - min(0.965, down)) * (1.0 - top) * 0.92
+            px[x, y] = (5, 7, 11, int(255 * (1.0 - clear)))
+    shade.save(os.path.join(IMAGES, "page_shade.png"))
 
     print("KrakenRoku assets generated in", IMAGES)
 

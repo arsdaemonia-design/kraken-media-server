@@ -3,7 +3,7 @@
     <interface>
         <field id="serverUrl" type="string" />
         <field id="token" type="string" />
-        <field id="playQueue" type="assocarray" onChange="onQueueChanged" />
+        <field id="playQueue" type="assocarray" alwaysNotify="true" onChange="onQueueChanged" />
         <field id="closeRequested" type="boolean" alwaysNotify="true" />
         <field id="nowPlaying" type="assocarray" />
         <function name="focusView" />
@@ -13,106 +13,48 @@
     <children>
         <Rectangle width="1920" height="1080" color="0x05070BFF" />
         <Group id="focusAnchor" focusable="true" />
-        <Poster id="bgArt" width="1920" height="1080" opacity="0.22" loadWidth="240" loadHeight="240" loadDisplayMode="scaleToZoom" />
-        <Poster uri="pkg:/images/hero_grad_h.png" width="1920" height="1080" translation="[0, 0]" />
-        <Poster uri="pkg:/images/hero_grad_v.png" width="1920" height="1080" translation="[0, 0]" />
+        <Poster id="bgArt" width="1920" height="1080" opacity="0.30" loadWidth="48" loadHeight="48" loadDisplayMode="scaleToZoom" />
+        <Poster uri="pkg:/images/page_shade.png" width="1920" height="1080" />
         <Audio id="audio" />
 
-        <!-- Columna izquierda: Carátula, Info, Progreso y Controles OLED -->
-        <Poster uri="pkg:/images/kraken_logo.png" width="40" height="40" translation="[96, 54]" />
-        <Label width="320" height="40" translation="[148, 54]" vertAlign="center" color="0x34D399FF" text="KRAKEN MUSIC">
-            <Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="18" />
-        </Label>
+        <Label id="upNextLbl" width="1200" height="32" translation="[624, 58]" color="0xFFFFFFB3" horizAlign="right" maxLines="1" ellipsizeOnBoundary="true"><Font role="font" uri="pkg:/fonts/Inter-Regular.ttf" size="22" /></Label>
 
-        <Poster uri="pkg:/images/cover_border_384x384.png" width="384" height="384" translation="[92, 134]" />
-        <Rectangle width="376" height="376" translation="[96, 138]" color="0x0B101CFF" />
-        <Poster id="coverImg" width="376" height="376" translation="[96, 138]" loadWidth="376" loadHeight="376" loadDisplayMode="scaleToFit" loadingBitmapUri="pkg:/images/music_placeholder.png" failedBitmapUri="pkg:/images/music_placeholder.png" />
-        <Poster uri="pkg:/images/cover_mask_376x376.png" width="376" height="376" translation="[96, 138]" />
-
-        <Label id="titleLbl" width="840" height="54" translation="[96, 544]" color="0xFFFFFFFF" maxLines="1">
-            <Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="36" />
-        </Label>
-        <Label id="artistLbl" width="840" height="34" translation="[96, 602]" color="0x34D399FF" maxLines="1">
-            <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="22" />
-        </Label>
-        <Label id="albumLbl" width="840" height="28" translation="[96, 642]" color="0x9CA3AFFF" maxLines="1">
-            <Font role="font" uri="pkg:/fonts/Inter-Regular.ttf" size="18" />
-        </Label>
-
-        <Rectangle width="840" height="8" translation="[96, 704]" color="0xFFFFFF26" />
-        <Rectangle id="progFill" width="0" height="8" translation="[96, 704]" color="0x10B981FF" />
-        <Label id="curTimeLbl" width="160" height="28" translation="[96, 720]" color="0xD1D5DBFF" text="0:00">
-            <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="16" />
-        </Label>
-        <Label id="totTimeLbl" width="160" height="28" translation="[776, 720]" horizAlign="right" color="0xD1D5DBFF" text="0:00">
-            <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="16" />
-        </Label>
-
-        <!-- 6 controles OLED con iconos y píldoras sin truncar -->
-        <Poster id="btnPrevBg" uri="pkg:/images/btn_circle_56.png" width="56" height="56" translation="[96, 792]" blendColor="0xFFFFFF1E" />
-        <Poster id="btnPrevIcon" uri="pkg:/images/ic_prev.png" width="24" height="24" translation="[112, 808]" blendColor="0xFFFFFFFF" />
-
-        <Poster id="btnRwBg" uri="pkg:/images/btn_pill_96x56.png" width="96" height="56" translation="[168, 792]" blendColor="0xFFFFFF1E" />
-        <Label id="btnRwLbl" width="96" height="56" translation="[168, 792]" horizAlign="center" vertAlign="center" color="0xFFFFFFFF" text="-10s">
-            <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="18" />
-        </Label>
-
-        <Poster id="btnPlayBg" uri="pkg:/images/btn_pill_184x56.png" width="184" height="56" translation="[280, 792]" blendColor="0xFFFFFFFF" />
-        <Poster id="btnPlayIcon" uri="pkg:/images/ic_pause.png" width="22" height="22" translation="[306, 809]" blendColor="0x05070BFF" />
-        <Label id="btnPlayLbl" width="118" height="56" translation="[334, 792]" horizAlign="center" vertAlign="center" color="0x05070BFF" text="Pausar">
-            <Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="18" />
-        </Label>
-
-        <Poster id="btnFwBg" uri="pkg:/images/btn_pill_96x56.png" width="96" height="56" translation="[480, 792]" blendColor="0xFFFFFF1E" />
-        <Label id="btnFwLbl" width="96" height="56" translation="[480, 792]" horizAlign="center" vertAlign="center" color="0xFFFFFFFF" text="+10s">
-            <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="18" />
-        </Label>
-
-        <Poster id="btnNextBg" uri="pkg:/images/btn_circle_56.png" width="56" height="56" translation="[592, 792]" blendColor="0xFFFFFF1E" />
-        <Poster id="btnNextIcon" uri="pkg:/images/ic_next.png" width="24" height="24" translation="[608, 808]" blendColor="0xFFFFFFFF" />
-
-        <Poster id="btnShufBg" uri="pkg:/images/btn_circle_56.png" width="56" height="56" translation="[664, 792]" blendColor="0xFFFFFF1E" />
-        <Poster id="btnShufIcon" uri="pkg:/images/ic_shuffle.png" width="24" height="24" translation="[680, 808]" blendColor="0xFFFFFFFF" />
-
-        <Label id="actionHintLbl" width="840" height="28" translation="[96, 868]" color="0x9CA3AFFF" text="Pausar reproducción">
-            <Font role="font" uri="pkg:/fonts/Inter-Regular.ttf" size="16" />
-        </Label>
-
-        <!-- Columna derecha: Panel Karaoke Estilo OLED -->
-        <Poster uri="pkg:/images/karaoke_panel_860x880.png" width="860" height="880" translation="[988, 100]" />
-        <Label id="lyricsHdrLbl" width="788" height="36" translation="[1024, 126]" color="0x34D399FF" text="KARAOKE SINCRONIZADO">
-            <Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="18" />
-        </Label>
-
-        <Group id="syncGroup" visible="false">
-            <Poster id="karaokeActiveBg" uri="pkg:/images/karaoke_active_796x84.png" width="796" height="84" translation="[1020, 386]" />
-            <Label id="lyr0" width="756" height="68" translation="[1044, 198]" wrap="true" maxLines="2" color="0x6B7280AA">
-                <Font role="font" uri="pkg:/fonts/Inter-Regular.ttf" size="20" />
-            </Label>
-            <Label id="lyr1" width="756" height="74" translation="[1044, 288]" wrap="true" maxLines="2" color="0x9CA3AFDD">
-                <Font role="font" uri="pkg:/fonts/Inter-Regular.ttf" size="24" />
-            </Label>
-            <Label id="lyr2" width="756" height="76" translation="[1044, 390]" wrap="true" maxLines="2" vertAlign="center" color="0xFFFFFFFF">
-                <Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="28" />
-            </Label>
-            <Label id="lyr3" width="756" height="74" translation="[1044, 498]" wrap="true" maxLines="2" color="0xE5E7EBFF">
-                <Font role="font" uri="pkg:/fonts/Inter-Regular.ttf" size="24" />
-            </Label>
-            <Label id="lyr4" width="756" height="68" translation="[1044, 592]" wrap="true" maxLines="2" color="0x9CA3AFFF">
-                <Font role="font" uri="pkg:/fonts/Inter-Regular.ttf" size="20" />
-            </Label>
-            <Label id="lyr5" width="756" height="68" translation="[1044, 680]" wrap="true" maxLines="2" color="0x6B7280CC">
-                <Font role="font" uri="pkg:/fonts/Inter-Regular.ttf" size="20" />
-            </Label>
-            <Label id="lyr6" width="756" height="68" translation="[1044, 768]" wrap="true" maxLines="2" color="0x4B556399">
-                <Font role="font" uri="pkg:/fonts/Inter-Regular.ttf" size="20" />
-            </Label>
+        <!-- Carátula y datos: centrados sin letra, a la izquierda cuando la hay -->
+        <Group id="infoGrp" translation="[560, 0]">
+            <Poster id="coverImg" width="500" height="500" translation="[150, 130]" loadWidth="500" loadHeight="500" loadDisplayMode="scaleToZoom" loadingBitmapUri="pkg:/images/music_placeholder.png" failedBitmapUri="pkg:/images/music_placeholder.png" />
+            <Label id="titleLbl" width="800" height="56" translation="[0, 654]" color="0xFFFFFFFF" horizAlign="center" maxLines="1" ellipsizeOnBoundary="true"><Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="42" /></Label>
+            <Label id="artistLbl" width="800" height="36" translation="[0, 716]" color="0x6EE7B7FF" horizAlign="center" maxLines="1" ellipsizeOnBoundary="true"><Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="26" /></Label>
+            <Label id="albumLbl" width="800" height="30" translation="[0, 758]" color="0xCBD5E1FF" horizAlign="center" maxLines="1" ellipsizeOnBoundary="true"><Font role="font" uri="pkg:/fonts/Inter-Regular.ttf" size="20" /></Label>
         </Group>
 
-        <Label id="lyricsPlainLbl" width="788" height="740" translation="[1024, 192]" wrap="true" maxLines="18" color="0xD1D5DBFF" text="Buscando letra…">
-            <Font role="font" uri="pkg:/fonts/Inter-Regular.ttf" size="20" />
-        </Label>
+        <Group id="lyricsGrp" translation="[1000, 0]" visible="false">
+            <Group id="syncGroup" visible="false">
+                <Label id="lyr0" width="824" height="78" translation="[0, 150]" color="0xFFFFFF4D" wrap="true" maxLines="2" vertAlign="center"><Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="28" /></Label>
+                <Label id="lyr1" width="824" height="78" translation="[0, 238]" color="0xFFFFFF80" wrap="true" maxLines="2" vertAlign="center"><Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="28" /></Label>
+                <Label id="lyr2" width="824" height="92" translation="[0, 326]" color="0x34D399FF" wrap="true" maxLines="2" vertAlign="center"><Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="36" /></Label>
+                <Label id="lyr3" width="824" height="78" translation="[0, 430]" color="0xFFFFFFB3" wrap="true" maxLines="2" vertAlign="center"><Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="28" /></Label>
+                <Label id="lyr4" width="824" height="78" translation="[0, 518]" color="0xFFFFFF80" wrap="true" maxLines="2" vertAlign="center"><Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="28" /></Label>
+                <Label id="lyr5" width="824" height="78" translation="[0, 606]" color="0xFFFFFF59" wrap="true" maxLines="2" vertAlign="center"><Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="28" /></Label>
+                <Label id="lyr6" width="824" height="78" translation="[0, 694]" color="0xFFFFFF33" wrap="true" maxLines="2" vertAlign="center"><Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="28" /></Label>
+            </Group>
+            <Label id="lyricsPlainLbl" width="824" height="660" translation="[0, 140]" color="0xE2E8F0FF" wrap="true" maxLines="18" lineSpacing="8"><Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="26" /></Label>
+        </Group>
 
-        <Timer id="tickTimer" repeat="true" duration="1" />
+        <Rectangle width="1728" height="6" translation="[96, 850]" color="0xFFFFFF33" />
+        <Rectangle id="progFill" width="0" height="6" translation="[96, 850]" color="0x10B981FF" />
+        <Label id="curTimeLbl" width="200" height="28" translation="[96, 866]" color="0xFFFFFFFF"  text="0:00"><Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="20" /></Label>
+        <Label id="totTimeLbl" width="200" height="28" translation="[1624, 866]" color="0xCBD5E1FF" horizAlign="right" text="0:00"><Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="20" /></Label>
+
+        <Group id="controls" translation="[532, 906]">
+            <RoundButton id="btnShuf" icon="ic_shuffle" label="Aleatorio" translation="[0, 0]" />
+            <RoundButton id="btnPrev" icon="ic_prev" label="Anterior" translation="[132, 0]" />
+            <RoundButton id="btnRw" icon="ic_rewind" label="-10 s" translation="[264, 0]" />
+            <RoundButton id="btnPlay" icon="ic_pause" label="Pausa" translation="[396, 0]" />
+            <RoundButton id="btnFw" icon="ic_forward" label="+10 s" translation="[528, 0]" />
+            <RoundButton id="btnNext" icon="ic_next" label="Siguiente" translation="[660, 0]" />
+            <RoundButton id="btnRep" icon="ic_repeat" label="Repetir" translation="[792, 0]" />
+        </Group>
+
+        <Timer id="tickTimer" repeat="true" duration="0.5" />
     </children>
 </component>

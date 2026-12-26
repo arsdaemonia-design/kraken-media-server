@@ -5,6 +5,7 @@ sub init()
     m.subLbl = m.top.findNode("subLbl")
     m.optGrid = m.top.findNode("optGrid")
     m.resGrid = m.top.findNode("resGrid")
+    m.footerGrp = m.top.findNode("footerGrp")
     m.btnBackBg = m.top.findNode("btnBackBg")
     m.btnBackLbl = m.top.findNode("btnBackLbl")
     m.btnNextBg = m.top.findNode("btnNextBg")
@@ -32,31 +33,30 @@ end sub
 function stepOptions() as object
     if m.step = 1
         return [
-            { k: "adrenaline", l: "Adrenalina" },
-            { k: "chill", l: "Relajado" },
-            { k: "mindfuck", l: "Mindfuck" },
-            { k: "dark", l: "Oscuro / Tenso" },
-            { k: "emotional", l: "Emotivo" },
-            { k: "fun", l: "Diversión" }
+            { k: "adrenaline", l: "Acción" },
+            { k: "laugh", l: "Ligera y divertida" },
+            { k: "mind", l: "Ciencia ficción" },
+            { k: "dark", l: "Oscura y tensa" },
+            { k: "emotion", l: "Drama y emoción" },
+            { k: "doc", l: "Documental" }
         ]
     else if m.step = 2
         return [
-            { k: "fast", l: "Ágil (< 105m)" },
-            { k: "balanced", l: "Equilibrado" },
-            { k: "epic", l: "Épico (> 130m)" }
+            { k: "fast", l: "Menos de 95 min" },
+            { k: "balanced", l: "Me da igual" },
+            { k: "epic", l: "Más de 2 horas" }
         ]
     else if m.step = 3
         return [
             { k: "any", l: "Cualquier época" },
-            { k: "recent", l: "Recientes (2020+)" },
-            { k: "modern", l: "2000 – 2019" },
-            { k: "classic", l: "Clásicos (< 2000)" }
+            { k: "recent", l: "De 2020 en adelante" },
+            { k: "classic", l: "Antes de 2005" }
         ]
     else
         return [
-            { k: "any", l: "Películas y Series" },
-            { k: "movie", l: "Solo Películas" },
-            { k: "series", l: "Solo Series" }
+            { k: "any", l: "Películas y series" },
+            { k: "movie", l: "Solo películas" },
+            { k: "series", l: "Solo series" }
         ]
     end if
 end function
@@ -71,29 +71,30 @@ end function
 sub renderStep()
     m.resGrid.visible = false
     m.optGrid.visible = true
-    m.stepLbl.text = "SINAPSIS KRAKEN · PASO " + m.step.ToStr().Trim() + " DE 4"
+    m.footerGrp.translation = [120, 590]
+    m.stepLbl.text = "Sinapsis  ·  " + m.step.ToStr().Trim() + " de 4"
     if m.step = 1
-        m.titleLbl.text = "¿Qué energía buscas hoy?"
-        m.subLbl.text = "Elige el ánimo principal y presiona Siguiente ->"
+        m.titleLbl.text = "¿Qué te apetece ver?"
+        m.subLbl.text = "Elige una opción y pulsa Siguiente."
         m.btnBackLbl.text = "Cerrar"
     else if m.step = 2
-        m.titleLbl.text = "¿Cuánto tiempo o ritmo prefieres?"
-        m.subLbl.text = "Ajusta la duración ideal para tu sesión."
-        m.btnBackLbl.text = "<- Atrás"
+        m.titleLbl.text = "¿Cuánto tiempo tienes?"
+        m.subLbl.text = "Duración del título."
+        m.btnBackLbl.text = "Atrás"
     else if m.step = 3
         m.titleLbl.text = "¿De qué época te apetece?"
-        m.subLbl.text = "Combina estrenos recientes o clásicos."
-        m.btnBackLbl.text = "<- Atrás"
+        m.subLbl.text = "Estrenos recientes o clásicos."
+        m.btnBackLbl.text = "Atrás"
     else
         m.titleLbl.text = "¿Película o serie?"
-        m.subLbl.text = "Último paso antes de calcular tu Match."
-        m.btnBackLbl.text = "<- Atrás"
+        m.subLbl.text = "Último paso antes de la recomendación."
+        m.btnBackLbl.text = "Atrás"
     end if
 
     if m.step < 4
-        m.btnNextLbl.text = "Siguiente ->"
+        m.btnNextLbl.text = "Siguiente"
     else
-        m.btnNextLbl.text = "Revelar Match ->"
+        m.btnNextLbl.text = "Ver recomendaciones"
     end if
 
     cur = currentStepKey()
@@ -131,10 +132,10 @@ sub fetchMatch()
     m.footerIdx = 0
     m.focusAnchor.setFocus(true)
     updateFooter()
-    m.stepLbl.text = "SINAPSIS KRAKEN · CALCULANDO"
-    m.titleLbl.text = "Buscando tu mejor Match…"
-    m.subLbl.text = "Analizando afinidad en tu servidor Kraken."
-    m.btnBackLbl.text = "<- Ajustar"
+    m.stepLbl.text = "Sinapsis"
+    m.titleLbl.text = "Buscando en tu biblioteca…"
+    m.subLbl.text = ""
+    m.btnBackLbl.text = "Ajustar"
     m.btnNextLbl.text = "Cerrar"
 
     fmts = []
@@ -154,6 +155,8 @@ sub fetchMatch()
 end sub
 
 sub onSynapseResult(event as object)
+    ' Si se volvió a los pasos mientras buscaba, la respuesta ya no aplica.
+    if m.step <> 5 or m.synTask = invalid or not m.synTask.isSameNode(event.getRoSGNode()) then return
     res = event.getData()
     m.results = []
     if res <> invalid
@@ -177,9 +180,9 @@ sub onSynapseResult(event as object)
     end if
 
     if m.results.Count() = 0
-        m.stepLbl.text = "SIN RESULTADOS"
-        m.titleLbl.text = "No hubo coincidencias exactas"
-        m.subLbl.text = "Prueba cambiando la época o el ritmo."
+        m.stepLbl.text = "Sinapsis"
+        m.titleLbl.text = "Sin resultados"
+        m.subLbl.text = "Prueba con otra época o duración."
         return
     end if
 
@@ -190,9 +193,9 @@ sub onSynapseResult(event as object)
     end for
     m.results = topResults
 
-    m.stepLbl.text = "MATCH SINÁPTICO · " + m.results.Count().ToStr().Trim() + " RECOMENDACIONES"
+    m.stepLbl.text = "Sinapsis  ·  recomendado para ti"
     m.titleLbl.text = cleanText(m.results[0].title)
-    m.subLbl.text = "Selecciona un título para ver su ficha o reproducirlo."
+    m.subLbl.text = "Elige un título para ver su ficha."
 
     root = CreateObject("roSGNode", "ContentNode")
     for i = 0 to m.results.Count() - 1
@@ -213,6 +216,7 @@ sub onSynapseResult(event as object)
     end for
     m.resGrid.content = root
     m.resGrid.visible = true
+    m.footerGrp.translation = [120, 860]
     m.inFooter = false
     updateFooter()
     m.resGrid.setFocus(true)
@@ -226,17 +230,17 @@ end sub
 
 sub updateFooter()
     if m.inFooter and m.footerIdx = 0
-        m.btnBackBg.color = "0xFFFFFFFF"
+        m.btnBackBg.blendColor = "0xFFFFFFFF"
         m.btnBackLbl.color = "0x05070BFF"
     else
-        m.btnBackBg.color = "0x1E293BFF"
+        m.btnBackBg.blendColor = "0xFFFFFF1F"
         m.btnBackLbl.color = "0xFFFFFFFF"
     end if
     if m.inFooter and m.footerIdx = 1
-        m.btnNextBg.color = "0xFFFFFFFF"
+        m.btnNextBg.blendColor = "0xFFFFFFFF"
         m.btnNextLbl.color = "0x05070BFF"
     else
-        m.btnNextBg.color = "0x10B981FF"
+        m.btnNextBg.blendColor = "0x10B981FF"
         m.btnNextLbl.color = "0x05070BFF"
     end if
 end sub
@@ -244,7 +248,13 @@ end sub
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
     if key = "back"
-        m.top.closeRequested = true
+        if m.step <= 1
+            m.top.closeRequested = true
+        else
+            m.step = m.step - 1
+            m.inFooter = false
+            renderStep()
+        end if
         return true
     end if
 

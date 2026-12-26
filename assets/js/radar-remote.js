@@ -1091,7 +1091,8 @@
             }
             if (action === 'toggle_mute') {
                 if (audioElement) {
-                    audioElement.muted = !audioElement.muted;
+                    const muted = !audioElement.muted;
+                    [audioElement, audioElement1, audioElement2].forEach(el => { if (el) el.muted = muted; });
                     if (typeof syncPlayerUI === 'function') syncPlayerUI();
                 }
                 if (currentArt && currentArt.video) currentArt.video.muted = !currentArt.video.muted;
@@ -2959,7 +2960,7 @@
             if (rooms.length === 0) {
                 return `
                     <div class="p-6 text-center rounded-2xl bg-white/[0.03] border border-white/10">
-                        <div class="text-3xl mb-2">🍿</div>
+                        <div class="text-2xl mb-2 text-emerald-400"><i class="fa-solid fa-clapperboard"></i></div>
                         <div class="text-xs font-bold text-white">No hay salas públicas activas ahora</div>
                         <p class="text-[11px] text-zinc-400 mt-1 leading-relaxed">Abre cualquier película o episodio y pulsa <b>Ver Juntos / Sala</b> para crear una sala pública o privada.</p>
                     </div>`;
@@ -2968,13 +2969,13 @@
                 const isMyRoom = rm.host_sid === MY_SESSION_ID;
                 const isInRoom = Boolean(window.KRAKEN_SYNC_WATCH_PARTY && window.KRAKEN_SYNC_WATCH_PARTY.roomId === rm.room_id);
                 return `
-                    <div class="p-3.5 rounded-2xl bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-transparent border border-amber-500/35 flex items-center justify-between gap-3">
+                    <div class="p-3.5 rounded-2xl bg-gradient-to-r from-emerald-500/15 via-teal-500/10 to-transparent border border-emerald-500/35 flex items-center justify-between gap-3">
                         <div class="min-w-0 flex-1">
                             <div class="text-xs font-black text-white truncate flex items-center gap-1.5">
-                                <span>🍿 ${_krkEsc(rm.title || 'Película')}</span>
+                                <span>${_krkEsc(rm.title || 'Película')}</span>
                                 ${rm.is_private ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-200 border border-purple-400/35">Privada</span>' : ''}
                             </div>
-                            <div class="text-[11px] text-amber-200/90 truncate mt-0.5 flex flex-wrap items-center gap-2">
+                            <div class="text-[11px] text-emerald-200/90 truncate mt-0.5 flex flex-wrap items-center gap-2">
                                 <span>👑 ${_krkEsc(rm.host_name || 'Organizador')}</span>
                                 <span>· ${formatTimeShort(rm.current_time || 0)}</span>
                                 <span>· 👥 ${Number(rm.member_count || 1)}</span>
@@ -2983,11 +2984,11 @@
                         </div>
                         ${isMyRoom || isInRoom ? `
                         <button type="button" onclick="document.getElementById('cinema-rooms-modal')?.remove(); if(typeof openWatchPartyInviteModal==='function') openWatchPartyInviteModal('room');"
-                            class="px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[11px] font-bold shrink-0">
+                            class="px-3 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[11px] font-bold shrink-0">
                             ${isMyRoom ? 'Gestionar' : 'En Sala'}
                         </button>` : `
                         <button type="button" data-room-id="${_krkEsc(rm.room_id)}" onclick="joinWatchPartyRoom(this.dataset.roomId); document.getElementById('cinema-rooms-modal')?.remove();"
-                            class="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-black text-xs font-black flex items-center gap-1.5 shrink-0">
+                            class="px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-black text-xs font-black flex items-center gap-1.5 shrink-0">
                             <i class="fa-solid fa-play text-[10px]"></i><span>Unirse</span>
                         </button>`}
                     </div>`;
@@ -3074,10 +3075,10 @@
             modal.className = 'fixed inset-0 z-[10005] flex items-center justify-center bg-black/85 backdrop-blur-md animate-fade-in p-4';
             modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
             modal.innerHTML = `
-                <div class="bg-[#111318] border border-amber-500/30 rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl max-h-[88vh] flex flex-col" onclick="event.stopPropagation()">
+                <div class="bg-[#111318] border border-emerald-500/30 rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl max-h-[88vh] flex flex-col" onclick="event.stopPropagation()">
                     <div class="flex items-center justify-between pb-3.5 border-b border-white/10 mb-4 shrink-0">
                         <div class="flex items-center gap-3">
-                            <div class="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center">
+                            <div class="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center">
                                 <i class="fa-solid fa-clapperboard"></i>
                             </div>
                             <div>
@@ -3092,19 +3093,19 @@
                     <div class="overflow-y-auto custom-scroll space-y-4 pr-0.5 flex-1">
                         ${party && party.role === 'host' ? `
                         <button type="button" onclick="document.getElementById('cinema-rooms-modal')?.remove(); if(typeof openWatchPartyInviteModal==='function') openWatchPartyInviteModal('room');"
-                            class="w-full py-2.5 px-4 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-xs font-black flex items-center justify-center gap-2 transition">
+                            class="w-full py-2.5 px-4 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-xs font-black flex items-center justify-center gap-2 transition">
                             <i class="fa-solid fa-crown"></i><span>Gestionar mi Sala actual</span>
                         </button>` : ''}
                         <div>
-                            <div class="text-[10px] font-bold uppercase tracking-widest text-amber-400 mb-2">Salas Públicas Activas</div>
+                            <div class="text-[10px] font-bold uppercase tracking-widest text-emerald-400 mb-2">Salas Públicas Activas</div>
                             <div id="cinema-rooms-list-body" class="space-y-2.5">${_renderCinemaRoomsListHtml()}</div>
                         </div>
                         <div class="pt-3 border-t border-white/10 space-y-2">
                             <div class="text-[10px] font-bold uppercase tracking-widest text-cyan-400">Entrar a Sala Privada con Código</div>
                             <form id="private-room-code-form" class="flex items-center gap-2">
                                 <input type="text" id="private-room-code-input" maxlength="10" placeholder="Código de 6 letras, ej. KRN482"
-                                    class="flex-1 bg-black/60 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm font-mono uppercase tracking-wider text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400">
-                                <button type="submit" class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-black text-xs font-black shrink-0">Entrar</button>
+                                    class="flex-1 bg-black/60 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm font-mono uppercase tracking-wider text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-400">
+                                <button type="submit" class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-black text-xs font-black shrink-0">Entrar</button>
                             </form>
                             <p class="text-[10px] text-zinc-500">Los amigos sin cuenta Kraken pueden entrar directo desde el enlace <code>/sala/CODIGO</code>.</p>
                         </div>
@@ -3217,7 +3218,7 @@
                 });
             }
 
-            showToast(`🍿 Sintonizado con ${friendName}`, 'success');
+            showToast(`Sintonizado con ${friendName}`, 'success');
         }
         window.startWatchParty = startWatchParty;
 
@@ -3344,24 +3345,24 @@
 
             const banner = document.createElement('div');
             banner.id = 'watch-party-banner';
-            banner.className = 'fixed top-12 left-1/2 -translate-x-1/2 z-[9990] w-[calc(100vw-16px)] max-w-lg bg-black/90 backdrop-blur-md border border-amber-500/40 text-white px-3.5 py-2 rounded-2xl shadow-2xl flex items-center justify-between gap-2 animate-slide-down';
+            banner.className = 'fixed top-12 left-1/2 -translate-x-1/2 z-[9990] w-[calc(100vw-16px)] max-w-lg bg-black/90 backdrop-blur-md border border-emerald-500/40 text-white px-3.5 py-2 rounded-2xl shadow-2xl flex items-center justify-between gap-2 animate-slide-down';
             banner.innerHTML = `
                 <div class="flex items-center gap-2 text-xs min-w-0 flex-1">
-                    <span class="w-2 h-2 rounded-full bg-amber-400 animate-ping shrink-0"></span>
-                    <span class="font-bold text-amber-400 shrink-0">${party.mode === 'room' ? '🍿 Sala:' : '🍿 Juntos:'}</span>
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping shrink-0"></span>
+                    <span class="font-bold text-emerald-400 shrink-0">${party.mode === 'room' ? 'Sala:' : 'Juntos:'}</span>
                     <span class="text-zinc-200 font-semibold truncate">${_krkEsc(party.title || 'Película')}</span>
-                    <span class="px-1.5 py-0.5 rounded-md bg-white/10 text-amber-300 text-[10px] font-bold shrink-0">👥 ${viewerCount}</span>
+                    <span class="px-1.5 py-0.5 rounded-md bg-white/10 text-emerald-300 text-[10px] font-bold shrink-0">👥 ${viewerCount}</span>
                     ${!isHost && party.hostOnlyControl !== false ? '<span class="text-[10px] text-zinc-400 hidden sm:inline shrink-0" title="El organizador controla pausa e idioma">🔒</span>' : ''}
                 </div>
                 <div class="flex items-center gap-1 ml-2 shrink-0">
                     ${isHost ? `
-                    <button onclick="toggleWatchPartyHostControl()" class="p-1.5 hover:bg-white/10 rounded-lg text-amber-300 transition text-xs" title="${party.hostOnlyControl !== false ? 'Control bloqueado al organizador (clic para compartir)' : 'Control compartido (clic para bloquear)'}">
+                    <button onclick="toggleWatchPartyHostControl()" class="p-1.5 hover:bg-white/10 rounded-lg text-emerald-300 transition text-xs" title="${party.hostOnlyControl !== false ? 'Control bloqueado al organizador (clic para compartir)' : 'Control compartido (clic para bloquear)'}">
                         <i class="fa-solid ${party.hostOnlyControl !== false ? 'fa-lock' : 'fa-lock-open'} text-xs"></i>
                     </button>
-                    <button onclick="openWatchPartyInviteModal('${party.mode === 'room' ? 'room' : 'invite'}')" class="p-1.5 hover:bg-white/10 rounded-lg text-amber-400 hover:text-amber-300 transition" title="Gestionar sala e invitados">
+                    <button onclick="openWatchPartyInviteModal('${party.mode === 'room' ? 'room' : 'invite'}')" class="p-1.5 hover:bg-white/10 rounded-lg text-emerald-400 hover:text-emerald-300 transition" title="Gestionar sala e invitados">
                         <i class="fa-solid fa-user-plus text-xs"></i>
                     </button>` : `
-                    <button onclick="resyncWatchParty()" class="p-1.5 hover:bg-white/10 rounded-lg text-amber-400 hover:text-amber-300 transition" title="Sincronizar con organizador">
+                    <button onclick="resyncWatchParty()" class="p-1.5 hover:bg-white/10 rounded-lg text-emerald-400 hover:text-emerald-300 transition" title="Sincronizar con organizador">
                         <i class="fa-solid fa-arrows-rotate text-xs"></i>
                     </button>`}
                     <button onclick="toggleWatchPartyChat(true)" class="p-1.5 hover:bg-white/10 rounded-lg text-zinc-300 hover:text-white transition" title="Abrir chat grupal">
@@ -3422,10 +3423,10 @@
             modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
 
             modal.innerHTML = `
-                <div class="bg-[#141416] border border-amber-500/30 rounded-3xl max-w-sm w-full p-5 shadow-2xl" onclick="event.stopPropagation()">
+                <div class="bg-[#141416] border border-emerald-500/30 rounded-3xl max-w-sm w-full p-5 shadow-2xl" onclick="event.stopPropagation()">
                     <div class="flex items-center justify-between pb-3 border-b border-white/10 mb-4">
                         <div class="flex items-center gap-2">
-                            <i class="fa-solid fa-language text-amber-400 text-lg"></i>
+                            <i class="fa-solid fa-language text-emerald-400 text-lg"></i>
                             <h3 class="text-sm font-bold text-white uppercase tracking-wider">Pistas de Audio</h3>
                         </div>
                         <button onclick="document.getElementById('cine-audio-selector-modal')?.remove()" class="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition">
@@ -3434,7 +3435,7 @@
                     </div>
                     <div id="cine-audio-track-list" class="space-y-2 max-h-72 overflow-y-auto pr-1">
                         <div class="text-center py-6 text-zinc-400 text-xs flex items-center justify-center gap-2">
-                            <i class="fa-solid fa-spinner animate-spin text-amber-400"></i> Cargando pistas de audio...
+                            <i class="fa-solid fa-spinner animate-spin text-emerald-400"></i> Cargando pistas de audio...
                         </div>
                     </div>
                 </div>
@@ -3466,17 +3467,17 @@
                 const codec = tr.codec ? tr.codec.toUpperCase() : '';
                 return `
                     <button onclick="selectCineRemoteAudio(${trackIdx}, '${label.replace(/'/g, "\\'")}', '${targetSid}')"
-                        class="w-full text-left p-3.5 rounded-2xl bg-white/5 hover:bg-amber-500/15 border border-white/5 hover:border-amber-500/40 transition flex items-center justify-between group">
+                        class="w-full text-left p-3.5 rounded-2xl bg-white/5 hover:bg-emerald-500/15 border border-white/5 hover:border-emerald-500/40 transition flex items-center justify-between group">
                         <div class="min-w-0 flex items-center gap-3">
-                            <div class="w-8 h-8 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center text-xs shrink-0 group-hover:bg-amber-500 group-hover:text-black transition">
+                            <div class="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center text-xs shrink-0 group-hover:bg-emerald-500 group-hover:text-black transition">
                                 <i class="fa-solid fa-volume-high"></i>
                             </div>
                             <div class="min-w-0">
-                                <div class="text-xs font-bold text-white group-hover:text-amber-300 truncate">${label}</div>
+                                <div class="text-xs font-bold text-white group-hover:text-emerald-300 truncate">${label}</div>
                                 <div class="text-[10px] text-zinc-400 uppercase tracking-wider">${lang} ${codec ? '· ' + codec : ''}</div>
                             </div>
                         </div>
-                        <i class="fa-solid fa-chevron-right text-xs text-zinc-600 group-hover:text-amber-400 transition"></i>
+                        <i class="fa-solid fa-chevron-right text-xs text-zinc-600 group-hover:text-emerald-400 transition"></i>
                     </button>
                 `;
             }).join('');
@@ -3507,10 +3508,10 @@
             modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
 
             modal.innerHTML = `
-                <div class="bg-[#141416] border border-amber-500/30 rounded-3xl max-w-sm w-full p-5 shadow-2xl" onclick="event.stopPropagation()">
+                <div class="bg-[#141416] border border-emerald-500/30 rounded-3xl max-w-sm w-full p-5 shadow-2xl" onclick="event.stopPropagation()">
                     <div class="flex items-center justify-between pb-3 border-b border-white/10 mb-4">
                         <div class="flex items-center gap-2">
-                            <i class="fa-solid fa-closed-captioning text-amber-400 text-lg"></i>
+                            <i class="fa-solid fa-closed-captioning text-emerald-400 text-lg"></i>
                             <h3 class="text-sm font-bold text-white uppercase tracking-wider">Subtítulos</h3>
                         </div>
                         <button onclick="document.getElementById('cine-sub-selector-modal')?.remove()" class="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition">
@@ -3519,7 +3520,7 @@
                     </div>
                     <div id="cine-sub-track-list" class="space-y-2 max-h-72 overflow-y-auto pr-1">
                         <div class="text-center py-6 text-zinc-400 text-xs flex items-center justify-center gap-2">
-                            <i class="fa-solid fa-spinner animate-spin text-amber-400"></i> Cargando subtítulos...
+                            <i class="fa-solid fa-spinner animate-spin text-emerald-400"></i> Cargando subtítulos...
                         </div>
                     </div>
                 </div>
@@ -3558,17 +3559,17 @@
                     const isExternal = tr.external ? '· Externo (.srt)' : '';
                     return `
                         <button onclick="selectCineRemoteSubtitle(${trackIdx}, '${label.replace(/'/g, "\\'")}', '${targetSid}')"
-                            class="w-full text-left p-3.5 rounded-2xl bg-white/5 hover:bg-amber-500/15 border border-white/5 hover:border-amber-500/40 transition flex items-center justify-between group">
+                            class="w-full text-left p-3.5 rounded-2xl bg-white/5 hover:bg-emerald-500/15 border border-white/5 hover:border-emerald-500/40 transition flex items-center justify-between group">
                             <div class="min-w-0 flex items-center gap-3">
-                                <div class="w-8 h-8 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center text-xs shrink-0 group-hover:bg-amber-500 group-hover:text-black transition">
+                                <div class="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center text-xs shrink-0 group-hover:bg-emerald-500 group-hover:text-black transition">
                                     <i class="fa-solid fa-closed-captioning"></i>
                                 </div>
                                 <div class="min-w-0">
-                                    <div class="text-xs font-bold text-white group-hover:text-amber-300 truncate">${label}</div>
+                                    <div class="text-xs font-bold text-white group-hover:text-emerald-300 truncate">${label}</div>
                                     <div class="text-[10px] text-zinc-400 uppercase tracking-wider">${lang} ${isExternal}</div>
                                 </div>
                             </div>
-                            <i class="fa-solid fa-chevron-right text-xs text-zinc-600 group-hover:text-amber-400 transition"></i>
+                            <i class="fa-solid fa-chevron-right text-xs text-zinc-600 group-hover:text-emerald-400 transition"></i>
                         </button>
                     `;
                 }).join('');
@@ -3865,7 +3866,7 @@
                 };
                 renderWatchPartyBanner();
                 openWatchPartyInviteModal('room');
-                showToast(`🍿 Sala ${rm.room_code || ''} abierta · Stream único listo`, 'success');
+                showToast(`Sala ${rm.room_code || ''} abierta · Stream único listo`, 'success');
             } catch (e) {
                 console.error('Error abriendo Sala:', e);
                 showToast('Error de red al abrir la Sala', 'error');
@@ -3916,7 +3917,7 @@
                 return `
                     <div class="p-3 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/5 transition flex items-center justify-between gap-3">
                         <div class="flex items-center gap-3 min-w-0">
-                            <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-500/20 to-orange-500/20 border border-amber-500/30 text-amber-300 flex items-center justify-center font-bold text-xs shrink-0">
+                            <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500/20 to-teal-500/20 border border-emerald-500/30 text-emerald-300 flex items-center justify-center font-bold text-xs shrink-0">
                                 ${_krkEsc(friendName.charAt(0).toUpperCase())}
                             </div>
                             <div class="min-w-0">
@@ -3941,7 +3942,7 @@
                             data-title="${_krkEsc(snap.title)}"
                             data-time="${snap.time}"
                             data-id="${snap.mediaId ? _krkEsc(String(snap.mediaId)) : ''}"
-                            class="px-3 py-2 rounded-xl ${wasInvited ? 'bg-white/10 border border-amber-400/40 text-amber-300' : 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-black'} font-bold text-xs transition flex items-center gap-1.5 shrink-0 shadow-md">
+                            class="px-3 py-2 rounded-xl ${wasInvited ? 'bg-white/10 border border-emerald-400/40 text-emerald-300' : 'bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-black'} font-bold text-xs transition flex items-center gap-1.5 shrink-0 shadow-md">
                             <i class="fa-solid ${wasInvited ? 'fa-check' : 'fa-paper-plane'} text-[10px]"></i>
                             <span>${wasInvited ? 'Reenviar' : 'Invitar'}</span>
                         </button>`}
@@ -3957,10 +3958,10 @@
                     ? `<button type="button" onclick="kickWatchPartyMember(this)" data-sid="${_krkEsc(m.sid)}" data-name="${_krkEsc(m.name || 'Invitado')}" class="px-2 py-0.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 text-[10px] font-bold">Expulsar</button>`
                     : '';
                 const hostBtn = (!isHostMember && !m.is_external_guest && party?.role === 'host')
-                    ? `<button type="button" onclick="transferWatchPartyHost(this)" data-sid="${_krkEsc(m.sid)}" data-name="${_krkEsc(m.name || 'Usuario')}" class="px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 text-[10px] font-bold" title="Transferir control">👑</button>`
+                    ? `<button type="button" onclick="transferWatchPartyHost(this)" data-sid="${_krkEsc(m.sid)}" data-name="${_krkEsc(m.name || 'Usuario')}" class="px-2 py-0.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 text-[10px] font-bold" title="Transferir control">👑</button>`
                     : '';
                 return `
-                    <div class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl ${isHostMember ? 'bg-amber-500/15 border border-amber-500/30' : 'bg-white/5 border border-white/10'}">
+                    <div class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl ${isHostMember ? 'bg-emerald-500/15 border border-emerald-500/30' : 'bg-white/5 border border-white/10'}">
                         <div class="flex items-center gap-2 min-w-0">
                             <span class="text-[11px] font-bold text-white truncate">${isHostMember ? '👑' : '👤'} ${_krkEsc(m.name || 'Usuario')}</span>
                             ${extBadge}
@@ -3975,10 +3976,10 @@
             const draftRoomQ = party?.quality || window._wpDraftRoomQuality || (window.currentArtPlayer?.getCurrentVideoQuality?.()) || 'original';
 
             modal.innerHTML = `
-                <div class="bg-[#141416] border border-amber-500/30 rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl max-h-[90vh] flex flex-col" onclick="event.stopPropagation()">
+                <div class="bg-[#141416] border border-emerald-500/30 rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl max-h-[90vh] flex flex-col" onclick="event.stopPropagation()">
                     <div class="flex items-center justify-between pb-3 border-b border-white/10 mb-3.5 shrink-0">
                         <div class="flex items-center gap-3">
-                            <div class="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center">
+                            <div class="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center">
                                 <i class="fa-solid fa-clapperboard text-sm"></i>
                             </div>
                             <div>
@@ -3993,21 +3994,21 @@
 
                     <div class="grid grid-cols-2 gap-1.5 p-1 bg-black/50 border border-white/10 rounded-2xl mb-4 shrink-0">
                         <button type="button" onclick="openWatchPartyInviteModal('invite')"
-                            class="py-2 px-3 rounded-xl text-xs font-black transition flex items-center justify-center gap-1.5 ${activeTab === 'invite' ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-black shadow-md' : 'text-zinc-400 hover:text-white'}">
+                            class="py-2 px-3 rounded-xl text-xs font-black transition flex items-center justify-center gap-1.5 ${activeTab === 'invite' ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-black shadow-md' : 'text-zinc-400 hover:text-white'}">
                             <i class="fa-solid fa-user-plus text-[11px]"></i>
                             <span>Invitar Amigo</span>
                         </button>
                         <button type="button" onclick="openWatchPartyInviteModal('room')"
-                            class="py-2 px-3 rounded-xl text-xs font-black transition flex items-center justify-center gap-1.5 ${activeTab === 'room' ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-black shadow-md' : 'text-zinc-400 hover:text-white'}">
+                            class="py-2 px-3 rounded-xl text-xs font-black transition flex items-center justify-center gap-1.5 ${activeTab === 'room' ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-black shadow-md' : 'text-zinc-400 hover:text-white'}">
                             <i class="fa-solid fa-users text-[11px]"></i>
                             <span>Modo Sala (3+)</span>
                         </button>
                     </div>
 
                     <div class="overflow-y-auto custom-scroll space-y-3.5 pr-1 flex-1">
-                        <div class="p-3 bg-amber-500/10 border border-amber-500/20 rounded-2xl flex items-center justify-between gap-3">
+                        <div class="p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-2xl flex items-center justify-between gap-3">
                             <div class="flex items-center gap-3 min-w-0">
-                                <i class="fa-solid fa-film text-amber-400 text-lg shrink-0"></i>
+                                <i class="fa-solid fa-film text-emerald-400 text-lg shrink-0"></i>
                                 <div class="min-w-0">
                                     <div class="text-xs font-bold text-white truncate">${_krkEsc(snap.title)}</div>
                                     <div class="text-[10px] font-mono text-zinc-400">Posición: ${formatTimeShort(snap.time)} ${snap.hlsSid ? '· ⚡ Stream HLS compartido' : '· ⚡ Direct Play'}</div>
@@ -4026,7 +4027,7 @@
                                 </p>
                             </div>
                             <button type="button" onclick="toggleWatchPartyHostControl()"
-                                class="px-3 py-1.5 rounded-xl text-[11px] font-black shrink-0 transition ${hostOnly ? 'bg-amber-500/20 border border-amber-500/40 text-amber-300' : 'bg-white/10 border border-white/15 text-zinc-300'}">
+                                class="px-3 py-1.5 rounded-xl text-[11px] font-black shrink-0 transition ${hostOnly ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300' : 'bg-white/10 border border-white/15 text-zinc-300'}">
                                 ${hostOnly ? '🔒 Activo' : '🔓 Libre'}
                             </button>
                         </div>
@@ -4096,12 +4097,12 @@
                                     Cerrar Sala para todos
                                 </button>
                             </div>` : `
-                            <div class="p-4 rounded-2xl bg-gradient-to-br from-amber-500/15 via-orange-500/10 to-transparent border border-amber-500/30 space-y-3">
+                            <div class="p-4 rounded-2xl bg-gradient-to-br from-emerald-500/15 via-teal-500/10 to-transparent border border-emerald-500/30 space-y-3">
                                 <p class="text-[11px] text-zinc-300 leading-relaxed">
                                     Publica esta sala en el <b>Radar en Vivo</b> y genera un código Cineclub para que 3 o más amigos se unan recibiendo el <b>único stream maestro</b>.
                                 </p>
                                 <button type="button" onclick="openPublicWatchPartyRoom()"
-                                    class="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-black font-black text-xs transition shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2">
+                                    class="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-black font-black text-xs transition shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2">
                                     <i class="fa-solid fa-door-open"></i>
                                     <span>Abrir Sala Cineclub</span>
                                 </button>
@@ -4114,7 +4115,7 @@
                         ` : `
                             ${party && party.role === 'host' && (party.members || []).length > 1 ? `
                             <div class="p-3 rounded-2xl bg-white/[0.03] border border-white/10 space-y-2">
-                                <div class="text-[11px] font-bold text-amber-300">Conectados contigo (${party.members.length}):</div>
+                                <div class="text-[11px] font-bold text-emerald-300">Conectados contigo (${party.members.length}):</div>
                                 <div class="flex flex-wrap gap-1.5">${membersChipsHtml}</div>
                             </div>` : ''}
                             <div class="text-xs font-bold text-zinc-300 flex items-center justify-between">
@@ -4199,7 +4200,7 @@
                 window._wpInvitedSidsForCurrentMovie.add(targetSid);
 
                 renderWatchPartyBanner();
-                showToast(`🍿 Invitación enviada a ${friendName} (entrará cuando acepte)`, 'success');
+                showToast(`Invitación enviada a ${friendName} (entrará cuando acepte)`, 'success');
                 if (btnEl) {
                     btnEl.innerHTML = '<i class="fa-solid fa-check text-[10px]"></i><span>Enviado</span>';
                 } else if (document.getElementById('watch-party-invite-modal')) {
@@ -4236,13 +4237,13 @@
             modal.id = 'incoming-watch-party-modal';
             modal.className = 'fixed inset-0 z-[10010] flex items-center justify-center bg-black/80 backdrop-blur-md animate-fade-in p-4';
             modal.innerHTML = `
-                <div class="bg-[#141416] border border-amber-500/40 rounded-3xl max-w-sm w-full p-6 text-center shadow-2xl animate-scale-up" onclick="event.stopPropagation()">
-                    <div class="w-16 h-16 rounded-2xl bg-amber-500/20 text-amber-400 mx-auto flex items-center justify-center text-3xl mb-4 border border-amber-500/30 shadow-lg shadow-amber-500/20">
-                        🍿
+                <div class="bg-[#141416] border border-emerald-500/40 rounded-3xl max-w-sm w-full p-6 text-center shadow-2xl animate-scale-up" onclick="event.stopPropagation()">
+                    <div class="w-16 h-16 rounded-2xl bg-emerald-500/20 text-emerald-400 mx-auto flex items-center justify-center text-3xl mb-4 border border-emerald-500/30 shadow-lg shadow-emerald-500/20">
+                        <i class="fa-solid fa-clapperboard text-2xl"></i>
                     </div>
-                    <div class="text-[10px] font-bold text-amber-400 uppercase tracking-widest mb-1">${payload.mode === 'room' ? 'Invitación a Sala de Cine' : 'Invitación a Watch Party'}</div>
+                    <div class="text-[10px] font-bold text-emerald-400 uppercase tracking-widest mb-1">${payload.mode === 'room' ? 'Invitación a Sala de Cine' : 'Invitación a Watch Party'}</div>
                     <h3 class="text-white text-lg font-black leading-snug mb-1">${_krkEsc(sender)} te invita a ver juntos:</h3>
-                    <p class="text-amber-200 font-bold text-sm mb-3 bg-white/5 border border-white/10 py-2.5 px-3 rounded-xl truncate">
+                    <p class="text-emerald-200 font-bold text-sm mb-3 bg-white/5 border border-white/10 py-2.5 px-3 rounded-xl truncate">
                         "${_krkEsc(payload.title || 'Película')}"
                     </p>
                     ${hasLocalVideoOpen ? `
@@ -4250,7 +4251,7 @@
                         Tienes un video abierto. Si rechazas, tu video actual seguirá intacto.
                     </p>` : '<div class="mb-3"></div>'}
                     <div class="flex gap-3">
-                        <button id="btn-accept-wp" class="flex-1 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-black font-black py-3 rounded-2xl text-xs transition shadow-lg shadow-amber-500/20 flex items-center justify-center gap-1.5">
+                        <button id="btn-accept-wp" class="flex-1 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-black font-black py-3 rounded-2xl text-xs transition shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-1.5">
                             <i class="fa-solid fa-play text-xs"></i>
                             <span>Aceptar y unirme</span>
                         </button>
@@ -4344,27 +4345,27 @@
                     <!-- Header -->
                     <div class="flex items-center justify-between pb-4 border-b border-white/10 w-full">
                         <div class="flex items-center gap-3">
-                            <div class="w-10 h-10 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center shadow-lg shadow-amber-500/10">
+                            <div class="w-10 h-10 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center shadow-lg shadow-emerald-500/10">
                                 <i class="fa-solid fa-clapperboard text-base"></i>
                             </div>
                             <div>
-                                <div class="text-xs font-black tracking-widest uppercase text-amber-400">Kraken Cine Remote</div>
+                                <div class="text-xs font-black tracking-widest uppercase text-emerald-400">Kraken Cine Remote</div>
                                 <div class="text-xs text-zinc-400 flex items-center gap-2">
                                     <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
                                     <span class="font-medium">${getDeviceDisplayName(resolvedTarget)}</span>
                                     <span class="text-zinc-600">·</span>
-                                    <span class="text-amber-400/80 font-mono text-[11px]" id="cine-remote-status-badge">En vivo</span>
+                                    <span class="text-emerald-400/80 font-mono text-[11px]" id="cine-remote-status-badge">En vivo</span>
                                 </div>
                             </div>
                         </div>
                         <div class="flex items-center gap-2">
-                            <button onclick="toggleWatchPartyChat()" class="px-3.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-amber-300 text-xs font-bold transition flex items-center gap-2 shadow-sm" title="Chat de Watch Party">
-                                <i class="fa-solid fa-comments text-amber-400"></i>
+                            <button onclick="toggleWatchPartyChat()" class="px-3.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-emerald-300 text-xs font-bold transition flex items-center gap-2 shadow-sm" title="Chat de Watch Party">
+                                <i class="fa-solid fa-comments text-emerald-400"></i>
                                 <span class="hidden sm:inline">Chat</span>
                                 <span id="krk-cine-chat-unread-badge" class="hidden w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>
                             </button>
-                            <button onclick="openWatchPartyInviteModal()" class="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500/20 to-orange-500/20 hover:from-amber-500/30 hover:to-orange-500/30 border border-amber-500/30 text-amber-300 text-xs font-bold transition flex items-center gap-2 shadow-sm" title="Ver con amigo">
-                                <i class="fa-solid fa-users text-amber-400"></i>
+                            <button onclick="openWatchPartyInviteModal()" class="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500/20 to-teal-500/20 hover:from-emerald-500/30 hover:to-teal-500/30 border border-emerald-500/30 text-emerald-300 text-xs font-bold transition flex items-center gap-2 shadow-sm" title="Ver con amigo">
+                                <i class="fa-solid fa-users text-emerald-400"></i>
                                 <span class="hidden sm:inline">Ver con amigo</span>
                             </button>
                             <button onclick="closeCineRemoteModal()" class="w-9 h-9 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition" title="Minimizar control">
@@ -4391,10 +4392,10 @@
                             <!-- Audio / Subs Badges -->
                             <div class="flex flex-wrap gap-2 mt-3 justify-center md:justify-start">
                                 <span id="cine-remote-active-audio-badge" class="px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-[11px] text-zinc-300 flex items-center gap-1.5 font-medium">
-                                    <i class="fa-solid fa-volume-high text-amber-400 text-[10px]"></i> <span id="cine-remote-audio-txt">Audio</span>
+                                    <i class="fa-solid fa-volume-high text-emerald-400 text-[10px]"></i> <span id="cine-remote-audio-txt">Audio</span>
                                 </span>
                                 <span id="cine-remote-active-sub-badge" class="px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-[11px] text-zinc-300 flex items-center gap-1.5 font-medium">
-                                    <i class="fa-solid fa-closed-captioning text-amber-400 text-[10px]"></i> <span id="cine-remote-sub-txt">Subtítulos</span>
+                                    <i class="fa-solid fa-closed-captioning text-emerald-400 text-[10px]"></i> <span id="cine-remote-sub-txt">Subtítulos</span>
                                 </span>
                             </div>
                         </div>
@@ -4408,9 +4409,9 @@
                                     ontouchstart="window.isUserDraggingCineSeek=true"
                                     oninput="document.getElementById('cine-remote-time-cur').innerText=formatTimeShort(this.value)"
                                     onchange="sendRemoteSeek(this.value); window.isUserDraggingCineSeek=false;"
-                                    class="w-full h-2.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-amber-500 hover:accent-amber-400 transition">
+                                    class="w-full h-2.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-emerald-500 hover:accent-emerald-400 transition">
                                 <div class="flex justify-between w-full text-xs font-mono text-zinc-400 mt-2">
-                                    <span id="cine-remote-time-cur" class="font-bold text-amber-400">${formatTimeShort(curSec)}</span>
+                                    <span id="cine-remote-time-cur" class="font-bold text-emerald-400">${formatTimeShort(curSec)}</span>
                                     <span id="cine-remote-time-tot">${totalSec > 0 ? formatTimeShort(totalSec) : '--:--'}</span>
                                 </div>
                             </div>
@@ -4418,26 +4419,26 @@
                             <!-- Transport buttons -->
                             <div class="flex items-center justify-center gap-4 sm:gap-6 py-1">
                                 <button onclick="cineRemoteSeekRel(-30)" class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 text-white flex flex-col items-center justify-center gap-0.5 active:scale-95 transition" title="Retroceder 30s">
-                                    <i class="fa-solid fa-angles-left text-xs text-amber-400"></i>
+                                    <i class="fa-solid fa-angles-left text-xs text-emerald-400"></i>
                                     <span class="text-[9px] font-bold text-zinc-400">30s</span>
                                 </button>
 
                                 <button onclick="cineRemoteSeekRel(-10)" class="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 text-white flex flex-col items-center justify-center gap-0.5 active:scale-95 transition" title="Retroceder 10s">
-                                    <i class="fa-solid fa-rotate-left text-sm text-amber-400"></i>
+                                    <i class="fa-solid fa-rotate-left text-sm text-emerald-400"></i>
                                     <span class="text-[9px] font-bold text-zinc-400">10s</span>
                                 </button>
 
-                                <button id="cine-remote-play-btn" onclick="toggleCineRemotePlay()" class="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-amber-400 to-amber-600 hover:from-amber-300 hover:to-amber-500 text-black shadow-[0_0_40px_rgba(245,158,11,0.5)] flex items-center justify-center text-3xl active:scale-95 transition">
+                                <button id="cine-remote-play-btn" onclick="toggleCineRemotePlay()" class="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-emerald-400 to-emerald-600 hover:from-emerald-300 hover:to-emerald-500 text-black shadow-[0_0_40px_rgba(245,158,11,0.5)] flex items-center justify-center text-3xl active:scale-95 transition">
                                     <i class="fa-solid ${isPlaying ? 'fa-pause' : 'fa-play'}"></i>
                                 </button>
 
                                 <button onclick="cineRemoteSeekRel(10)" class="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 text-white flex flex-col items-center justify-center gap-0.5 active:scale-95 transition" title="Adelantar 10s">
-                                    <i class="fa-solid fa-rotate-right text-sm text-amber-400"></i>
+                                    <i class="fa-solid fa-rotate-right text-sm text-emerald-400"></i>
                                     <span class="text-[9px] font-bold text-zinc-400">10s</span>
                                 </button>
 
                                 <button onclick="cineRemoteSeekRel(30)" class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 text-white flex flex-col items-center justify-center gap-0.5 active:scale-95 transition" title="Adelantar 30s">
-                                    <i class="fa-solid fa-angles-right text-xs text-amber-400"></i>
+                                    <i class="fa-solid fa-angles-right text-xs text-emerald-400"></i>
                                     <span class="text-[9px] font-bold text-zinc-400">30s</span>
                                 </button>
                             </div>
@@ -4449,7 +4450,7 @@
                                 </button>
                                 <input type="range" id="cine-remote-vol" min="0" max="1" step="0.05" value="${resolvedTarget.volume || 1}"
                                     oninput="sendRemoteVolume(this.value)"
-                                    class="w-full h-2 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-amber-500 hover:accent-amber-400 transition">
+                                    class="w-full h-2 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-emerald-500 hover:accent-emerald-400 transition">
                                 <button onclick="sendCommand(null, 'vol_up')" class="text-zinc-400 hover:text-white transition">
                                     <i class="fa-solid fa-volume-high text-xs"></i>
                                 </button>
@@ -4458,27 +4459,27 @@
                             <!-- Track Selection & Quick Actions -->
                             <div class="grid grid-cols-2 gap-2.5">
                                 <button onclick="openCineRemoteAudioSelector()" class="flex items-center justify-center gap-2 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl py-2.5 px-3 text-xs text-zinc-200 hover:text-white transition font-medium">
-                                    <i class="fa-solid fa-language text-amber-400"></i>
+                                    <i class="fa-solid fa-language text-emerald-400"></i>
                                     <span>Idioma / Audio</span>
                                 </button>
                                 <button onclick="openCineRemoteSubtitleSelector()" class="flex items-center justify-center gap-2 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl py-2.5 px-3 text-xs text-zinc-200 hover:text-white transition font-medium">
-                                    <i class="fa-solid fa-closed-captioning text-amber-400"></i>
+                                    <i class="fa-solid fa-closed-captioning text-emerald-400"></i>
                                     <span>Subtítulos</span>
                                 </button>
-                                <button onclick="openWatchPartyInviteModal()" class="flex items-center justify-center gap-2 bg-gradient-to-r from-amber-600/20 to-orange-600/20 hover:from-amber-600/30 hover:to-orange-600/30 border border-amber-500/40 rounded-xl py-2.5 px-3 text-xs text-amber-300 hover:text-amber-200 transition font-medium">
-                                    <i class="fa-solid fa-users text-amber-400"></i>
+                                <button onclick="openWatchPartyInviteModal()" class="flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-600/20 to-teal-600/20 hover:from-emerald-600/30 hover:to-teal-600/30 border border-emerald-500/40 rounded-xl py-2.5 px-3 text-xs text-emerald-300 hover:text-emerald-200 transition font-medium">
+                                    <i class="fa-solid fa-users text-emerald-400"></i>
                                     <span>Ver con amigo</span>
                                 </button>
                                 <button onclick="document.getElementById('${modalId}')?.remove(); showConnectModal();" class="flex items-center justify-center gap-2 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl py-2.5 px-3 text-xs text-zinc-300 hover:text-white transition font-medium">
-                                    <i class="fa-solid fa-tv text-amber-400"></i>
+                                    <i class="fa-solid fa-tv text-emerald-400"></i>
                                     <span>Cambiar pantalla</span>
                                 </button>
                             </div>
 
                             <!-- Transfer to Local Device button -->
                             <button onclick="switchToLocalVideo('${(video?.path || resolvedTarget.path || '').replace(/'/g, "\\'")}', '${(video?.title || resolvedTarget.song || '').replace(/'/g, "\\'")}')"
-                                class="w-full flex items-center justify-center gap-2 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 rounded-xl py-2.5 text-xs text-amber-300 hover:text-amber-200 transition font-semibold">
-                                <i class="fa-solid fa-mobile-screen text-amber-400"></i>
+                                class="w-full flex items-center justify-center gap-2 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 rounded-xl py-2.5 text-xs text-emerald-300 hover:text-emerald-200 transition font-semibold">
+                                <i class="fa-solid fa-mobile-screen text-emerald-400"></i>
                                 <span>Continuar viendo en este equipo (Tablet/PC)</span>
                             </button>
                         </div>
@@ -4505,14 +4506,14 @@
 
             const pill = document.createElement('div');
             pill.id = 'cine-remote-mini-pill';
-            pill.className = 'fixed bottom-20 left-4 z-[9900] bg-black/90 backdrop-blur-md border border-amber-500/40 text-white px-3.5 py-2 rounded-2xl shadow-2xl flex items-center gap-3 cursor-pointer hover:border-amber-400 transition animate-slide-up';
+            pill.className = 'fixed bottom-20 left-4 z-[9900] bg-black/90 backdrop-blur-md border border-emerald-500/40 text-white px-3.5 py-2 rounded-2xl shadow-2xl flex items-center gap-3 cursor-pointer hover:border-emerald-400 transition animate-slide-up';
             pill.onclick = () => showCineRemoteModal(window._lastCineRemoteVideo, target);
             pill.innerHTML = `
-                <div class="w-7 h-7 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center text-xs">
+                <div class="w-7 h-7 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-xs">
                     <i class="fa-solid fa-clapperboard"></i>
                 </div>
                 <div class="min-w-0 pr-2">
-                    <div class="text-[10px] text-amber-400 uppercase tracking-widest font-bold">Cine en TV</div>
+                    <div class="text-[10px] text-emerald-400 uppercase tracking-widest font-bold">Cine en TV</div>
                     <div class="text-xs font-bold text-white truncate max-w-[150px]">${_krkEsc(target.song || window._activeCineRemoteData?.title || 'Película')}</div>
                 </div>
                 <button onclick="event.stopPropagation(); this.closest('#cine-remote-mini-pill')?.remove();" class="text-zinc-500 hover:text-white text-xs pl-1">
@@ -4850,7 +4851,7 @@
                 drawer.innerHTML = `
                     <div class="p-4 border-b border-white/10 flex items-center justify-between shrink-0 bg-white/[0.02]">
                         <div class="flex items-center gap-2.5">
-                            <div class="w-8 h-8 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center text-sm border border-amber-500/30">
+                            <div class="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-sm border border-emerald-500/30">
                                 <i class="fa-solid fa-comments"></i>
                             </div>
                             <div>
@@ -4865,7 +4866,7 @@
 
                     <div id="watch-party-chat-list" class="flex-1 overflow-y-auto p-4 space-y-3 custom-scroll">
                         <div id="watch-party-empty-hint" class="text-center py-6 text-zinc-500 text-[11px]">
-                            <i class="fa-solid fa-sparkles text-amber-500/40 text-base mb-1.5 block"></i>
+                            <i class="fa-solid fa-sparkles text-emerald-500/40 text-base mb-1.5 block"></i>
                             ¡Inicia la conversación! Los mensajes aparecen en pantalla en tiempo real.
                         </div>
                     </div>
@@ -4882,8 +4883,8 @@
                     <div class="p-3 border-t border-white/10 bg-black/60 flex items-center gap-2">
                         <input type="text" id="watch-party-chat-input" placeholder="Comenta la película..."
                             onkeydown="if(event.key==='Enter') sendWatchPartyMessage()"
-                            class="flex-1 bg-white/5 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500/60 transition">
-                        <button onclick="sendWatchPartyMessage()" class="w-9 h-9 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-black flex items-center justify-center transition shadow-md shadow-amber-500/20 shrink-0">
+                            class="flex-1 bg-white/5 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500/60 transition">
+                        <button onclick="sendWatchPartyMessage()" class="w-9 h-9 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-black flex items-center justify-center transition shadow-md shadow-emerald-500/20 shrink-0">
                             <i class="fa-solid fa-paper-plane text-xs"></i>
                         </button>
                     </div>
@@ -4993,13 +4994,13 @@
 
             if (isEmoji) {
                 el.innerHTML = `
-                    <div class="bg-black/90 backdrop-blur-2xl border-2 border-amber-500/60 rounded-3xl p-4 sm:p-5 shadow-[0_15px_45px_rgba(245,158,11,0.4)] flex items-center gap-4 sm:gap-5 hover:scale-105 active:scale-95 transition-transform" onclick="toggleWatchPartyChat(true)">
+                    <div class="bg-black/90 backdrop-blur-2xl border-2 border-emerald-500/60 rounded-3xl p-4 sm:p-5 shadow-[0_15px_45px_rgba(245,158,11,0.4)] flex items-center gap-4 sm:gap-5 hover:scale-105 active:scale-95 transition-transform" onclick="toggleWatchPartyChat(true)">
                         <div class="text-5xl sm:text-6xl select-none" style="animation: emojiPopBounce 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275); filter: drop-shadow(0 8px 20px rgba(245,158,11,0.6));">
                             ${safeText}
                         </div>
                         <div class="flex flex-col pr-1">
-                            <span class="text-xs sm:text-sm font-black text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
-                                <span class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping"></span>
+                            <span class="text-xs sm:text-sm font-black text-emerald-400 uppercase tracking-wider flex items-center gap-1.5">
+                                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
                                 ${safeSender}
                             </span>
                             <span class="text-[11px] sm:text-xs text-zinc-300 font-semibold mt-0.5">Reaccionó en vivo</span>
@@ -5008,13 +5009,13 @@
                 `;
             } else {
                 el.innerHTML = `
-                    <div class="bg-black/95 backdrop-blur-2xl border-2 border-amber-500/40 rounded-3xl p-4 sm:p-5 shadow-[0_15px_45px_rgba(0,0,0,0.85)] flex items-start gap-3 sm:gap-4 min-w-0 w-[min(340px,calc(100vw-24px))] max-w-[400px] hover:scale-105 active:scale-95 transition-transform" onclick="toggleWatchPartyChat(true)">
-                        <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-br from-amber-500/30 to-orange-500/30 border border-amber-500/40 text-amber-300 flex items-center justify-center font-black text-base shadow-inner shrink-0">
+                    <div class="bg-black/95 backdrop-blur-2xl border-2 border-emerald-500/40 rounded-3xl p-4 sm:p-5 shadow-[0_15px_45px_rgba(0,0,0,0.85)] flex items-start gap-3 sm:gap-4 min-w-0 w-[min(340px,calc(100vw-24px))] max-w-[400px] hover:scale-105 active:scale-95 transition-transform" onclick="toggleWatchPartyChat(true)">
+                        <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-br from-emerald-500/30 to-teal-500/30 border border-emerald-500/40 text-emerald-300 flex items-center justify-center font-black text-base shadow-inner shrink-0">
                             ${senderInitial}
                         </div>
                         <div class="min-w-0 flex-1">
                             <div class="flex items-center justify-between gap-2 mb-1">
-                                <span class="text-xs sm:text-sm font-black text-amber-400 tracking-wide truncate">${safeSender}</span>
+                                <span class="text-xs sm:text-sm font-black text-emerald-400 tracking-wide truncate">${safeSender}</span>
                                 <span class="text-[9px] text-zinc-400 font-mono">Ahora</span>
                             </div>
                             <div class="text-xs sm:text-sm font-semibold text-white leading-relaxed break-words">${safeText}</div>
@@ -5087,7 +5088,7 @@
             if (!pill) {
                 pill = document.createElement('div');
                 pill.id = 'krk-persistent-chat-pill';
-                pill.className = 'fixed bottom-24 right-5 sm:bottom-28 sm:right-6 z-[10015] bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-400 hover:to-orange-400 text-black font-black px-4 py-2.5 rounded-full shadow-2xl shadow-amber-950/60 flex items-center gap-2.5 cursor-pointer hover:scale-105 active:scale-95 transition-all select-none border border-amber-300/40';
+                pill.className = 'fixed bottom-24 right-5 sm:bottom-28 sm:right-6 z-[10015] bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600 hover:from-emerald-400 hover:to-teal-400 text-black font-black px-4 py-2.5 rounded-full shadow-2xl shadow-emerald-950/60 flex items-center gap-2.5 cursor-pointer hover:scale-105 active:scale-95 transition-all select-none border border-emerald-300/40';
                 document.body.appendChild(pill);
             }
 
@@ -5161,12 +5162,12 @@
 
             bubble.innerHTML = `
                 <div class="flex items-baseline gap-1.5 mb-0.5 px-1">
-                    <span class="text-[10px] font-bold ${msg.isSelf ? 'text-amber-400' : 'text-zinc-400'}">${_krkEsc(msg.sender || 'Amigo')}</span>
+                    <span class="text-[10px] font-bold ${msg.isSelf ? 'text-emerald-400' : 'text-zinc-400'}">${_krkEsc(msg.sender || 'Amigo')}</span>
                     <span class="text-[9px] text-zinc-600 font-mono">${timeFormatted}</span>
                 </div>
                 <div class="max-w-[85%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed ${
                     msg.isSelf 
-                        ? 'bg-gradient-to-br from-amber-500 to-amber-600 text-black font-semibold rounded-tr-sm shadow-md shadow-amber-950/30' 
+                        ? 'bg-gradient-to-br from-emerald-500 to-emerald-600 text-black font-semibold rounded-tr-sm shadow-md shadow-emerald-950/30' 
                         : 'bg-zinc-800/90 text-white border border-white/10 rounded-tl-sm shadow-md'
                 }">
                     ${_krkEsc(msg.text || '')}
@@ -5323,16 +5324,16 @@
 
             const modal = document.createElement('div');
             modal.id = 'krk-companion-prompt-modal';
-            modal.className = 'fixed bottom-6 left-4 right-4 sm:left-auto sm:right-6 sm:w-[380px] z-[10030] bg-[#141416]/95 backdrop-blur-xl border border-amber-500/40 rounded-3xl p-5 shadow-2xl shadow-black/80 animate-slide-up select-none';
+            modal.className = 'fixed bottom-6 left-4 right-4 sm:left-auto sm:right-6 sm:w-[380px] z-[10030] bg-[#141416]/95 backdrop-blur-xl border border-emerald-500/40 rounded-3xl p-5 shadow-2xl shadow-black/80 animate-slide-up select-none';
 
             modal.innerHTML = `
                 <div class="flex items-start justify-between gap-3 mb-3">
                     <div class="flex items-center gap-3 min-w-0">
-                        <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-500/20 to-orange-500/20 border border-amber-500/30 text-amber-300 flex items-center justify-center text-xl shrink-0 shadow-inner">
-                            🍿
+                        <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-500/20 to-teal-500/20 border border-emerald-500/30 text-emerald-300 flex items-center justify-center text-xl shrink-0 shadow-inner">
+                            <i class="fa-solid fa-clapperboard text-2xl"></i>
                         </div>
                         <div class="min-w-0">
-                            <div class="text-[10px] uppercase font-bold tracking-wider text-amber-400 flex items-center gap-1.5">
+                            <div class="text-[10px] uppercase font-bold tracking-wider text-emerald-400 flex items-center gap-1.5">
                                 <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
                                 <span>Viendo en pantalla</span>
                             </div>
@@ -5340,7 +5341,7 @@
                                 ${movieTitle}
                             </div>
                             <div class="text-[10px] text-zinc-400 truncate">
-                                ${devName} ${isShared ? '· <span class="text-amber-400 font-medium">En Watch Party</span>' : ''}
+                                ${devName} ${isShared ? '· <span class="text-emerald-400 font-medium">En Watch Party</span>' : ''}
                             </div>
                         </div>
                     </div>
@@ -5355,7 +5356,7 @@
 
                 <div class="grid grid-cols-2 gap-2">
                     <button onclick="launchMobileChatCompanion('${tvPlayback.session_id}', '${(tvPlayback.song || '').replace(/'/g, "\\'")}', '${devName.replace(/'/g, "\\'")}')"
-                        class="bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-black font-black py-2.5 px-3 rounded-2xl text-xs transition flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20">
+                        class="bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-black font-black py-2.5 px-3 rounded-2xl text-xs transition flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20">
                         <i class="fa-solid fa-comments text-xs"></i>
                         <span>Modo Chat</span>
                     </button>
@@ -5395,16 +5396,16 @@
 
             const banner = document.createElement('div');
             banner.id = 'companion-chat-banner';
-            banner.className = 'fixed top-3 left-1/2 -translate-x-1/2 z-[10015] bg-black/90 backdrop-blur-md border border-amber-500/40 rounded-full px-4 py-1.5 flex items-center gap-3 text-xs shadow-2xl animate-slide-down select-none';
+            banner.className = 'fixed top-3 left-1/2 -translate-x-1/2 z-[10015] bg-black/90 backdrop-blur-md border border-emerald-500/40 rounded-full px-4 py-1.5 flex items-center gap-3 text-xs shadow-2xl animate-slide-down select-none';
 
             banner.innerHTML = `
                 <div class="flex items-center gap-2">
                     <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
-                    <span class="text-amber-400 font-bold">Segunda Pantalla:</span>
+                    <span class="text-emerald-400 font-bold">Segunda Pantalla:</span>
                     <span class="text-white font-medium truncate max-w-[140px] sm:max-w-[200px]">${movieTitle}</span>
                 </div>
                 <div class="flex items-center gap-1.5 border-l border-white/10 pl-2">
-                    <button onclick="launchMobileCineRemote('${targetSid}')" class="p-1 hover:bg-white/10 rounded-lg text-amber-300 hover:text-white transition" title="Abrir Cine Remote">
+                    <button onclick="launchMobileCineRemote('${targetSid}')" class="p-1 hover:bg-white/10 rounded-lg text-emerald-300 hover:text-white transition" title="Abrir Cine Remote">
                         <i class="fa-solid fa-gamepad text-xs"></i>
                     </button>
                     <button onclick="document.getElementById('companion-chat-banner')?.remove()" class="p-1 hover:bg-white/10 rounded-lg text-zinc-400 hover:text-white transition" title="Cerrar aviso">

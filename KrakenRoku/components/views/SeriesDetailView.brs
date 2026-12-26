@@ -1,25 +1,14 @@
 sub init()
     m.focusAnchor = m.top.findNode("focusAnchor")
     m.backdrop = m.top.findNode("backdrop")
-    m.poster = m.top.findNode("poster")
     m.titleLbl = m.top.findNode("titleLbl")
-    m.detPill0Bg = m.top.findNode("detPill0Bg")
-    m.detPill0Lbl = m.top.findNode("detPill0Lbl")
-    m.detPill1Bg = m.top.findNode("detPill1Bg")
-    m.detPill1Lbl = m.top.findNode("detPill1Lbl")
-    m.seriesCountLbl = m.top.findNode("seriesCountLbl")
     m.metaLbl = m.top.findNode("metaLbl")
     m.overviewLbl = m.top.findNode("overviewLbl")
     m.btnContBg = m.top.findNode("btnContBg")
     m.btnContIcon = m.top.findNode("btnContIcon")
     m.btnContLbl = m.top.findNode("btnContLbl")
-    m.btnAudioBg = m.top.findNode("btnAudioBg")
-    m.btnAudioIcon = m.top.findNode("btnAudioIcon")
-    m.btnAudioLbl = m.top.findNode("btnAudioLbl")
-    m.btnWlBg = m.top.findNode("btnWlBg")
-    m.btnWlLbl = m.top.findNode("btnWlLbl")
-    m.btnCloseBg = m.top.findNode("btnCloseBg")
-    m.btnCloseLbl = m.top.findNode("btnCloseLbl")
+    m.btnAudio = m.top.findNode("btnAudio")
+    m.btnWl = m.top.findNode("btnWl")
     m.seasonClip = m.top.findNode("seasonClip")
     m.seasonTrack = m.top.findNode("seasonTrack")
     m.epGrid = m.top.findNode("epGrid")
@@ -37,6 +26,9 @@ sub init()
     m.seasonsMap = {}
     m.currentEps = []
     m.resumeEp = invalid
+    m.allEps = []
+    m.keepPlace = false
+    m.posterUri = ""
     m.audioTracks = []
     m.audioPos = -1
     m.selectedAudioIdx = -1
@@ -65,51 +57,12 @@ end sub
 
 sub clearTextures()
     m.backdrop.uri = ""
-    m.poster.uri = ""
     clearSeasonShelf()
     m.epGrid.content = invalid
 end sub
 
-sub updateSeriesPills(s as object, sCnt as integer, eCnt as integer)
-    if numVal(s.vote_average) > 0
-        m.detPill0Bg.visible = true
-        m.detPill0Lbl.visible = true
-        m.detPill0Lbl.text = "★ " + Left(asStr(s.vote_average), 3)
-    else
-        m.detPill0Bg.visible = false
-        m.detPill0Lbl.visible = false
-    end if
-    yr = asStr(s.year)
-    if yr <> ""
-        m.detPill1Bg.visible = true
-        m.detPill1Lbl.visible = true
-        m.detPill1Lbl.text = yr
-        if m.detPill0Bg.visible
-            m.detPill1Bg.translation = [458, 166]
-            m.detPill1Lbl.translation = [464, 166]
-            m.seriesCountLbl.translation = [608, 166]
-        else
-            m.detPill1Bg.translation = [312, 166]
-            m.detPill1Lbl.translation = [318, 166]
-            m.seriesCountLbl.translation = [462, 166]
-        end if
-    else
-        m.detPill1Bg.visible = false
-        m.detPill1Lbl.visible = false
-        if m.detPill0Bg.visible
-            m.seriesCountLbl.translation = [462, 166]
-        else
-            m.seriesCountLbl.translation = [312, 166]
-        end if
-    end if
-
-    if sCnt > 1 and eCnt > 0
-        m.seriesCountLbl.text = sCnt.ToStr().Trim() + " temporadas  •  " + eCnt.ToStr().Trim() + " episodios"
-    else if eCnt > 0
-        m.seriesCountLbl.text = eCnt.ToStr().Trim() + " episodios"
-    else
-        m.seriesCountLbl.text = ""
-    end if
+sub updateSeriesMeta(s as object, sCnt as integer, eCnt as integer)
+    m.metaLbl.text = metaLineFor({ kind: "series", vote_average: s.vote_average, year: s.year, genres: s.genres, season_count: sCnt, episode_count: eCnt })
 end sub
 
 sub onSeriesChanged()
@@ -121,16 +74,14 @@ sub onSeriesChanged()
     m.audioPos = -1
     m.selectedAudioIdx = -1
     m.tracksMediaId = 0
-    if m.btnAudioLbl <> invalid then m.btnAudioLbl.text = "Audio: Auto"
+    m.btnAudio.label = "Audio"
+    m.btnAudio.accented = false
+    m.keepPlace = false
     if m.top.visible then m.focusAnchor.setFocus(true)
     m.titleLbl.text = cleanText(s.title)
 
-    updateSeriesPills(s, intVal(s.season_count), intVal(s.episode_count))
+    updateSeriesMeta(s, intVal(s.season_count), intVal(s.episode_count))
 
-    parts = []
-    if asStr(s.country) <> "" then parts.Push(asStr(s.country).Split(",")[0].Trim())
-    if arrCount(s.genres) > 0 then parts.Push(cleanText(s.genres.Join(" · ")))
-    m.metaLbl.text = parts.Join("  •  ")
     ov = asStr(s.overview)
     if ov <> ""
         m.overviewLbl.text = cleanText(ov)
@@ -140,11 +91,8 @@ sub onSeriesChanged()
 
     p = asStr(s.poster)
     if p = "" then p = asStr(s.path)
-    if p <> ""
-        m.poster.uri = buildSafeUrl(m.top.serverUrl, "/api/tv/poster/" + p, "hd=1")
-    else
-        m.poster.uri = "pkg:/images/poster_placeholder.png"
-    end if
+    m.posterUri = "pkg:/images/poster_placeholder.png"
+    if p <> "" then m.posterUri = buildSafeUrl(m.top.serverUrl, "/api/tv/poster/" + p, "hd=1")
     bdu = asStr(s.backdrop_url)
     if bdu <> ""
         m.backdrop.uri = bdu
@@ -155,16 +103,28 @@ sub onSeriesChanged()
         else if Left(bd, 1) = "/"
             m.backdrop.uri = "https://image.tmdb.org/t/p/w1280" + bd
         else
-            m.backdrop.uri = m.poster.uri
+            m.backdrop.uri = m.posterUri
         end if
     end if
 
     onWatchlistStateChanged()
+    m.loadingLbl.text = "Cargando episodios…"
     m.loadingLbl.visible = true
     clearSeasonShelf()
     m.epGrid.content = invalid
     updateButtons()
 
+    requestEpisodes()
+end sub
+
+sub refreshAfterPlayback()
+    m.keepPlace = true
+    requestEpisodes()
+end sub
+
+sub requestEpisodes()
+    s = m.top.seriesData
+    if s = invalid then return
     task = CreateObject("roSGNode", "KrakenApiTask")
     task.action = "episodes"
     task.payload = { path: asStr(s.path), tmdbId: intVal(s.tmdb_id) }
@@ -174,11 +134,18 @@ sub onSeriesChanged()
 end sub
 
 sub onEpisodesLoaded(event as object)
+    if m.epTask = invalid then return
+    if not m.epTask.isSameNode(event.getRoSGNode()) then return
     m.loadingLbl.visible = false
     res = event.getData()
     if res = invalid then return
-    if not boolVal(res.ok) then return
-    if res.data = invalid then return
+    if not boolVal(res.ok) or res.data = invalid
+        if not m.keepPlace
+            m.loadingLbl.text = "No se pudieron cargar los episodios: " + cleanText(res.error)
+            m.loadingLbl.visible = true
+        end if
+        return
+    end if
     d = res.data
     if asStr(d.overview) <> "" then m.overviewLbl.text = cleanText(d.overview)
     bdUrl = asStr(d.backdrop_url)
@@ -189,6 +156,8 @@ sub onEpisodesLoaded(event as object)
     m.seasonsMap = {}
     m.seasonNames = []
     items = d.items
+    m.allEps = []
+    if arrCount(items) > 0 then m.allEps = items
     if arrCount(items) > 0
         for each ep in items
             sn = "Episodios"
@@ -206,7 +175,7 @@ sub onEpisodesLoaded(event as object)
         sCnt = m.seasonNames.Count()
         eCnt = arrCount(items)
         if intVal(d.season_count) > sCnt then sCnt = intVal(d.season_count)
-        updateSeriesPills(sObj, sCnt, eCnt)
+        updateSeriesMeta(sObj, sCnt, eCnt)
     end if
 
     m.resumeEp = d.resume_episode
@@ -215,12 +184,12 @@ sub onEpisodesLoaded(event as object)
     end if
     if m.resumeEp <> invalid
         if intVal(m.resumeEp.progress_seconds) > 0
-            m.btnContLbl.text = "Reanudar: " + cleanText(m.resumeEp.title)
+            m.btnContLbl.text = "Reanudar · " + cleanText(m.resumeEp.title)
         else
-            m.btnContLbl.text = "Ver: " + cleanText(m.resumeEp.title)
+            m.btnContLbl.text = cleanText(m.resumeEp.title)
         end if
         epMid = intVal(m.resumeEp.id)
-        if epMid > 0
+        if epMid > 0 and not m.keepPlace
             m.tracksMediaId = epMid
             tTask = CreateObject("roSGNode", "KrakenApiTask")
             tTask.action = "mediaTracks"
@@ -231,9 +200,28 @@ sub onEpisodesLoaded(event as object)
         end if
     end if
 
+    if m.keepPlace
+        ' De vuelta de un episodio: misma temporada y mismo episodio.
+        m.keepPlace = false
+        if m.activeSeasonIdx >= m.seasonNames.Count() then m.activeSeasonIdx = 0
+        at = intVal(m.epGrid.itemFocused)
+        renderSeasons(m.activeSeasonIdx)
+        if m.seasonNames.Count() > 0 then renderEpisodes(m.seasonNames[m.activeSeasonIdx])
+        if at > 0 and at < m.currentEps.Count() then m.epGrid.jumpToItem = at
+        return
+    end if
+
+    ' Se abre en la temporada donde te quedaste.
     m.seasonIdx = 0
-    renderSeasons(0)
-    if m.seasonNames.Count() > 0 then renderEpisodes(m.seasonNames[0])
+    if m.resumeEp <> invalid
+        for i = 0 to m.seasonNames.Count() - 1
+            for each ep in m.seasonsMap[m.seasonNames[i]]
+                if intVal(ep.id) = intVal(m.resumeEp.id) then m.seasonIdx = i
+            end for
+        end for
+    end if
+    renderSeasons(m.seasonIdx)
+    if m.seasonNames.Count() > 0 then renderEpisodes(m.seasonNames[m.seasonIdx])
 end sub
 
 sub onTracksLoaded(event as object)
@@ -249,22 +237,17 @@ sub onTracksLoaded(event as object)
 end sub
 
 sub updateAudioButtonText()
-    if m.btnAudioLbl = invalid then return
-    cnt = m.audioTracks.Count()
-    if m.audioPos < 0 or m.audioPos >= cnt
+    if m.audioPos < 0 or m.audioPos >= m.audioTracks.Count()
         m.selectedAudioIdx = -1
-        if cnt > 1
-            m.btnAudioLbl.text = "Audio: Auto (" + cnt.ToStr().Trim() + ")"
-        else
-            m.btnAudioLbl.text = "Audio: Auto"
-        end if
+        m.btnAudio.label = "Audio"
     else
         trk = m.audioTracks[m.audioPos]
-        m.selectedAudioIdx = intVal(trk.index)
-        lbl = cleanText(trk.title)
-        if Len(lbl) > 20 then lbl = Left(lbl, 19) + "…"
-        m.btnAudioLbl.text = lbl
+        m.selectedAudioIdx = m.audioPos
+        lbl = cleanText(trk.language)
+        if lbl = "" then lbl = cleanText(trk.title)
+        m.btnAudio.label = lbl
     end if
+    m.btnAudio.accented = (m.selectedAudioIdx >= 0)
 end sub
 
 sub cycleAudioSelection()
@@ -277,12 +260,9 @@ sub cycleAudioSelection()
 end sub
 
 sub onWatchlistStateChanged()
-    if m.btnWlLbl = invalid then return
-    if boolVal(m.top.inWatchlist)
-        m.btnWlLbl.text = "En Por ver"
-    else
-        m.btnWlLbl.text = "+ Por ver"
-    end if
+    inList = boolVal(m.top.inWatchlist)
+    m.btnWl.accented = inList
+    if inList then m.btnWl.icon = "ic_check" else m.btnWl.icon = "ic_plus"
     updateButtons()
 end sub
 
@@ -296,7 +276,7 @@ sub triggerToggleWatchlist()
     if p = "" then return
     task = CreateObject("roSGNode", "KrakenApiTask")
     task.action = "toggleWatchlist"
-    task.payload = { itemKey: p, mediaPath: p }
+    task.payload = { itemKey: watchlistKeyFor({ kind: "series", path: p }), mediaPath: p }
     task.observeField("response", "onWatchlistToggled")
     m.wlTask = task
     task.control = "RUN"
@@ -376,7 +356,7 @@ sub renderEpisodes(seasonName as string)
                 node.hdposterurl = buildSafeUrl(m.top.serverUrl, "/api/tv/poster/" + thumb, "hd=1")
             end if
         else
-            node.hdposterurl = m.poster.uri
+            node.hdposterurl = m.posterUri
         end if
         durTxt = ""
         durSec = intVal(ep.duration_seconds)
@@ -403,46 +383,17 @@ sub onEpSelected(event as object)
     if idx < 0 or idx >= m.currentEps.Count() then return
     ep = m.currentEps[idx]
     startSec = intVal(ep.progress_seconds)
-    m.top.playRequest = { video: ep, startSeconds: startSec, audioIdx: m.selectedAudioIdx }
+    epDur = intVal(ep.duration_seconds)
+    if epDur > 60 and startSec >= epDur * 0.93 then startSec = 0
+    m.top.playRequest = { video: ep, startSeconds: startSec, audioIdx: m.selectedAudioIdx, queue: m.allEps }
 end sub
 
 sub updateButtons()
-    if m.focusArea = 0 and m.btnIdx = 0
-        m.btnContBg.blendColor = "0xFFFFFFFF"
-    else
-        m.btnContBg.blendColor = "0x10B981FF"
-    end if
-    m.btnContLbl.color = "0x05070BFF"
-    m.btnContIcon.blendColor = "0x05070BFF"
-
-    if m.focusArea = 0 and m.btnIdx = 1
-        m.btnAudioBg.blendColor = "0xFFFFFFFF"
-        m.btnAudioLbl.color = "0x05070BFF"
-        m.btnAudioIcon.blendColor = "0x05070BFF"
-    else
-        m.btnAudioBg.blendColor = "0x1E293BD8"
-        m.btnAudioLbl.color = "0xFFFFFFFF"
-        m.btnAudioIcon.blendColor = "0x34D399FF"
-    end if
-
-    if m.focusArea = 0 and m.btnIdx = 2
-        m.btnWlBg.blendColor = "0xFFFFFFFF"
-        m.btnWlLbl.color = "0x05070BFF"
-    else if boolVal(m.top.inWatchlist)
-        m.btnWlBg.blendColor = "0xF59E0B55"
-        m.btnWlLbl.color = "0xFDE68AFF"
-    else
-        m.btnWlBg.blendColor = "0x1E293BD8"
-        m.btnWlLbl.color = "0xFFFFFFFF"
-    end if
-
-    if m.focusArea = 0 and m.btnIdx = 3
-        m.btnCloseBg.blendColor = "0xFFFFFFFF"
-        m.btnCloseLbl.color = "0x05070BFF"
-    else
-        m.btnCloseBg.blendColor = "0x1E293BD8"
-        m.btnCloseLbl.color = "0xFFFFFFFF"
-    end if
+    f = -1
+    if m.focusArea = 0 then f = m.btnIdx
+    if f = 0 then m.btnContBg.blendColor = "0xFFFFFFFF" else m.btnContBg.blendColor = "0x34D399FF"
+    m.btnAudio.focused = (f = 1)
+    m.btnWl.focused = (f = 2)
 end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
@@ -458,7 +409,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
             updateButtons()
             return true
         else if key = "right"
-            if m.btnIdx < 3 then m.btnIdx = m.btnIdx + 1
+            if m.btnIdx < 2 then m.btnIdx = m.btnIdx + 1
             updateButtons()
             return true
         else if key = "up"
@@ -477,20 +428,18 @@ function onKeyEvent(key as string, press as boolean) as boolean
             return true
         else if key = "play"
             if m.resumeEp <> invalid
-                m.top.playRequest = { video: m.resumeEp, startSeconds: intVal(m.resumeEp.progress_seconds), audioIdx: m.selectedAudioIdx }
+                m.top.playRequest = { video: m.resumeEp, startSeconds: intVal(m.resumeEp.progress_seconds), audioIdx: m.selectedAudioIdx, queue: m.allEps }
             end if
             return true
         else if key = "OK"
             if m.btnIdx = 0
                 if m.resumeEp <> invalid
-                    m.top.playRequest = { video: m.resumeEp, startSeconds: intVal(m.resumeEp.progress_seconds), audioIdx: m.selectedAudioIdx }
+                    m.top.playRequest = { video: m.resumeEp, startSeconds: intVal(m.resumeEp.progress_seconds), audioIdx: m.selectedAudioIdx, queue: m.allEps }
                 end if
             else if m.btnIdx = 1
                 cycleAudioSelection()
             else if m.btnIdx = 2
                 triggerToggleWatchlist()
-            else if m.btnIdx = 3
-                m.top.closeRequested = true
             end if
             return true
         end if

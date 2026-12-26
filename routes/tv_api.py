@@ -12,11 +12,11 @@ import unicodedata
 import requests
 
 from urllib.parse import quote
-from flask import Blueprint, jsonify, request, send_file
+from flask import Blueprint, jsonify, make_response, request, send_file
 from PIL import Image
 
 import config
-from routes.api import caratula, get_master_pin, _get_token_expiry_status
+from routes.api import caratula, _check_header_master_pin, _get_token_expiry_status
 from services.auth import get_user_from_request
 from services.database import get_db
 from services.video_tagger import is_kid_safe_video
@@ -25,7 +25,44 @@ tv_bp = Blueprint("tv_api", __name__)
 
 # Semáforo para limitar decodificación/extracción concurrente de carátulas y evitar sobrecarga de disco/RAM
 _COVER_EXTRACT_SEM = threading.BoundedSemaphore(4)
-_TV_NO_COVER_CACHE = set()
+
+
+def _source_stamp(response):
+    """
+    Fecha exacta del original que devuelve caratula(), o None si no la trae.
+    Last-Modified solo llega al segundo; el ETag de send_file empieza por la fecha con decimales.
+    """
+    stamp = getattr(response, "last_modified", None)
+    if not stamp:
+        return None
+    seconds = stamp.timestamp()
+    try:
+        exact = float((response.get_etag()[0] or "").split("-")[0])
+        if abs(exact - seconds) < 2:
+            return exact
+    except (TypeError, ValueError):
+        pass
+    return seconds
+
+
+def _derivative_is_current(cache_path, stamp):
+    """La copia reducida lleva la misma fecha que su original: si cambia la portada, deja de valer."""
+    try:
+        return stamp is not None and abs(os.path.getmtime(cache_path) - stamp) < 0.001
+    except OSError:
+        return False
+
+
+def _send_derivative(cache_path, stamp=None):
+    if stamp is not None:
+        try:
+            os.utime(cache_path, (stamp, stamp))
+        except OSError:
+            pass
+    response = send_file(cache_path, mimetype="image/jpeg", conditional=True, max_age=600)
+    response.headers["Cache-Control"] = "public, max-age=600, must-revalidate"
+    return response
+
 
 
 def _norm_search_text(value):
@@ -196,7 +233,7 @@ def _tv_user_context(conn):
         if isinstance(jbody, dict):
             body_kid = jbody.get("kid") in (True, 1, "1", "true", "yes")
     kid_mode = bool(user["is_kid_mode"]) or request.args.get("kid") in ("1", "true", "yes") or body_kid
-    has_pin = (request.headers.get("X-Master-Pin") == get_master_pin()) and not kid_mode
+    has_pin = _check_header_master_pin(request.headers.get("X-Master-Pin")) and not kid_mode
     return user["email"], kid_mode, has_pin
 
 
@@ -668,7 +705,7 @@ def tv_series_episodes():
                 ep_num = int(alt_match.group(1)) if alt_match else None
 
             progress_sec = row["progress_seconds"] or 0
-            dur_sec = row["duration_seconds"] or row["duration_sec"] or 0
+            dur_sec = row["duration_sec"] or row["duration_seconds"] or 0
             is_finished = bool(row["is_finished"])
             last_watched = row["last_watched"] or 0
 
@@ -778,12 +815,14 @@ def tv_poster(filename):
     suffix = "_hd.jpg" if is_hd else ".jpg"
     cache_dir = os.path.join(config.THUMBNAILS_FOLDER, "tv_cache")
     cache_path = os.path.join(cache_dir, hashlib.sha256(decoded.encode("utf-8", errors="ignore")).hexdigest() + suffix)
-    if os.path.isfile(cache_path):
-        return send_file(cache_path, mimetype="image/jpeg", conditional=True, max_age=31536000)
-
-    source = caratula(decoded)
+    source = make_response(caratula(decoded))
     if source.status_code != 200:
-        return source
+        # Original no disponible ahora (disco dormido): vale la copia que haya
+        return _send_derivative(cache_path) if os.path.isfile(cache_path) else source
+    stamp = _source_stamp(source)
+    if _derivative_is_current(cache_path, stamp):
+        source.close()
+        return _send_derivative(cache_path)
     try:
         source.direct_passthrough = False
         raw_image = source.get_data()
@@ -795,9 +834,7 @@ def tv_poster(filename):
             canvas = Image.new("RGB", target_size, (12, 18, 17))
             canvas.paste(image, ((target_size[0] - image.width) // 2, (target_size[1] - image.height) // 2))
             canvas.save(cache_path, "JPEG", quality=86 if is_hd else 82, optimize=True)
-        response = send_file(cache_path, mimetype="image/jpeg", conditional=True, max_age=31536000)
-        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-        return response
+        return _send_derivative(cache_path, stamp)
     except Exception:
         return source
 
@@ -808,12 +845,14 @@ def tv_thumbnail(filename):
     decoded = filename.lstrip("/\\")
     cache_dir = os.path.join(config.THUMBNAILS_FOLDER, "tv_thumbs")
     cache_path = os.path.join(cache_dir, hashlib.sha256(decoded.encode("utf-8", errors="ignore")).hexdigest() + ".jpg")
-    if os.path.isfile(cache_path):
-        return send_file(cache_path, mimetype="image/jpeg", conditional=True, max_age=31536000)
-
-    source = caratula(decoded)
+    source = make_response(caratula(decoded))
     if source.status_code != 200:
-        return source
+        # Original no disponible ahora (disco dormido): vale la copia que haya
+        return _send_derivative(cache_path) if os.path.isfile(cache_path) else source
+    stamp = _source_stamp(source)
+    if _derivative_is_current(cache_path, stamp):
+        source.close()
+        return _send_derivative(cache_path)
     try:
         source.direct_passthrough = False
         raw_image = source.get_data()
@@ -830,9 +869,7 @@ def tv_thumbnail(filename):
             top = (new_h - target_h) // 2
             image = image.crop((left, top, left + target_w, top + target_h))
             image.save(cache_path, "JPEG", quality=82, optimize=True)
-        response = send_file(cache_path, mimetype="image/jpeg", conditional=True, max_age=31536000)
-        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-        return response
+        return _send_derivative(cache_path, stamp)
     except Exception:
         return source
 
@@ -1093,65 +1130,16 @@ def tv_music_playlist_page(playlist_id):
 def tv_music_cover(filename):
     """Serve a cached square derivative of a cover for the TV music catalog."""
     decoded = filename.replace("\\", "/").strip("/")
-    norm_key = decoded.casefold()
-    if norm_key in _TV_NO_COVER_CACHE:
-        from flask import Response
-        resp = Response(b"", status=404, mimetype="text/plain")
-        resp.headers["Cache-Control"] = "public, max-age=3600"
-        return resp
-
-    cache_dir = os.path.join(config.THUMBNAILS_FOLDER, "tv_music_cache")
-    cache_path = os.path.join(cache_dir, hashlib.sha256(decoded.encode("utf-8", errors="ignore")).hexdigest() + ".jpg")
-    if os.path.isfile(cache_path):
-        return send_file(cache_path, mimetype="image/jpeg", conditional=True, max_age=31536000)
-
-    # Si ya existe en audio_cache (360x360 JPEG pregenerado por caratula), servirlo directo sin re-encodificar con PIL
-    audio_cache_dir = os.path.join(config.THUMBNAILS_FOLDER, "audio_cache")
-    audio_hash = hashlib.md5(norm_key.encode("utf-8", errors="ignore")).hexdigest()
-    cached_audio_thumb = os.path.join(audio_cache_dir, f"{audio_hash}.jpg")
-    if os.path.isfile(cached_audio_thumb):
-        response = send_file(cached_audio_thumb, mimetype="image/jpeg", conditional=True, max_age=31536000)
-        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-        return response
-
+    # caratula() ya guarda en disco la portada a 360 px y recuerda cuáles no tienen;
+    # una segunda copia aquí era la que dejaba a las TVs con la portada vieja.
+    audio_hash = hashlib.md5(decoded.lower().encode("utf-8", errors="ignore")).hexdigest()
+    cached = os.path.join(config.THUMBNAILS_FOLDER, "audio_cache", f"{audio_hash}.jpg")
+    if os.path.isfile(cached):
+        return _send_derivative(cached)
     with _COVER_EXTRACT_SEM:
-        if os.path.isfile(cache_path):
-            return send_file(cache_path, mimetype="image/jpeg", conditional=True, max_age=31536000)
-        if os.path.isfile(cached_audio_thumb):
-            return send_file(cached_audio_thumb, mimetype="image/jpeg", conditional=True, max_age=31536000)
-
-        source = caratula(decoded)
-        if source.status_code != 200:
-            if len(_TV_NO_COVER_CACHE) < 30000:
-                _TV_NO_COVER_CACHE.add(norm_key)
-            return source
-
-        # Si caratula() acaba de guardar cached_audio_thumb (360x360), servirlo sin volver a procesar con PIL
-        if os.path.isfile(cached_audio_thumb):
-            try:
-                source.close()
-            except Exception:
-                pass
-            response = send_file(cached_audio_thumb, mimetype="image/jpeg", conditional=True, max_age=31536000)
-            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-            return response
-
-        try:
-            source.direct_passthrough = False
-            raw_image = source.get_data()
-            source.close()
-            os.makedirs(cache_dir, exist_ok=True)
-            with Image.open(io.BytesIO(raw_image)) as image:
-                image = image.convert("RGB")
-                image.thumbnail((240, 240), Image.Resampling.BILINEAR)
-                canvas = Image.new("RGB", (240, 240), (12, 18, 17))
-                canvas.paste(image, ((240 - image.width) // 2, (240 - image.height) // 2))
-                canvas.save(cache_path, "JPEG", quality=80)
-            response = send_file(cache_path, mimetype="image/jpeg", conditional=True, max_age=31536000)
-            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-            return response
-        except Exception:
-            return source
+        source = make_response(caratula(decoded))
+    source.headers["Cache-Control"] = "public, max-age=600, must-revalidate" if source.status_code == 200 else "public, max-age=300"
+    return source
 
 
 @tv_bp.route("/api/tv/music/stream/<int:media_id>")
@@ -1367,6 +1355,7 @@ def _resolve_qr_base_url():
 
 @tv_bp.route("/api/tv/qr/init", methods=["POST"])
 def tv_qr_init():
+    from routes.api import _get_client_ip
     _clean_expired_qrs()
     alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     with _TV_QR_LOCK:
@@ -1378,6 +1367,7 @@ def tv_qr_init():
             "status": "pending",
             "user_data": None,
             "poll_token": poll_token,
+            "client_ip": _get_client_ip(),
             "expires": time.time() + 300
         }
 
@@ -1411,8 +1401,15 @@ def tv_qr_poll():
             _record_failed_attempt(f"tvqr:{client_ip}")
             return jsonify({"status": "expired"}), 404
 
+        # El código se ve en pantalla: no basta para recibir la sesión. Hace falta el poll_token que solo
+        # conoce la pantalla que lo pidió. Las apps instaladas antes de este cambio no lo envían, así que
+        # sin él solo se acepta la misma IP que generó el código.
         expected_poll = data.get("poll_token") or ""
-        if req_poll_token and expected_poll and not secrets.compare_digest(req_poll_token, expected_poll):
+        if req_poll_token:
+            poll_ok = bool(expected_poll) and secrets.compare_digest(req_poll_token.encode(), expected_poll.encode())
+        else:
+            poll_ok = bool(client_ip) and client_ip == data.get("client_ip")
+        if not poll_ok:
             _record_failed_attempt(f"tvqr:{client_ip}")
             return jsonify({"status": "forbidden"}), 403
 

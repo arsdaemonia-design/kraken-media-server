@@ -2,11 +2,12 @@
 <component name="SeriesDetailView" extends="Group">
     <interface>
         <field id="serverUrl" type="string" />
-        <field id="seriesData" type="assocarray" onChange="onSeriesChanged" />
+        <field id="seriesData" type="assocarray" alwaysNotify="true" onChange="onSeriesChanged" />
         <field id="inWatchlist" type="boolean" value="false" onChange="onWatchlistStateChanged" />
         <field id="watchlistChanged" type="assocarray" alwaysNotify="true" />
         <field id="playRequest" type="assocarray" alwaysNotify="true" />
         <field id="closeRequested" type="boolean" alwaysNotify="true" />
+        <function name="refreshAfterPlayback" />
         <function name="clearTextures" />
         <function name="focusView" />
     </interface>
@@ -15,72 +16,22 @@
     <children>
         <Rectangle width="1920" height="1080" color="0x05070BFF" />
         <Group id="focusAnchor" focusable="true" />
-
-        <Poster id="backdrop" width="1920" height="500" translation="[0, 0]" loadWidth="1280" loadHeight="720" loadDisplayMode="scaleToZoom" />
-        <Poster uri="pkg:/images/hero_grad_h.png" width="1500" height="500" translation="[0, 0]" />
-        <Poster uri="pkg:/images/hero_grad_v.png" width="1920" height="500" translation="[0, 0]" />
-
-        <Poster id="posterBorder" uri="pkg:/images/poster_border_208x308.png" width="196" height="292" translation="[88, 72]" />
-        <Rectangle width="188" height="284" translation="[92, 76]" color="0x0F172AFF" />
-        <Poster id="poster" width="188" height="284" translation="[92, 76]" loadWidth="188" loadHeight="284" loadDisplayMode="scaleToFit" loadingBitmapUri="pkg:/images/poster_placeholder.png" failedBitmapUri="pkg:/images/poster_placeholder.png" />
-
-        <Rectangle width="4" height="18" translation="[312, 78]" color="0x34D399FF" />
-        <Label id="eyebrowLbl" width="600" height="24" translation="[324, 75]" color="0x34D399FF" text="SERIE">
-            <Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="14" />
-        </Label>
-        <Label id="titleLbl" width="1480" height="56" translation="[312, 102]" color="0xFFFFFFFF" maxLines="1" ellipsizeOnBoundary="true">
-            <Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="42" />
-        </Label>
-
-        <Poster id="detPill0Bg" uri="pkg:/images/frost_pill_136x34.png" width="136" height="32" translation="[312, 166]" blendColor="0x0F172AD8" visible="false" />
-        <Label id="detPill0Lbl" width="124" height="32" translation="[318, 166]" horizAlign="center" vertAlign="center" color="0xFDE68AFF" maxLines="1" visible="false">
-            <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="15" />
-        </Label>
-        <Poster id="detPill1Bg" uri="pkg:/images/frost_pill_136x34.png" width="136" height="32" translation="[458, 166]" blendColor="0x0F172AD8" visible="false" />
-        <Label id="detPill1Lbl" width="124" height="32" translation="[464, 166]" horizAlign="center" vertAlign="center" color="0xE2E8F0FF" maxLines="1" visible="false">
-            <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="15" />
-        </Label>
-        <Label id="seriesCountLbl" width="520" height="32" translation="[608, 166]" vertAlign="center" color="0x34D399FF" maxLines="1" text="">
-            <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="16" />
-        </Label>
-
-        <Label id="metaLbl" width="1460" height="26" translation="[312, 206]" color="0xCBD5E1FF" maxLines="1">
-            <Font role="font" uri="pkg:/fonts/Inter-Regular.ttf" size="17" />
-        </Label>
-
-        <Poster id="frostBodyPanel" uri="pkg:/images/frost_panel_1728x156.png" width="1490" height="72" translation="[312, 238]" />
-        <Label id="overviewLbl" width="1446" height="54" translation="[334, 247]" wrap="true" maxLines="2" color="0xE2E8F0FF">
-            <Font role="font" uri="pkg:/fonts/Inter-Regular.ttf" size="17" />
-        </Label>
-
-        <Poster id="btnContBg" uri="pkg:/images/btn_320x48.png" width="320" height="50" translation="[312, 326]" blendColor="0x10B981FF" />
-        <Poster id="btnContIcon" uri="pkg:/images/ic_play.png" width="18" height="18" translation="[332, 342]" blendColor="0x05070BFF" />
-        <Label id="btnContLbl" width="268" height="50" translation="[354, 326]" horizAlign="center" vertAlign="center" color="0x05070BFF" text="Reproducir" maxLines="1" ellipsizeOnBoundary="true">
-            <Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="17" />
-        </Label>
-
-        <Poster id="btnAudioBg" uri="pkg:/images/btn_240x48.png" width="230" height="50" translation="[648, 326]" blendColor="0x1E293BD8" />
-        <Poster id="btnAudioIcon" uri="pkg:/images/ic_audio.png" width="20" height="20" translation="[668, 341]" blendColor="0x34D399FF" />
-        <Label id="btnAudioLbl" width="176" height="50" translation="[692, 326]" horizAlign="center" vertAlign="center" color="0xFFFFFFFF" text="Audio: Auto" maxLines="1" ellipsizeOnBoundary="true">
-            <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="16" />
-        </Label>
-
-        <Poster id="btnWlBg" uri="pkg:/images/btn_190x48.png" width="184" height="50" translation="[894, 326]" blendColor="0x1E293BD8" />
-        <Label id="btnWlLbl" width="184" height="50" translation="[894, 326]" horizAlign="center" vertAlign="center" color="0xFFFFFFFF" text="+ Por ver">
-            <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="17" />
-        </Label>
-
-        <Poster id="btnCloseBg" uri="pkg:/images/btn_170x48.png" width="150" height="50" translation="[1094, 326]" blendColor="0x1E293BD8" />
-        <Label id="btnCloseLbl" width="150" height="50" translation="[1094, 326]" horizAlign="center" vertAlign="center" color="0xFFFFFFFF" text="Cerrar">
-            <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="17" />
-        </Label>
-
-        <Group id="seasonClip" translation="[92, 412]" clippingRect="[0, 0, 1736, 48]">
+        <Poster id="backdrop" width="1920" height="1080" loadWidth="1280" loadHeight="720" loadDisplayMode="scaleToZoom" />
+        <Poster uri="pkg:/images/page_shade.png" width="1920" height="1080" />
+        <Label id="titleLbl" width="1500" height="66" translation="[96, 62]" color="0xFFFFFFFF" maxLines="1" ellipsizeOnBoundary="true"><Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="48" /></Label>
+        <Label id="metaLbl" width="1500" height="28" translation="[96, 136]" color="0xCBD5E1FF" maxLines="1"><Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="19" /></Label>
+        <Label id="overviewLbl" width="1000" height="86" translation="[96, 176]" color="0xE2E8F0FF" wrap="true" maxLines="3"><Font role="font" uri="pkg:/fonts/Inter-Regular.ttf" size="20" /></Label>
+        <Poster id="btnContBg" uri="pkg:/images/btn_300x64.png" width="300" height="64" translation="[96, 286]" blendColor="0xFFFFFFFF" />
+        <Poster id="btnContIcon" uri="pkg:/images/ic_play.png" width="22" height="22" translation="[120, 307]" blendColor="0x05070BFF" />
+        <Label id="btnContLbl" width="234" height="64" translation="[150, 286]" color="0x05070BFF" vertAlign="center" maxLines="1" ellipsizeOnBoundary="true" text="Reproducir"><Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="19" /></Label>
+        <RoundButton id="btnAudio" icon="ic_audio" label="Audio" translation="[448, 286]" />
+        <RoundButton id="btnWl" icon="ic_plus" label="Por ver" translation="[576, 286]" />
+        <Group id="seasonClip" translation="[96, 412]" clippingRect="[0, 0, 1736, 48]">
             <Group id="seasonTrack" translation="[0, 0]" />
         </Group>
-        <MarkupGrid id="epGrid" translation="[92, 478]" itemComponentName="EpisodeItem" numColumns="1" numRows="4" itemSize="[1440, 122]" itemSpacing="[0, 10]" vertFocusAnimationStyle="floatingFocus" horizFocusAnimationStyle="floatingFocus" drawFocusFeedback="false" />
+        <MarkupGrid id="epGrid" translation="[96, 478]" itemComponentName="EpisodeItem" numColumns="1" numRows="4" itemSize="[1440, 122]" itemSpacing="[0, 10]" vertFocusAnimationStyle="floatingFocus" horizFocusAnimationStyle="floatingFocus" drawFocusFeedback="false" />
 
-        <Label id="loadingLbl" width="1440" height="60" translation="[92, 540]" color="0x9CA3AFFF" text="Cargando episodios…" visible="false">
+        <Label id="loadingLbl" width="1440" height="60" translation="[96, 540]" color="0x9CA3AFFF" text="Cargando episodios…" visible="false">
             <Font role="font" uri="pkg:/fonts/Inter-Regular.ttf" size="24" />
         </Label>
     </children>

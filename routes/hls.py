@@ -56,6 +56,17 @@ def _write_virtual_vod_playlist(session_dir, video_duration, seg_ext='ts', hls_s
     return total_segs
 
 
+def _encoder_head(session):
+    """Último segmento seguido ya escrito desde donde arrancó FFmpeg (recuerda dónde iba)."""
+    base = int(session.get('current_seg_base', 0))
+    head = max(base - 1, int(session.get('encoder_head', -1))) if session.get('encoder_head_base') == base else base - 1
+    ext = session.get('seg_ext', 'ts')
+    while os.path.isfile(os.path.join(session['path'], f"seg_{head + 1:05d}.{ext}")):
+        head += 1
+    session['encoder_head'], session['encoder_head_base'] = head, base
+    return head
+
+
 def _wait_virtual_vod_segment(process, session_dir, seg_index, seg_ext='ts', hls_segment_type='mpegts', timeout_seconds=18.0, log_prefix='[HLS VOD]'):
     """Espera a que FFmpeg termine de escribir el segmento inicial seg_XXXXX."""
     import time as _time
@@ -488,27 +499,15 @@ def _serve_embedded_subtitle_fmt(sub_index, out_ext, ffmpeg_fmt, mime_type, norm
         except Exception as e:
             return f"DB error: {e}", 500
     elif video_path:
-        from routes.api import get_master_pin, _is_request_superadmin, _is_direct_local_request
+        from routes.media import _authorize_media_access
         video_path = unquote(video_path).lstrip('/\\')
         try:
             utils.validar_path(video_path)
         except ValueError:
             return "Ruta inválida", 403
-        try:
-            from services.database import get_db
-            conn = get_db()
-            row = conn.execute(
-                "SELECT is_adult, is_hidden FROM media WHERE rel_path = ? OR rel_path = ?",
-                (video_path.replace('\\', '/'), video_path),
-            ).fetchone()
-            conn.close()
-            if row and (bool(row['is_adult']) or bool(row['is_hidden'])):
-                has_pin = request.headers.get('X-Master-Pin') == get_master_pin()
-                is_direct = _is_direct_local_request() and not request.headers.get('Authorization')
-                if not (has_pin or _is_request_superadmin() or is_direct):
-                    return "Acceso denegado", 403
-        except Exception:
-            pass
+        allowed, err_resp = _authorize_media_access(video_path, require_login=False)
+        if not allowed:
+            return err_resp
     else:
         return "Missing parameters", 400
 
@@ -909,13 +908,8 @@ def play_hls():
     # --- Fallback legacy: por file path (protegido contra path traversal y +18/privado) ---
     elif video_path:
         import utils
-        from routes.api import (
-            _has_valid_master_pin,
-            _is_request_superadmin,
-            _is_direct_local_request,
-            _require_authenticated_or_local,
-            _get_client_ip,
-        )
+        from routes.api import _require_authenticated_or_local, _get_client_ip
+        from routes.media import _authorize_media_access, canonical_rel_path, find_media_rows
         from services.auth import get_user_from_request
 
         auth_ok, auth_err = _require_authenticated_or_local()
@@ -923,7 +917,7 @@ def play_hls():
             return auth_err
 
         video_path = unquote(video_path).lstrip('/\\')
-        norm_vp = video_path.replace('\\', '/').lower().strip('/')
+        norm_vp = canonical_rel_path(video_path).lower()
         req_email = (get_user_from_request(request) or '').strip().lower()
         req_ip = _get_client_ip()
         if (
@@ -935,25 +929,23 @@ def play_hls():
             utils.validar_path(video_path)
         except ValueError:
             return jsonify({"error": "Ruta inválida"}), 403
+        allowed, err_resp = _authorize_media_access(video_path)
+        if not allowed:
+            return jsonify({"error": err_resp[0]}), err_resp[1]
         try:
             from services.database import get_db
             conn = get_db()
-            row = conn.execute(
-                "SELECT id, duration_sec, is_adult, is_hidden, title, tmdb_title FROM media WHERE rel_path = ? OR rel_path = ?",
-                (video_path.replace('\\', '/'), video_path),
-            ).fetchone()
-            conn.close()
-            if row:
-                if bool(row['is_adult']) or bool(row['is_hidden']):
-                    is_direct = _is_direct_local_request() and not request.headers.get('Authorization')
-                    if not (_has_valid_master_pin() or _is_request_superadmin() or is_direct):
-                        return jsonify({"error": "Se requiere autorización para este contenido"}), 403
-                video_duration = row['duration_sec'] or 0
-                media_title = (row['tmdb_title'] or row['title'] or '').strip()
+            try:
+                rows = find_media_rows(conn, video_path)
+            finally:
+                conn.close()
+            if rows:
+                video_duration = rows[0]['duration_sec'] or 0
+                media_title = (rows[0]['tmdb_title'] or rows[0]['title'] or '').strip()
                 if not media_id:
-                    media_id = row['id']
-        except Exception:
-            pass
+                    media_id = rows[0]['id']
+        except Exception as e:
+            print(f"⚠️ No se pudo leer la ficha de {video_path}: {e}")
     else:
         return jsonify({"error": "Missing id+token or file parameter"}), 400
 
@@ -1274,7 +1266,8 @@ def hls_status():
     segment_count = len(segment_files)
     ready = segment_count >= (1 if is_vv else 2)
 
-    return jsonify({"ready": ready, "segments": segment_count, "alive": alive, "virtual_vod": is_vv})
+    # FFmpeg termina antes que la película: la sesión sigue siendo válida aunque el proceso ya no viva.
+    return jsonify({"ready": ready, "segments": segment_count, "alive": alive, "session": True, "virtual_vod": is_vv})
 
 
 @hls_bp.route('/api/hls/stop', methods=['POST'])
@@ -1386,7 +1379,9 @@ def serve_hls_segment(session_id, filename):
                 proc = session.get('process')
                 cur_base = int(session.get('current_seg_base', 0))
                 alive = bool(proc and proc.poll() is None)
-                if alive and cur_base <= req_seg <= cur_base + 5:
+                # Esperar si FFmpeg está a punto de llegar. Se mide desde donde va, no desde donde empezó:
+                # si no, pedir el siguiente trozo mataba y reiniciaba la conversión (tirones).
+                if alive and cur_base <= req_seg <= max(cur_base, _encoder_head(session)) + 5:
                     deadline = _time.time() + 12.0
                     while _time.time() < deadline:
                         if file_path.is_file() and file_path.stat().st_size > 0:

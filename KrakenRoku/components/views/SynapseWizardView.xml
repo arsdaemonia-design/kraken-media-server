@@ -10,32 +10,21 @@
     <script type="text/brightscript" uri="pkg:/source/utils.brs" />
     <script type="text/brightscript" uri="pkg:/components/views/SynapseWizardView.brs" />
     <children>
-        <Rectangle width="1920" height="1080" color="0x05070BEB" />
+        <Rectangle width="1920" height="1080" color="0x05070BF7" />
         <Group id="focusAnchor" focusable="true" />
-        <Rectangle width="1360" height="820" translation="[280, 130]" color="0x1F2937FF" />
-        <Rectangle width="1356" height="816" translation="[282, 132]" color="0x090D16FF" />
 
-        <Label id="stepLbl" width="600" height="28" translation="[340, 174]" color="0x34D399FF" text="SINAPSIS KRAKEN · PASO 1 DE 4">
-            <Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="15" />
-        </Label>
-        <Label id="titleLbl" width="1240" height="54" translation="[340, 206]" color="0xFFFFFFFF" text="¿Qué energía buscas hoy?">
-            <Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="36" />
-        </Label>
-        <Label id="subLbl" width="1240" height="34" translation="[340, 266]" color="0x9CA3AFFF" text="Elige una opción con OK y avanza.">
-            <Font role="font" uri="pkg:/fonts/Inter-Regular.ttf" size="19" />
-        </Label>
+        <Label id="stepLbl" width="1200" height="30" translation="[120, 196]" color="0x34D399FF" ><Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="20" /></Label>
+        <Label id="titleLbl" width="1600" height="66" translation="[120, 232]" color="0xFFFFFFFF" maxLines="1"><Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="50" /></Label>
+        <Label id="subLbl" width="1600" height="36" translation="[120, 306]" color="0xCBD5E1FF" ><Font role="font" uri="pkg:/fonts/Inter-Regular.ttf" size="23" /></Label>
 
-        <MarkupGrid id="optGrid" translation="[340, 326]" itemComponentName="ChipItem" numColumns="4" numRows="2" itemSize="[280, 56]" itemSpacing="[22, 20]" vertFocusAnimationStyle="floatingFocus" horizFocusAnimationStyle="floatingFocus" drawFocusFeedback="false" visible="true" />
-        <MarkupGrid id="resGrid" translation="[340, 320]" itemComponentName="PosterItem" numColumns="4" numRows="1" itemSize="[246, 412]" itemSpacing="[52, 0]" vertFocusAnimationStyle="floatingFocus" horizFocusAnimationStyle="floatingFocus" drawFocusFeedback="false" visible="false" />
+        <MarkupGrid id="optGrid" translation="[120, 390]" itemComponentName="ChipItem" numColumns="4" numRows="2" itemSize="[280, 56]" itemSpacing="[4, 22]" vertFocusAnimationStyle="floatingFocus" horizFocusAnimationStyle="floatingFocus" drawFocusFeedback="false" visible="true" />
+        <MarkupGrid id="resGrid" translation="[120, 390]" itemComponentName="PosterItem" numColumns="4" numRows="1" itemSize="[246, 412]" itemSpacing="[42, 0]" vertFocusAnimationStyle="floatingFocus" horizFocusAnimationStyle="floatingFocus" drawFocusFeedback="false" visible="false" />
 
-        <Rectangle id="btnBackBg" width="200" height="52" translation="[340, 844]" color="0x1E293BFF" />
-        <Label id="btnBackLbl" width="200" height="52" translation="[340, 844]" horizAlign="center" vertAlign="center" color="0xFFFFFFFF" text="Atrás">
-            <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="18" />
-        </Label>
-
-        <Rectangle id="btnNextBg" width="280" height="52" translation="[1300, 844]" color="0x10B981FF" />
-        <Label id="btnNextLbl" width="280" height="52" translation="[1300, 844]" horizAlign="center" vertAlign="center" color="0x05070BFF" text="Siguiente ->">
-            <Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="18" />
-        </Label>
+        <Group id="footerGrp" translation="[120, 590]">
+            <Poster id="btnBackBg" uri="pkg:/images/round_200x56.png" width="200" height="56" blendColor="0xFFFFFF1F" />
+            <Label id="btnBackLbl" width="200" height="56" translation="[0, 0]" color="0xFFFFFFFF" horizAlign="center" vertAlign="center"><Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="20" /></Label>
+            <Poster id="btnNextBg" uri="pkg:/images/round_300x56.png" width="300" height="56" translation="[220, 0]" blendColor="0x10B981FF" />
+            <Label id="btnNextLbl" width="300" height="56" translation="[220, 0]" color="0x05070BFF" horizAlign="center" vertAlign="center"><Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="20" /></Label>
+        </Group>
     </children>
 </component>

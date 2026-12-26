@@ -11,6 +11,8 @@ sub onContentChanged()
     m.lbl.text = cleanText(c.title)
     m.isActive = (c.shortdescriptionline1 = "active")
     if c.shortdescriptionline2 = "wide"
+        m.bg.uri = "pkg:/images/round_260x50.png"
+        m.border.uri = "pkg:/images/round_line_260x50.png"
         m.bg.width = 260
         m.bg.height = 50
         m.border.width = 260
@@ -18,6 +20,8 @@ sub onContentChanged()
         m.lbl.width = 244
         m.lbl.height = 50
     else
+        m.bg.uri = "pkg:/images/round_168x44.png"
+        m.border.uri = "pkg:/images/round_line_168x44.png"
         m.bg.width = 168
         m.bg.height = 44
         m.border.width = 168

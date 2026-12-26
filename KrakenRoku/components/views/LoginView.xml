@@ -12,31 +12,30 @@
         <Rectangle width="1920" height="1080" color="0x05070BFF" />
         <Group id="focusAnchor" focusable="true" />
         <Poster uri="pkg:/images/kraken_logo.png" width="84" height="84" translation="[918, 92]" />
-        <Label width="1920" height="48" translation="[0, 190]" horizAlign="center" color="0xFFFFFFFF" text="KRAKEN TV · ROKU">
+        <Label width="1920" height="48" translation="[0, 190]" horizAlign="center" color="0xFFFFFFFF" text="Conecta tu Roku">
             <Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="36" />
         </Label>
-        <Label width="1920" height="32" translation="[0, 240]" horizAlign="center" color="0x9CA3AFFF" text="Conecta tu pantalla a tu servidor Kraken Media Server">
+        <Label width="1920" height="32" translation="[0, 240]" horizAlign="center" color="0x9CA3AFFF" text="Vincula esta TV con tu servidor Kraken">
             <Font role="font" uri="pkg:/fonts/Inter-Regular.ttf" size="19" />
         </Label>
 
-        <Rectangle width="880" height="580" translation="[520, 300]" color="0x1F2937FF" />
-        <Rectangle width="876" height="576" translation="[522, 302]" color="0x090D16FF" />
+        <Poster uri="pkg:/images/login_card_880x580.png" width="880" height="580" translation="[520, 300]" blendColor="0x0F1720FF" />
 
-        <Label width="800" height="28" translation="[560, 336]" color="0x34D399FF" text="SERVIDOR KRAKEN">
-            <Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="15" />
+        <Label width="800" height="28" translation="[560, 336]" color="0x34D399FF" text="Servidor">
+            <Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="18" />
         </Label>
         <Label id="serverLbl" width="600" height="44" translation="[560, 368]" vertAlign="center" color="0xFFFFFFFF">
             <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="20" />
         </Label>
-        <Rectangle id="btnServerBg" width="180" height="44" translation="[1180, 368]" color="0x1E293BFF" />
-        <Label id="btnServerLbl" width="180" height="44" translation="[1180, 368]" horizAlign="center" vertAlign="center" color="0xFFFFFFFF" text="Cambiar URL">
+        <Poster id="btnServerBg" uri="pkg:/images/round_180x44.png" width="180" height="44" translation="[1180, 368]" blendColor="0x1E293BFF" />
+        <Label id="btnServerLbl" width="180" height="44" translation="[1180, 368]" horizAlign="center" vertAlign="center" color="0xFFFFFFFF" text="Cambiar">
             <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="16" />
         </Label>
 
         <Rectangle width="800" height="2" translation="[560, 434]" color="0x1F2937FF" />
 
-        <Label width="800" height="28" translation="[560, 456]" color="0x34D399FF" text="OPCIÓN 1 · VINCULAR DESDE CELULAR O PC">
-            <Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="15" />
+        <Label width="800" height="28" translation="[560, 456]" color="0x34D399FF" text="Vincular desde el celular o la computadora">
+            <Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="18" />
         </Label>
         <Label id="qrCodeLbl" width="800" height="64" translation="[560, 492]" horizAlign="center" vertAlign="center" color="0x34D399FF" text="Generando código…">
             <Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="40" />
@@ -45,17 +44,17 @@
             <Font role="font" uri="pkg:/fonts/Inter-Regular.ttf" size="19" />
         </Label>
 
-        <Rectangle id="btnNewCodeBg" width="360" height="54" translation="[560, 616]" color="0x1E293BFF" />
+        <Poster id="btnNewCodeBg" uri="pkg:/images/round_360x54.png" width="360" height="54" translation="[560, 616]" blendColor="0x1E293BFF" />
         <Label id="btnNewCodeLbl" width="360" height="54" translation="[560, 616]" horizAlign="center" vertAlign="center" color="0xFFFFFFFF" text="Generar nuevo código">
             <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="18" />
         </Label>
 
-        <Rectangle id="btnDirectBg" width="420" height="54" translation="[940, 616]" color="0x10B981FF" />
-        <Label id="btnDirectLbl" width="420" height="54" translation="[940, 616]" horizAlign="center" vertAlign="center" color="0x05070BFF" text="Entrar con Usuario y Clave">
+        <Poster id="btnDirectBg" uri="pkg:/images/round_420x54.png" width="420" height="54" translation="[940, 616]" blendColor="0x10B981FF" />
+        <Label id="btnDirectLbl" width="420" height="54" translation="[940, 616]" horizAlign="center" vertAlign="center" color="0x05070BFF" text="Entrar con usuario y clave">
             <Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="18" />
         </Label>
 
-        <Label id="statusLbl" width="800" height="80" translation="[560, 710]" horizAlign="center" vertAlign="center" wrap="true" color="0x9CA3AFFF" text="Abre la URL en tu celular o navegador para autorizar este televisor.">
+        <Label id="statusLbl" width="800" height="80" translation="[560, 710]" horizAlign="center" vertAlign="center" wrap="true" color="0x9CA3AFFF" text="Abre la dirección en tu celular o navegador para autorizar esta TV.">
             <Font role="font" uri="pkg:/fonts/Inter-Regular.ttf" size="18" />
         </Label>
 

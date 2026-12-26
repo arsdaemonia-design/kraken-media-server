@@ -157,7 +157,7 @@ class MainActivity : FragmentActivity() {
         webView?.destroy()
         webView = null
         val container = findViewById<FrameLayout>(R.id.main_container)
-        val controller = NativeTvHomeController(this, container, executor)
+        val controller = NativeTvHomeController(this, container)
         nativeHome = controller
         controller.mount()
     }
@@ -795,10 +795,21 @@ class MainActivity : FragmentActivity() {
 
     override fun onPause() {
         super.onPause()
-        TvRadarManager.setListener(null)
+        TvRadarManager.clearListener(radarListener)
     }
 
     private val radarListener = object : RadarCommandListener {
+        override fun onRoomsUpdated(rooms: List<CinemaRoom>) { nativeHome?.onRoomsUpdated(rooms) }
+
+        override fun onRoomInvite(invite: RoomInvite) {
+            if (isFinishing) return
+            SidePanel(this@MainActivity, "Invitación a una sala") {
+                note("${invite.sender} te invita a ver ${invite.title}.", 15f, Color.WHITE)
+                option("Entrar", iconRes = R.drawable.ic_tv_rooms) { dismiss(); joinRoom(roomId = invite.roomId) }
+                option("Ahora no") { dismiss() }
+            }.show()
+        }
+
         override fun onRemotePlayMedia(path: String, title: String, artist: String, type: String, id: Int) {
             runOnUiThread {
                 val isVideo = type == "video" || path.matches(Regex(".*\\.(mp4|mkv|avi|webm|m4v)$", RegexOption.IGNORE_CASE))
@@ -806,7 +817,7 @@ class MainActivity : FragmentActivity() {
                     val video = TvVideo(id = id, title = title, path = path, poster = null, category = "", year = null, adult = false)
                     play(video, 0L)
                 } else {
-                    Toast.makeText(this@MainActivity, "📡 Reproduciendo desde Celular: $title", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, "Desde tu celular: $title", Toast.LENGTH_SHORT).show()
                     val base = SessionStore.server(this@MainActivity).trimEnd('/')
                     val token = SessionStore.token(this@MainActivity).orEmpty()
                     val cleanPath = path.trimStart('/')
@@ -830,7 +841,7 @@ class MainActivity : FragmentActivity() {
 
         override fun onRemoteMessage(sender: String, message: String) {
             runOnUiThread {
-                Toast.makeText(this@MainActivity, "💬 $sender te dice:\n$message", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@MainActivity, "$sender: $message", Toast.LENGTH_LONG).show()
             }
         }
 
@@ -841,43 +852,49 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    fun play(video: TvVideo, startSeconds: Long = -1L, audioTrack: Int? = null) {
+    fun play(video: TvVideo, startSeconds: Long = -1L, audioTrack: Int? = null, openRoom: Boolean = false) {
         val resume = if (startSeconds >= 0L) startSeconds else video.progressSeconds
-        Toast.makeText(this, "🍿 Preparando ${video.title}…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Preparando ${video.title}…", Toast.LENGTH_SHORT).show()
         executor.execute {
             try {
-                val api = KrakenApi(this)
-                val qual = SessionStore.videoQuality(this)
-                val wantForceHls = (audioTrack != null && audioTrack > 0) || qual != "original"
-                val playback = if (video.id > 0) {
-                    api.startPlayback(video, startSeconds = resume, audioTrack = audioTrack, forceHls = wantForceHls, quality = qual)
-                } else {
-                    api.startPlaybackByPath(video.path, video.title, startSeconds = resume, audioTrack = audioTrack, forceHls = wantForceHls, quality = qual)
-                }
-                val intent = Intent(this, PlayerActivity::class.java)
-                    .putExtra("url", playback.url)
-                    .putExtra("direct", playback.direct)
-                    .putExtra("virtual_vod", playback.virtualVod)
-                    .putExtra("quality", playback.quality)
-                    .putExtra("title", playback.title)
-                    .putExtra("media_id", playback.mediaId)
-                    .putExtra("path", video.path)
-                    .putExtra("sid", playback.sessionId)
-                    .putExtra("token", playback.token)
-                    .putExtra("resume_seconds", resume)
-                    .putExtra("duration_seconds", playback.durationSeconds.takeIf { it > 0L } ?: video.durationSeconds)
-                    .putExtra("start_offset_seconds", playback.startOffsetSeconds)
-                    .putExtra("audio_mode", false)
-                    .putExtra("subtitles", playback.subtitleTracks.joinToString("\n") { listOf(it.url, it.language, it.title, it.mime).joinToString("\t") })
-                    .putExtra("audio_tracks", playback.audioTracks.joinToString("\n") { listOf(it.index, it.language, it.title).joinToString("\t") })
-                    .putExtra("selected_audio_track", playback.selectedAudioTrack)
-                runOnUiThread { playerLauncher.launch(intent) }
+                val quality = SessionStore.videoQuality(this)
+                startVideo(video, resume, audioTrack, quality, forceHls = (audioTrack ?: 0) > 0 || quality != "original", room = null, openRoom = openRoom)
             } catch (e: Exception) {
-                runOnUiThread {
-                    Toast.makeText(this, e.message ?: "No se pudo iniciar la reproducción", Toast.LENGTH_LONG).show()
-                }
+                runOnUiThread { Toast.makeText(this, e.message ?: "No se pudo iniciar la reproducción", Toast.LENGTH_LONG).show() }
             }
         }
+    }
+
+    /** Entra a una Sala de Cine por identificador (salas visibles) o por código (privadas). */
+    fun joinRoom(roomId: String = "", code: String = "") {
+        Toast.makeText(this, "Entrando a la sala…", Toast.LENGTH_SHORT).show()
+        executor.execute {
+            var room: CinemaRoom? = null
+            try {
+                room = KrakenApi(this).joinRoom(roomId, code)
+                RoomSession.room = room
+                startVideo(room.asVideo, room.currentTime.toLong(), room.audioTrack, room.quality,
+                    forceHls = room.hlsSid.isNotBlank() || room.audioTrack > 0 || room.quality != "original", room = room, openRoom = false)
+            } catch (e: Exception) {
+                room?.let { RoomSession.room = null; KrakenApi(this).leaveRoom(it.id) }
+                runOnUiThread { Toast.makeText(this, e.message ?: "No se pudo entrar a la sala", Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+
+    private fun startVideo(video: TvVideo, resume: Long, audioTrack: Int?, quality: String, forceHls: Boolean, room: CinemaRoom?, openRoom: Boolean) {
+        val api = KrakenApi(this)
+        val sharedSid = room?.hlsSid.orEmpty()
+        val playback = if (video.id > 0) {
+            api.startPlayback(video, startSeconds = resume, audioTrack = audioTrack, forceHls = forceHls, quality = quality, sharedSid = sharedSid)
+        } else {
+            api.startPlaybackByPath(video.path, video.title, startSeconds = resume, audioTrack = audioTrack, forceHls = forceHls, quality = quality, sharedSid = sharedSid)
+        }
+        val intent = PlayerActivity.videoIntent(this, playback, video, resume)
+            .putExtra("room_id", room?.id.orEmpty())
+            .putExtra("room_paused", room?.isPlaying == false)
+            .putExtra("open_room", openRoom)
+        runOnUiThread { playerLauncher.launch(intent) }
     }
 
     fun playAudio(track: MusicTrack, queue: List<MusicTrack> = emptyList()) {

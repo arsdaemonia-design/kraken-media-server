@@ -117,7 +117,7 @@ async function activarModoRadio() {
         if (cancionActual && cancionActual.path) {
             try {
                 console.log(`🔍 Buscando similares a: ${cancionActual.title} | path: ${cancionActual.path}`);
-                showToast("🎵 Analizando gustos musicales...", "info");
+                
 
                 // Codificar cada segmento por separado para preservar las barras en la URL
                 const encodedPath = cancionActual.path.split('/').map(s => encodeURIComponent(s)).join('/');
@@ -134,7 +134,7 @@ async function activarModoRadio() {
                         .slice(0, LIMITE_RADIO);
                     if (playlistRadio.length === 0) playlistRadio = generarRadioAleatorio(audios, LIMITE_RADIO);
 
-                    showToast(`✨ Radio Inteligente: ${playlistRadio.length} canciones similares`, "success");
+                    showToast(`Radio Kraken: ${playlistRadio.length} canciones parecidas`, "success");
                 } else {
                     // Fallback a aleatorio
                     console.log("⚠️ No hay similares suficientes, modo aleatorio");
@@ -378,7 +378,8 @@ function playContext() {
                 // 2. MODO "EMBUDO" 🌪️ (Para listas grandes)
                 // Cargamos solo las primeras 50 para que arranque AL INSTANTE
                 const LOTE_INICIAL = 50;
-                playerQueue = tracksToPlay.slice(0, LOTE_INICIAL);
+                const lote = tracksToPlay.slice(0, LOTE_INICIAL);
+                playerQueue = lote;
 
                 currentTrackIndex = 0;
                 playMediaItem(playerQueue[0]); // ¡La música suena YA!
@@ -391,8 +392,9 @@ function playContext() {
                 setTimeout(() => {
                     // Tomamos del 50 en adelante
                     const resto = tracksToPlay.slice(LOTE_INICIAL);
-                    // Las pegamos al final de la cola
-                    playerQueue = playerQueue.concat(resto);
+                    // Si mientras tanto se eligió otra música, esta lista ya no pinta nada
+                    if (playerQueue !== lote) return;
+                    resto.forEach(t => playerQueue.push(t));
 
                     console.log(`✅ Carga completa: ${playerQueue.length} canciones en cola.`);
                     showToast(`Cola completa: ${playerQueue.length} canciones cargadas`);
@@ -406,6 +408,13 @@ function playContext() {
         } else {
             showToast("No hay nada para reproducir aquí", "warning");
         }
+    }
+    /** Convierte rutas en canciones con una sola pasada por la biblioteca. */
+    function _tracksByPath(paths) {
+        const wanted = new Set(paths || []);
+        const found = new Map();
+        (libData.files || []).forEach(f => { if (wanted.has(f.path)) found.set(f.path, f); });
+        return (paths || []).map(p => found.get(p)).filter(Boolean);
     }
     /**
      * `playMix(id)`
@@ -424,7 +433,7 @@ function playContext() {
 
         // --- CASO 1: ES FAVORITOS (NUEVO) ---
         // Este mix no viene del servidor, lo calculamos aquí
-        if (id === 'smart_favorites') {
+        if (id === 'smart_favorites' && !(sectionSmartMixes || []).some(m => m.id === id)) {
             mixFiles = libData.files.filter(f => f.rating === 1);
 
             if (mixFiles.length === 0) {
@@ -441,9 +450,7 @@ function playContext() {
 
             if (mix) {
                 // Tu lógica original para convertir rutas en objetos de canción
-                mixFiles = mix.files
-                    .map(path => libData.files.find(f => f.path === path))
-                    .filter(f => f); // Filtramos los nulos por si acaso
+                mixFiles = _tracksByPath(mix.files);
             }
         }
 
@@ -467,9 +474,7 @@ function playContext() {
     function playCustomMix(id) {
         const mix = customMixes[id];
         if (!mix) return;
-        const mixFiles = mix.files
-            .map(path => libData.files.find(f => f.path === path))
-            .filter(f => f);
+        const mixFiles = _tracksByPath(mix.files);
 
         if (mixFiles.length > 0) {
             playerQueue = mixFiles;
@@ -482,6 +487,15 @@ function playContext() {
         }
     }
 
+    /** Portada del mix no disponible: pasar a la siguiente candidata o dejar el fondo con icono. */
+    window.krkNextMixCover = function (img) {
+        const rest = String(img.dataset.fallbacks || '').split('|').filter(Boolean);
+        const next = rest.shift();
+        img.dataset.fallbacks = rest.join('|');
+        if (next) img.src = next;
+        else img.style.display = 'none';
+    };
+
     /**
      * `renderHorizontalMixRow(rowEl, mixes)`
      * Renderiza una fila horizontal desplazable de tarjetas de Smart Mixes.
@@ -489,15 +503,16 @@ function playContext() {
     function renderHorizontalMixRow(rowEl, mixes) {
         if (!rowEl) return;
         rowEl.innerHTML = mixes.map(mix => {
-            const coverPath = mix.cover || mix.files[0] || '';
-            const coverUrl = coverPath
-                ? `/caratula/${coverPath.split('/').map(p => encodeURIComponent(p)).join('/')}`
-                : '';
+            // Si la primera canción no tiene portada se prueban otras del mismo mix
+            const urls = Array.from(new Set([mix.cover].concat(mix.files.slice(0, 6)).filter(Boolean)))
+                .map(p => `/caratula/${p.split('/').map(s => encodeURIComponent(s)).join('/')}`);
+            const coverUrl = urls[0] || '';
             const safeName = escapeHtml(mix.name);
             return `
 <div onclick="playCustomMix('${mix.id}')" class="min-w-[180px] max-w-[200px] cursor-pointer transition hover:scale-[1.02]">
     <div class="relative aspect-square rounded-xl overflow-hidden bg-[#121212] border border-white/10 hover:border-emerald-500/40 shadow-lg">
-        <img data-src="${coverUrl}" decoding="async" class="lazy-img absolute inset-0 w-full h-full object-cover" onerror="this.style.display='none';">
+        <div class="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-emerald-700/40 to-[#121212] text-white/25 text-4xl"><i class="fa-solid fa-music"></i></div>
+        <img ${coverUrl ? `data-src="${coverUrl}"` : ''} data-fallbacks="${urls.slice(1).join('|')}" alt="" decoding="async" class="lazy-img absolute inset-0 w-full h-full object-cover ${coverUrl ? '' : 'hidden'}" onerror="krkNextMixCover(this)">
         <div class="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent z-10 pointer-events-none"></div>
         <div class="absolute bottom-0 left-0 right-0 p-3 z-10">
             <h4 class="text-sm font-bold text-white leading-tight drop-shadow-sm line-clamp-2">${safeName}</h4>
@@ -519,6 +534,14 @@ function playContext() {
         const amount = Math.max(220, Math.floor(row.clientWidth * 0.7));
         row.scrollBy({ left: amount * direction, behavior: 'smooth' });
     }
+    /** Muestra las flechas de los carruseles de mixes solo cuando hay contenido fuera de la vista. */
+    function refreshMixRailArrows() {
+        document.querySelectorAll('.krk-mix-rail').forEach(rail => {
+            const row = rail.querySelector('[id$="-mixes-row"]');
+            if (row) rail.classList.toggle('krk-no-overflow', row.scrollWidth <= row.clientWidth + 4);
+        });
+    }
+    window.addEventListener('resize', () => { clearTimeout(window._krkRailTimer); window._krkRailTimer = setTimeout(refreshMixRailArrows, 150); });
     // --- LOGICA DE VIDEO ---
     /**
      * `playNow(path, resumeSeconds)`
@@ -783,13 +806,14 @@ function playContext() {
         document.body.appendChild(_podcastAudioEl);
         if (typeof setupAudioElement === 'function') setupAudioElement(_podcastAudioEl);
         _podcastAudioEl.addEventListener('pause', () => _savePodcastProgressNow(false));
-        _podcastAudioEl.addEventListener('ended', () => _savePodcastProgressNow(true));
         return _podcastAudioEl;
     }
 
     function _savePodcastProgressNow(forceFinished = false) {
         const track = window._currentAudioTrackObj || (playerQueue[currentTrackIndex] || null);
         if (!track || !track.isPodcast || !track.episode_uid || !_podcastAudioEl) return;
+        // El <audio> todavía es de otro episodio: no pisar el avance de este.
+        if (_podcastAudioEl._krkUid !== track.episode_uid) return;
         const headers = Object.assign(
             { 'Content-Type': 'application/json' },
             (window.krakenAuth && typeof window.krakenAuth.headers === 'function') ? window.krakenAuth.headers() : {}
@@ -965,6 +989,9 @@ function playContext() {
             }
         }
         window._skipHistoryPush = false;
+        if (window._currentAudioTrackObj && window._currentAudioTrackObj !== file && _podcastAudioEl && !_podcastAudioEl.paused) {
+            _savePodcastProgressNow(false);
+        }
         window._currentAudioTrackObj = file;
 
         const _audSid = (typeof MY_SESSION_ID !== 'undefined' && MY_SESSION_ID) ? MY_SESSION_ID : (localStorage.getItem('kraken_sid') || '');
@@ -1043,6 +1070,7 @@ function playContext() {
             const podEl = _getPodcastAudioEl();
             const volSaved = parseFloat(localStorage.getItem('vortex_vol') || '1');
             podEl.volume = Number.isFinite(volSaved) ? volSaved : 1;
+            podEl._krkUid = '';
             podEl.pause();
             podEl.src = file.audio_url;
             if (Number(file.playback_rate || 0) > 0) _podcastRate = Number(file.playback_rate);
@@ -1053,6 +1081,7 @@ function playContext() {
                     podEl.currentTime = resumeAt;
                 }
                 podEl.playbackRate = _podcastRate;
+                if (window._currentAudioTrackObj === file) podEl._krkUid = file.episode_uid || '';
             };
             podEl.addEventListener('loadedmetadata', applyResume, { once: true });
             audioElement = podEl;
@@ -1532,10 +1561,8 @@ function playContext() {
 
                 // Fallback si falla
                 el.onerror = () => {
-                    el.style.display = 'none';
-                    const fallback = document.getElementById('player-fallback') ||
-                        document.getElementById('player-fallback-desktop');
-                    if (fallback) fallback.classList.remove('hidden');
+                    if (!el.src.endsWith('/assets/kraken-512.png')) el.src = '/assets/kraken-512.png';
+                    else el.style.display = 'none';
                     if (!fallbackAppliedToSession) {
                         fallbackAppliedToSession = true;
                         _applyMediaSessionMetadata(file, '/assets/kraken-512.png');
@@ -1825,7 +1852,7 @@ function toggleShuffle() {
         const curr = audioElement.currentTime;
 
         // CROSSFADE TRIGGER: Faltando 2.5 segundos en pistas largas (>15s), iniciamos la siguiente
-        if (!window.isCrossfading && loopMode !== 'one' && !audioElement.paused && audioElement.duration > 15 && curr > 5 && (audioElement.duration - curr) <= 2.5) {
+        if (!window.isCrossfading && loopMode !== 'one' && !audioElement.paused && audioElement.duration > 15 && curr > 5 && (audioElement.duration - curr) <= 2.5 && _canCrossfade()) {
             window.isCrossfading = true;
             setTimeout(() => { window.isCrossfading = false; }, 3500);
             playNext();
@@ -1966,9 +1993,8 @@ function toggleShuffle() {
 
             cover.onerror = () => {
                 console.warn("❌ No se pudo cargar la carátula");
-                cover.style.display = 'none';
-                const fallback = cover.nextElementSibling;
-                if (fallback) fallback.classList.remove('hidden');
+                if (!cover.src.endsWith('/assets/kraken-512.png')) cover.src = '/assets/kraken-512.png';
+                else cover.style.display = 'none';
             };
 
             cover.onload = () => {
@@ -2214,7 +2240,7 @@ function toggleShuffle() {
             workingUrl = track.cover || '/assets/kraken-512.png';
         } else if (track && track.path) {
             const safePath = track.path.split('/').map(p => encodeURIComponent(p)).join('/');
-            workingUrl = `/caratula/${safePath}`;
+            workingUrl = `/caratula/${safePath}?size=lg`;
         } else if (playerCover && playerCover.src && !playerCover.src.includes('data:')) {
             workingUrl = playerCover.src;
         } else {
@@ -2228,8 +2254,16 @@ function toggleShuffle() {
         }
 
         cover.onerror = () => {
+            if (cover.src.endsWith('?size=lg')) {
+                cover.src = cover.src.replace('?size=lg', ''); // sin red puede existir solo la normal
+                return;
+            }
             console.warn("❌ Error cargando carátula:", workingUrl);
-            cover.style.visibility = 'hidden';  // 👈 no colapsa el layout
+            if (!cover.src.endsWith('/assets/kraken-512.png')) {
+                cover.src = '/assets/kraken-512.png';
+                return;
+            }
+            cover.style.visibility = 'hidden';
             if (fallback) {
                 fallback.classList.remove('hidden');
                 fallback.classList.add('flex');
@@ -2467,7 +2501,9 @@ function toggleShuffle() {
             sendCommand(remoteTarget.session_id, 'toggle_mute', { silent: true });
             return;
         }
-        audioElement.muted = !audioElement.muted;
+        // Las canciones se alternan entre dos <audio>: silenciar solo uno se perdía en la siguiente.
+        const muted = !audioElement.muted;
+        [audioElement, audioElement1, audioElement2, _podcastAudioEl].forEach(el => { if (el) el.muted = muted; });
         syncPlayerUI();
     }
     /**
@@ -2479,7 +2515,24 @@ function toggleShuffle() {
      * `onTrackEnded()`
      * Manejador de fin de pista que avanza a la siguiente canción según el modo de repetición.
      */
-    function onTrackEnded() { if (loopMode === 'one') { audioElement.currentTime = 0; audioElement.play(); } else if (playerQueue.length > 0) { playNext(); } }
+    function onTrackEnded() {
+        const ended = window._currentAudioTrackObj;
+        if (ended && ended.isPodcast) _savePodcastProgressNow(true);
+        if (loopMode === 'one') {
+            audioElement.currentTime = 0;
+            audioElement.play().catch(() => {});
+            return;
+        }
+        // Tras el último episodio no se cuela música.
+        if (ended && ended.isPodcast && loopMode !== 'all' && currentTrackIndex >= playerQueue.length - 1) return;
+        if (playerQueue.length > 0) playNext();
+    }
+    /** El fundido solo tiene sentido entre canciones y con WebAudio activo; si no, cortaba 2,5 s del final. */
+    function _canCrossfade() {
+        const cur = window._currentAudioTrackObj || playerQueue[currentTrackIndex];
+        if (!cur || cur.isPodcast || !isVisualizerInit || !audioCtx || audioCtx.state !== 'running') return false;
+        return !(typeof getAudioVault === 'function' && getAudioVault(cur) === 'audiobook');
+    }
     /**
      * `playMediaItem(item)`
      * Despacha la reproducción de un elemento de la cola según sea audio o video.
@@ -2531,6 +2584,28 @@ function toggleShuffle() {
         else playTrack(item);
     }
 
+    /** Aleatorio sin repetir: elige entre las que faltan. -1 cuando ya sonó toda la cola. */
+    let _shuffleQueueRef = null;
+    let _shufflePlayed = new Set();
+    function _nextShuffleIndex() {
+        if (_shuffleQueueRef !== playerQueue) {
+            _shuffleQueueRef = playerQueue;
+            _shufflePlayed = new Set();
+        }
+        const cur = playerQueue[currentTrackIndex];
+        if (cur) _shufflePlayed.add(cur);
+        const pending = () => playerQueue.reduce((acc, t, i) => {
+            if (t && i !== currentTrackIndex && !_shufflePlayed.has(t)) acc.push(i);
+            return acc;
+        }, []);
+        let options = pending();
+        if (!options.length && loopMode === 'all' && playerQueue.length > 1) {
+            _shufflePlayed.clear();
+            options = pending();
+        }
+        return options.length ? options[Math.floor(Math.random() * options.length)] : -1;
+    }
+
     /**
      * `playNext()`
      * Avanza a la siguiente pista de la cola (respetando modo aleatorio y bucle).
@@ -2545,18 +2620,16 @@ function toggleShuffle() {
         }
         // 1. Manejo del Shuffle (Aleatorio local)
         if (isShuffleOn) {
-            let newIndex = currentTrackIndex;
-            // Intentamos no repetir la misma canción
-            if (playerQueue.length > 1) {
-                while (newIndex === currentTrackIndex) {
-                    newIndex = Math.floor(Math.random() * playerQueue.length);
-                }
+            const newIndex = _nextShuffleIndex();
+            if (newIndex >= 0) {
                 currentTrackIndex = newIndex;
                 playMediaItem(playerQueue[currentTrackIndex]);
                 return;
             }
-            // Si la cola solo tenía 1 canción y Shuffle está activo, activar Radio
-            activarModoRadio();
+            // Ya sonaron todas: si era video se cierra; si era música sigue la Radio
+            const last = playerQueue[currentTrackIndex];
+            if (last && last.type === 'video') cerrarPlayer();
+            else activarModoRadio();
             return;
         }
 
@@ -2581,7 +2654,7 @@ function toggleShuffle() {
                 } else {
                     // SI NO: Activamos la Radio para que la música no pare
                     console.log("💿 Fin de la lista. Activando Radio...");
-                    showToast("💽 Autoplay: Cargando más música...", "info");
+                    
                     activarModoRadio();
                 }
             }
@@ -2657,7 +2730,8 @@ function toggleShuffle() {
             }).catch(() => {});
         }
         playerQueue.splice(index, 1);
-        if (currentTrackIndex >= index && currentTrackIndex > 0) currentTrackIndex--;
+        // Puede quedar en -1: así "Siguiente" pone la nueva primera y no se salta ninguna.
+        if (currentTrackIndex >= index) currentTrackIndex--;
         updateQueueUI();
     }
     /**

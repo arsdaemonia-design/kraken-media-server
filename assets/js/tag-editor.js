@@ -16,7 +16,7 @@ function _resolveTagEditorAuth(promptLabel) {
     }
     const pin = getMasterPin(promptLabel || 'PIN Maestro requerido:');
     if (!pin) return { ok: false, isSuper: false, pin: '', headers: hdrs };
-    hdrs['X-Kraken-Pin'] = pin;
+    hdrs['X-Master-Pin'] = pin;
     return { ok: true, isSuper: false, pin, headers: hdrs };
 }
 
@@ -125,6 +125,7 @@ window.captureVideoFrameForEditor = async function (kind) {
 };
 
 window._editorTmdbCandidatesCache = [];
+window._editorTmdbExtra = null; // datos de la ficha elegida que el formulario no muestra
 window.searchTmdbCandidatesForEditor = async function () {
     const q = (document.getElementById('edit-tmdb-search-q')?.value || document.getElementById('edit-tmdb-title')?.value || '').trim();
     const yr = (document.getElementById('edit-tmdb-year')?.value || '').trim();
@@ -138,7 +139,6 @@ window.searchTmdbCandidatesForEditor = async function () {
     try {
         const qp = new URLSearchParams({ q, type: mtype });
         if (yr) qp.set('year', yr);
-        if (auth.pin) qp.set('pin', auth.pin);
         const res = await fetch(`/api/video/tmdb_search_candidates?${qp.toString()}`, { headers: auth.headers });
         const data = await res.json();
         if (!res.ok || !data.ok) {
@@ -146,6 +146,7 @@ window.searchTmdbCandidatesForEditor = async function () {
             return;
         }
         const cands = Array.isArray(data.candidates) ? data.candidates : [];
+        cands.forEach(c => { c.type = c.type || mtype; });
         window._editorTmdbCandidatesCache = cands;
         if (!cands.length) {
             box.innerHTML = '<div class="text-[11px] text-zinc-500 py-1">Sin coincidencias en TMDB para ese término.</div>';
@@ -173,21 +174,52 @@ window.searchTmdbCandidatesForEditor = async function () {
     }
 };
 
-window.applyTmdbCandidateToEditor = function (idx) {
+window.applyTmdbCandidateToEditor = async function (idx) {
     const c = (window._editorTmdbCandidatesCache || [])[idx];
     if (!c) return;
-    const setVal = (id, val) => { const el = document.getElementById(id); if (el && val !== undefined && val !== null && val !== '') el.value = String(val); };
-    setVal('edit-tmdb-title', c.title);
+    const editingPath = document.getElementById('edit-path')?.value || '';
+    showToast('Cargando la ficha completa...', 'info');
+    let d = null;
+    try {
+        const res = await fetch(`/api/tmdb/details?id=${encodeURIComponent(c.tmdb_id)}&type=${encodeURIComponent(c.type || 'movie')}`);
+        d = res.ok ? await res.json() : null;
+    } catch (_) {}
+    if (!d || !d.ok) {
+        showToast('TMDB no respondió. No se cambió nada; inténtalo de nuevo.', 'error');
+        return;
+    }
+    // El usuario pudo cerrar el editor o abrir otro video mientras respondía
+    if ((document.getElementById('edit-path')?.value || '') !== editingPath) return;
+
+    // Se escriben todos los campos, también los vacíos: lo que quedara sería del título anterior
+    const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = String(val ?? ''); };
+    setVal('edit-tmdb-title', d.title || c.title);
     setVal('edit-tmdb-title-original', c.original_title);
-    setVal('edit-tmdb-year', c.year);
-    setVal('edit-tmdb-overview', c.overview);
-    setVal('edit-tmdb-vote', c.vote_average);
+    setVal('edit-tmdb-year', d.year || c.year);
+    setVal('edit-tmdb-overview', d.overview || c.overview);
+    setVal('edit-tmdb-vote', d.vote_average || c.vote_average || '');
     setVal('edit-tmdb-id', c.tmdb_id);
-    const pPath = c.poster_path || c.poster || '';
-    const bdPath = c.backdrop_path || c.backdrop || '';
-    if (pPath) window.setEditorArtworkUrl('poster', pPath);
-    if (bdPath) window.setEditorArtworkUrl('backdrop', bdPath);
-    showToast('✅ Ficha precargada desde TMDB (pulsa Guardar Cambios para confirmar)', 'success');
+    setVal('edit-tmdb-genres', (d.genres || []).join(', '));
+    setVal('edit-tmdb-collection', d.collection ? d.collection.name : '');
+    setVal('edit-tmdb-director', (d.directors || []).join(', '));
+    setVal('edit-tmdb-cast', (d.cast || []).map(p => p.name).filter(Boolean).join(', '));
+    setVal('edit-tmdb-tagline', d.tagline);
+    setVal('edit-tmdb-trailer', d.trailer_key);
+    setVal('edit-tmdb-country', d.country);
+    const ratingEl = document.getElementById('edit-tmdb-rating');
+    if (ratingEl) {
+        const rating = String(d.content_rating || '');
+        if (rating && !Array.from(ratingEl.options).some(o => o.value === rating)) ratingEl.add(new Option(rating, rating));
+        ratingEl.value = rating;
+    }
+    window._editorTmdbExtra = {
+        tmdb_id: String(c.tmdb_id),
+        tmdb_keywords: (d.keywords || []).join(', '),
+        tmdb_studio: (d.studios || []).join(', ')
+    };
+    window.setEditorArtworkUrl('poster', c.poster_path || c.poster || '');
+    window.setEditorArtworkUrl('backdrop', c.backdrop_path || c.backdrop || '');
+    showToast('✅ Ficha cargada desde TMDB. Pulsa Guardar Cambios para confirmar', 'success');
 };
 
 /**
@@ -203,6 +235,7 @@ function abrirEditorMasivo(pathOverride) {
         const title = document.getElementById('edit-modal-title');
         const modalCard = document.getElementById('edit-modal-card');
         fields.innerHTML = "";
+        window._editorTmdbExtra = null;
         if (modalCard) {
             modalCard.classList.remove('max-w-3xl');
             modalCard.classList.add('max-w-md');
@@ -277,6 +310,23 @@ function abrirEditorMasivo(pathOverride) {
                 fieldsHtml += `
     <input type="hidden" id="edit-vid-sample-path" value="${esc(f.path || '')}">
     <input type="hidden" id="edit-vid-is-series" value="${isSeriesVid ? 'true' : 'false'}">
+
+    <!-- Buscador TMDB: lo primero, porque rellena todo lo demás -->
+    <details open class="rounded-xl bg-black/30 border border-white/10 p-2.5">
+        <summary class="text-[11px] font-bold text-sky-300 cursor-pointer select-none flex items-center gap-1.5">
+            <i class="fa-solid fa-magnifying-glass"></i> Buscar la ficha en TMDB
+        </summary>
+        <div class="mt-2 space-y-2">
+            <div class="flex gap-2">
+                <input type="text" id="edit-tmdb-search-q" value="${esc(f.tmdb_title || f.title || '')}" placeholder="Nombre en TMDB..."
+                       class="flex-1 bg-[#131924] border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none">
+                <button type="button" onclick="searchTmdbCandidatesForEditor()" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold shrink-0">
+                    Buscar
+                </button>
+            </div>
+            <div id="edit-tmdb-candidates-list" class="hidden space-y-1.5 max-h-48 overflow-y-auto custom-scroll"></div>
+        </div>
+    </details>
 
     <!-- Estudio de Carátulas (Poster 2:3 + Backdrop 16:9 + FFmpeg Frame Capture) -->
     <div class="p-3 rounded-xl bg-black/40 border border-white/10 space-y-3">
@@ -354,7 +404,8 @@ function abrirEditorMasivo(pathOverride) {
         <div>
             <label class="${lblCls}">Rating</label>
             <select id="edit-tmdb-rating" class="${inputCls}">
-                <option value="">- Apto todos -</option>
+                <option value="">- Sin clasificar -</option>
+                ${f.tmdb_rating && !['G', 'PG', 'PG-13', 'B-15', 'R', 'M', '16', '18', 'R18+', 'NC-17'].includes(f.tmdb_rating) ? `<option value="${esc(f.tmdb_rating)}" selected>${esc(f.tmdb_rating)}</option>` : ''}
                 <option value="G" ${f.tmdb_rating == 'G' ? 'selected' : ''}>G</option>
                 <option value="PG" ${f.tmdb_rating == 'PG' ? 'selected' : ''}>PG</option>
                 <option value="PG-13" ${f.tmdb_rating == 'PG-13' ? 'selected' : ''}>PG-13</option>
@@ -429,22 +480,6 @@ function abrirEditorMasivo(pathOverride) {
         </label>
     </div>
 
-    <!-- Buscador colapsable TMDB -->
-    <details class="rounded-xl bg-black/30 border border-white/10 p-2.5">
-        <summary class="text-[11px] font-bold text-sky-300 cursor-pointer select-none flex items-center gap-1.5">
-            <i class="fa-solid fa-magnifying-glass"></i> Autocompletar ficha desde TMDB (opcional)
-        </summary>
-        <div class="mt-2 space-y-2">
-            <div class="flex gap-2">
-                <input type="text" id="edit-tmdb-search-q" value="${esc(f.tmdb_title || f.title || '')}" placeholder="Nombre en TMDB..."
-                       class="flex-1 bg-[#131924] border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none">
-                <button type="button" onclick="searchTmdbCandidatesForEditor()" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold shrink-0">
-                    Buscar
-                </button>
-            </div>
-            <div id="edit-tmdb-candidates-list" class="hidden space-y-1.5 max-h-48 overflow-y-auto custom-scroll"></div>
-        </div>
-    </details>
 
     <div class="p-2.5 rounded-xl bg-black/30 border border-emerald-800/50">
         <div class="flex items-center justify-between gap-2 mb-1.5">
@@ -721,6 +756,7 @@ function abrirEditorMasivo(pathOverride) {
             : Array.from(selectedFiles);
 
         let dataTags = {};
+        let failed = [];
 
         if (mode === 'single') {
             dataTags = {
@@ -768,6 +804,11 @@ function abrirEditorMasivo(pathOverride) {
                 videoTags.tmdb_backdrop = document.getElementById('edit-vid-backdrop-url')?.value || "";
                 videoTags.is_adult = Boolean(document.getElementById('edit-vid-is-adult')?.checked);
                 videoTags.metadata_locked = Boolean(document.getElementById('edit-vid-locked')?.checked);
+                const extra = window._editorTmdbExtra;
+                if (extra && extra.tmdb_id === videoTags.tmdb_id) {
+                    videoTags.tmdb_keywords = extra.tmdb_keywords;
+                    videoTags.tmdb_studio = extra.tmdb_studio;
+                }
             }
             const r = await fetch('/library/update_video_meta', {
                 method: 'POST',
@@ -780,7 +821,7 @@ function abrirEditorMasivo(pathOverride) {
                 alert(d.error);
                 return;
             }
-        } else if (!isVideo && Object.keys(dataTags).length > 1) {
+        } else if (!isVideo && (mode === 'single' || genre || artist)) {
             dataTags.pin = pin; // 🔐 inyectar el PIN si aplica
             const r = await fetch('/update_tags', {
                 method: 'POST',
@@ -793,6 +834,7 @@ function abrirEditorMasivo(pathOverride) {
                 alert(d.error);
                 return;
             }
+            failed = failed.concat(d.failed || []);
         }
 
         if (coverUrl) {
@@ -802,12 +844,22 @@ function abrirEditorMasivo(pathOverride) {
                 body: JSON.stringify({ paths, url: coverUrl, pin })
             });
             const d2 = await r2.json();
-            if (d2.error) clearPinIfInvalid(d2.error);
+            if (d2.error) {
+                clearPinIfInvalid(d2.error);
+                alert(`La carátula no se cambió: ${d2.error}`);
+                return;
+            }
+            failed = failed.concat(d2.failed || []);
         }
 
         document.getElementById('edit-modal')?.classList.add('hidden');
         if (mode === 'batch' || mode === 'batch-video') toggleSelectionMode();
-        showToast("✅ Cambios guardados correctamente", "success");
+        if (failed.length) {
+            const names = new Set(failed.map(x => x.path));
+            showToast(`Guardado con avisos en ${names.size} archivo(s): ${failed[0].error}`, 'warning');
+        } else {
+            showToast("✅ Cambios guardados correctamente", "success");
+        }
         await cargarLib();
     }
     /**

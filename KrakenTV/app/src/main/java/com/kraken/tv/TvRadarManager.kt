@@ -19,6 +19,14 @@ interface RadarCommandListener {
     fun onRemoteMessage(sender: String, message: String) {}
     fun onRemoteEmoji(sender: String, emoji: String) {}
     fun onRemoteAdminStop(reason: String) {}
+    /** Salas visibles para este usuario, en cada latido. */
+    fun onRoomsUpdated(rooms: List<CinemaRoom>) {}
+    fun onRoomInvite(invite: RoomInvite) {}
+    fun onRoomSync(roomId: String, action: String, timeSec: Double, playing: Boolean) {}
+    fun onRoomStreamChanged(roomId: String, data: org.json.JSONObject) {}
+    fun onRoomMediaChanged(roomId: String, data: org.json.JSONObject) {}
+    fun onRoomUpdated(roomId: String, data: org.json.JSONObject) {}
+    fun onRoomClosed(roomId: String, reason: String, kicked: Boolean) {}
 }
 
 data class TvPlaybackState(
@@ -35,7 +43,9 @@ data class TvPlaybackState(
 object TvRadarManager {
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var activeListener: RadarCommandListener? = null
+    @Volatile private var activeListener: RadarCommandListener? = null
+    @Volatile var rooms: List<CinemaRoom> = emptyList()
+        private set
     private var currentState = TvPlaybackState()
     private val isRunning = AtomicBoolean(false)
     private var appContext: Context? = null
@@ -47,6 +57,11 @@ object TvRadarManager {
 
     fun setListener(listener: RadarCommandListener?) {
         activeListener = listener
+    }
+
+    /** Suelta el control solo si sigue siendo de `listener`: al cambiar de pantalla, la nueva ya lo tomó. */
+    fun clearListener(listener: RadarCommandListener) {
+        if (activeListener === listener) activeListener = null
     }
 
     fun updatePlaybackState(state: TvPlaybackState) {
@@ -81,7 +96,7 @@ object TvRadarManager {
         val state = currentState
         val api = KrakenApi(ctx)
 
-        val commands = api.sendRadarHeartbeat(
+        val reply = api.sendRadarHeartbeat(
             sid = sid,
             username = username,
             isPlaying = state.isPlaying,
@@ -94,15 +109,17 @@ object TvRadarManager {
             mediaType = state.mediaType
         )
 
-        if (commands.isNotEmpty()) {
+        if (reply != null) {
+            rooms = reply.rooms
             mainHandler.post {
-                for (cmd in commands) {
+                activeListener?.onRoomsUpdated(reply.rooms)
+                for (cmd in reply.commands) {
                     dispatchCommand(cmd)
                 }
             }
         }
 
-        val nextDelay = if (state.isPlaying) 2_000L else 5_000L
+        val nextDelay = if (state.isPlaying || RoomSession.room != null) 2_000L else 5_000L
         scheduleNext(nextDelay)
     }
 
@@ -140,9 +157,9 @@ object TvRadarManager {
             } catch (e: Exception) {
                 e.printStackTrace()
             }
-        } else if (action.startsWith("party_chat_")) {
+        } else if (action.startsWith("party_chat_") || action.startsWith("party_reaction_")) {
             try {
-                val json = org.json.JSONObject(action.removePrefix("party_chat_"))
+                val json = org.json.JSONObject(action.substring(action.indexOf('{').coerceAtLeast(0)))
                 val sender = json.optString("sender", cmd.fromName.ifBlank { "Amigo" })
                 val text = json.optString("text")
                 listener?.onRemoteMessage(sender, text)
@@ -153,17 +170,17 @@ object TvRadarManager {
             try {
                 val json = org.json.JSONObject(action.removePrefix("watch_party_sync_"))
                 val syncAction = json.optString("action")
-                val syncTime = json.optInt("time", 0)
-                if (syncAction == "pause") {
-                    listener?.onRemotePause()
-                } else if (syncAction == "play") {
-                    listener?.onRemotePlay()
-                } else if (syncAction == "seek") {
-                    listener?.onRemoteSeek(syncTime)
+                val playing = when (syncAction) {
+                    "pause" -> false
+                    "play" -> true
+                    else -> json.optBoolean("is_playing", true)
                 }
+                listener?.onRoomSync(json.optString("room_id"), syncAction, json.optDouble("time", 0.0), playing)
             } catch (e: Exception) {
                 e.printStackTrace()
             }
+        } else if (action.startsWith("watch_party_") || action.startsWith("invite_watch_party_")) {
+            dispatchRoomEvent(action, cmd, listener)
         } else if (action.startsWith("msg_")) {
             val msg = try { java.net.URLDecoder.decode(action.removePrefix("msg_"), "UTF-8") } catch (_: Exception) { action.removePrefix("msg_") }
             listener?.onRemoteMessage(cmd.fromName, msg)
@@ -183,6 +200,23 @@ object TvRadarManager {
                 }
             }
             listener?.onRemoteAdminStop(reason)
+        }
+    }
+
+    private fun dispatchRoomEvent(action: String, cmd: RemoteCommand, listener: RadarCommandListener?) {
+        val start = action.indexOf('{')
+        if (start < 0) return
+        val json = try { org.json.JSONObject(action.substring(start)) } catch (_: Exception) { return }
+        val roomId = json.optString("room_id")
+        when (action.substring(0, start)) {
+            "invite_watch_party_" -> listener?.onRoomInvite(
+                RoomInvite(roomId, cmd.fromName.ifBlank { "Alguien" }, json.optString("title", "un video"))
+            )
+            "watch_party_stream_changed_" -> listener?.onRoomStreamChanged(roomId, json)
+            "watch_party_change_media_" -> listener?.onRoomMediaChanged(roomId, json)
+            "watch_party_room_" -> listener?.onRoomUpdated(roomId, json)
+            "watch_party_closed_" -> listener?.onRoomClosed(roomId, json.optString("reason", "La sala se cerró"), false)
+            "watch_party_kicked_" -> listener?.onRoomClosed(roomId, json.optString("reason", "Saliste de la sala"), true)
         }
     }
 }

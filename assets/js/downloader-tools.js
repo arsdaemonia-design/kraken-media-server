@@ -2496,6 +2496,8 @@ await loadDuplicateCandidates();
                 }
 
                 window.currentPlaylistName = nombre;
+                window.krkResetSearchInputs();
+                currentView = 'library';
 
                 // 1. Resetear TODO antes de aplicar
                 filters = { ...defaults }; // ← Limpiar primero
@@ -2742,10 +2744,10 @@ function watchRescan() {
          */
         window.showToast = function (message, type = 'info') {
             const colors = {
-                success: 'bg-emerald-600',
-                error: 'bg-red-600',
-                warning: 'bg-yellow-600',
-                info: 'bg-blue-600'
+                success: 'text-emerald-400',
+                error: 'text-red-400',
+                warning: 'text-amber-300',
+                info: 'text-emerald-300'
             };
 
             // 1. Buscamos (o creamos) el CONTENEDOR DE NOTIFICACIONES
@@ -2765,12 +2767,15 @@ function watchRescan() {
 
             // NOTA: Quitamos 'fixed top-24 left-1/2' porque el contenedor ya se encarga de eso.
             // Agregamos 'pointer-events-auto' para que puedas cerrarlo si quisieras.
-            toast.className = `${colors[type]} text-white px-4 sm:px-6 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs sm:text-sm font-semibold animate-slide-in pointer-events-auto transition-all duration-300 max-w-full`;
+            toast.className = `bg-[#12161c]/95 backdrop-blur-xl border border-white/10 text-white px-4 sm:px-5 py-2.5 rounded-full shadow-2xl flex items-center gap-2.5 text-xs sm:text-sm font-semibold animate-slide-in pointer-events-auto transition-all duration-300 max-w-full`;
 
             toast.innerHTML = `
-    <i class="fa-solid fa-${type === 'success' ? 'check-circle' : type === 'error' ? 'exclamation-circle' : type === 'warning' ? 'triangle-exclamation' : 'info-circle'} text-lg"></i>
+    <i class="fa-solid fa-${type === 'success' ? 'check-circle' : type === 'error' ? 'exclamation-circle' : type === 'warning' ? 'triangle-exclamation' : 'info-circle'} ${colors[type] || colors.info} text-base"></i>
     <span>${message}</span>
 `;
+
+            // Máximo dos avisos a la vez para no tapar la pantalla
+            while (container.children.length >= 2) container.firstElementChild.remove();
 
             // 3. Agregamos al contenedor (se pondrá debajo del anterior automáticamente)
             container.appendChild(toast);
@@ -2849,53 +2854,22 @@ function watchRescan() {
                     seriesSet.add(parts.slice(0, 3).join('/'));
                 }
             });
+            // Una sola línea contextual para que el destacado quede arriba; se oculta dentro de una serie o carpeta.
+            const inVideo = currentLibrary === 'video';
+            const insideFolder = Boolean(inVideo && currentPath);
+            box.parentElement?.classList.toggle('hidden', insideFolder);
+            if (insideFolder) return;
+            const stat = (n, one, many) => `<span class="whitespace-nowrap"><b class="text-zinc-100 font-extrabold">${n.toLocaleString()}</b> ${n === 1 ? one : many}</span>`;
+            const items = inVideo
+                ? [stat(movieSet.size, 'película', 'películas'), stat(seriesSet.size, 'serie', 'series'), stat(totalVideos, 'video', 'videos')]
+                : [stat(totalSongs, 'canción', 'canciones'), stat(artistCount, 'artista', 'artistas')];
             box.innerHTML = `
-    <!-- CAJA 1: ESTADÍSTICAS Y CANCIONES -->
-    <div class="col-span-1 group relative overflow-hidden bg-[#121212] border border-white/5 rounded-2xl flex divide-x divide-white/5 transition-all duration-300">
-        <div onclick="ver('stats')" class="flex-1 p-3 text-center cursor-pointer hover:bg-amber-500/10 transition group/stats" title="Ver estadísticas detalladas">
-            <i class="fa-solid fa-chart-simple text-amber-500 text-sm mb-1 opacity-60 group-hover/stats:opacity-100 transition"></i>
-            <div class="text-[8px] font-black text-amber-400 uppercase tracking-widest leading-tight">Mis<br>Estadísticas</div>
-        </div>
-        <div class="flex-1 p-3 text-center bg-white/[0.01]">
-            <div class="text-emerald-400 text-base md:text-lg font-black tracking-tight">${totalSongs.toLocaleString()}</div>
-            <div class="text-[8px] font-black text-emerald-500/60 uppercase tracking-wider mt-0.5">Canciones</div>
-        </div>
-    </div>
-
-    <!-- CAJA 2: ARTISTAS TOTAL -->
-    <div class="group relative overflow-hidden bg-[#121212] border border-white/5 rounded-2xl p-4 transition-all duration-300 hover:border-orange-500/50 hover:bg-orange-500/[0.03]">
-        <div class="absolute top-0 right-0 p-1.5 opacity-10 group-hover:opacity-30 transition-opacity">
-            <i class="fa-solid fa-microphone-lines text-xl text-orange-500"></i>
-        </div>
-        <div class="relative z-10 text-center">
-            <div class="text-orange-400 text-lg md:text-xl font-black tracking-tight">${artistCount.toLocaleString()}</div>
-            <div class="text-[9px] font-black text-orange-500/60 uppercase tracking-widest mt-1">Artistas Total</div>
-        </div>
-    </div>
-
-    <!-- CAJA 3: VIDEO TOTAL -->
-    <div class="group relative overflow-hidden bg-[#121212] border border-white/5 rounded-2xl p-4 transition-all duration-300 hover:border-rose-500/50 hover:bg-rose-500/[0.03]">
-        <div class="absolute top-0 right-0 p-1.5 opacity-10 group-hover:opacity-30 transition-opacity">
-            <i class="fa-solid fa-clapperboard text-xl text-rose-500"></i>
-        </div>
-        <div class="relative z-10 text-center">
-            <div class="text-rose-400 text-lg md:text-xl font-black tracking-tight">${totalVideos.toLocaleString()}</div>
-            <div class="text-[9px] font-black text-rose-400/60 uppercase tracking-widest mt-1">Video Total</div>
-        </div>
-    </div>
-
-    <!-- CAJA 4: PELÍCULAS Y SERIES -->
-    <div class="col-span-1 group relative overflow-hidden bg-[#121212] border border-white/5 rounded-2xl flex divide-x divide-white/5 transition-all duration-300">
-        <div class="flex-1 p-3 text-center">
-            <div class="text-pink-400 text-base md:text-lg font-black tracking-tight">${movieSet.size.toLocaleString()}</div>
-            <div class="text-[8px] font-black text-pink-400/60 uppercase tracking-widest mt-0.5">Películas</div>
-        </div>
-        <div class="flex-1 p-3 text-center bg-white/[0.01]">
-            <div class="text-fuchsia-400 text-base md:text-lg font-black tracking-tight">${seriesSet.size.toLocaleString()}</div>
-            <div class="text-[8px] font-black text-fuchsia-400/60 uppercase tracking-widest mt-0.5">Series</div>
-        </div>
-    </div>
-`;
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-1 text-xs text-zinc-400">
+        ${items.join('<span class="w-1 h-1 rounded-full bg-emerald-500/70"></span>')}
+        <button type="button" onclick="ver('stats')" class="ml-auto px-3 py-1.5 rounded-full bg-white/5 hover:bg-emerald-500/15 border border-white/10 hover:border-emerald-500/40 text-zinc-200 text-[11px] font-bold transition tv-focusable">
+            <i class="fa-solid fa-chart-simple text-emerald-400 mr-1.5"></i>Mis estadísticas
+        </button>
+    </div>`;
         }
 
 /**

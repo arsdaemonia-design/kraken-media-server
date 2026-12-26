@@ -43,24 +43,24 @@ end sub
 
 sub updateButtons()
     if m.focusIdx = 0
-        m.btnServerBg.color = "0xFFFFFFFF"
+        m.btnServerBg.blendColor = "0xFFFFFFFF"
         m.btnServerLbl.color = "0x05070BFF"
     else
-        m.btnServerBg.color = "0x1E293BFF"
+        m.btnServerBg.blendColor = "0x1E293BFF"
         m.btnServerLbl.color = "0xFFFFFFFF"
     end if
     if m.focusIdx = 1
-        m.btnNewCodeBg.color = "0xFFFFFFFF"
+        m.btnNewCodeBg.blendColor = "0xFFFFFFFF"
         m.btnNewCodeLbl.color = "0x05070BFF"
     else
-        m.btnNewCodeBg.color = "0x1E293BFF"
+        m.btnNewCodeBg.blendColor = "0x1E293BFF"
         m.btnNewCodeLbl.color = "0xFFFFFFFF"
     end if
     if m.focusIdx = 2
-        m.btnDirectBg.color = "0xFFFFFFFF"
+        m.btnDirectBg.blendColor = "0xFFFFFFFF"
         m.btnDirectLbl.color = "0x05070BFF"
     else
-        m.btnDirectBg.color = "0x10B981FF"
+        m.btnDirectBg.blendColor = "0x10B981FF"
         m.btnDirectLbl.color = "0x05070BFF"
     end if
 end sub

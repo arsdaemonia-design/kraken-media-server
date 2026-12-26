@@ -1,26 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Todos los estados miden 18dp: si cambian de tamaño, el SeekBar deforma el punto. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Focused state (D-Pad selected) -->
     <item android:state_focused="true">
-        <shape android:shape="oval">
-            <size android:width="20dp" android:height="20dp" />
-            <solid android:color="#34D399" />
-            <stroke android:width="3dp" android:color="#FFFFFF" />
-        </shape>
+        <shape android:shape="oval"><size android:width="18dp" android:height="18dp" /><solid android:color="#FFFFFF" /></shape>
     </item>
-    <!-- Pressed / dragging state -->
     <item android:state_pressed="true">
-        <shape android:shape="oval">
-            <size android:width="20dp" android:height="20dp" />
-            <solid android:color="#10B981" />
-            <stroke android:width="3dp" android:color="#FFFFFF" />
-        </shape>
+        <shape android:shape="oval"><size android:width="18dp" android:height="18dp" /><solid android:color="#FFFFFF" /></shape>
     </item>
-    <!-- Default state (unfocused) -->
     <item>
-        <shape android:shape="oval">
-            <size android:width="14dp" android:height="14dp" />
-            <solid android:color="#10B981" />
-        </shape>
+        <inset android:inset="3dp"><shape android:shape="oval"><size android:width="12dp" android:height="12dp" /><solid android:color="#10B981" /></shape></inset>
     </item>
 </selector>

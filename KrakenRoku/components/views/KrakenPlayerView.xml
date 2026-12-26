@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <component name="KrakenPlayerView" extends="Group">
     <interface>
-        <field id="playTarget" type="assocarray" onChange="onPlayTargetChanged" />
+        <field id="playTarget" type="assocarray" alwaysNotify="true" onChange="onPlayTargetChanged" />
         <field id="closeRequested" type="boolean" alwaysNotify="true" />
         <field id="nowPlaying" type="assocarray" />
+        <field id="roomState" type="assocarray" alwaysNotify="true" onChange="onRoomState" />
+        <field id="roomSync" type="assocarray" alwaysNotify="true" />
+        <field id="roomLeft" type="boolean" alwaysNotify="true" />
         <function name="focusView" />
     </interface>
     <script type="text/brightscript" uri="pkg:/source/utils.brs" />
@@ -29,66 +32,25 @@
             <Poster uri="pkg:/images/osd_grad_top.png" width="1920" height="160" translation="[0, 0]" />
             <Poster uri="pkg:/images/osd_grad_bottom.png" width="1920" height="340" translation="[0, 740]" />
 
-            <Label id="osdTitleLbl" width="1600" height="52" translation="[96, 38]" color="0xFFFFFFFF" maxLines="1">
-                <Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="34" />
-            </Label>
-            <Label id="osdMetaLbl" width="1600" height="32" translation="[96, 94]" color="0x34D399FF" maxLines="1">
-                <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="16" />
-            </Label>
+        <Label id="osdTitleLbl" width="1400" height="52" translation="[96, 44]" color="0xFFFFFFFF" maxLines="1" ellipsizeOnBoundary="true"><Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="36" /></Label>
+        <Label id="osdMetaLbl" width="1500" height="30" translation="[96, 100]" color="0xCBD5E1FF" maxLines="1"><Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="18" /></Label>
+        <Label id="osdClockLbl" width="200" height="52" translation="[1624, 44]" color="0xFFFFFFFF" horizAlign="right"><Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="28" /></Label>
+        <Label id="osdSeekPreviewLbl" width="800" height="36" translation="[560, 800]" color="0x34D399FF" horizAlign="center" visible="false"><Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="24" /></Label>
+        <Label id="curTimeLbl" width="200" height="28" translation="[96, 834]" color="0xE5E7EBFF" ><Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="17" /></Label>
+        <Label id="totTimeLbl" width="200" height="28" translation="[1624, 834]" color="0xE5E7EBFF" horizAlign="right"><Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="17" /></Label>
+        <Label id="osdEndLbl" width="400" height="28" translation="[760, 834]" color="0x94A3B8FF" horizAlign="center"><Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="16" /></Label>
+            <Rectangle id="osdBarFocus" width="1736" height="14" translation="[92, 874]" color="0x34D39955" visible="false" />
+            <Rectangle width="1728" height="6" translation="[96, 878]" color="0xFFFFFF33" />
+            <Rectangle id="osdProgFill" width="0" height="6" translation="[96, 878]" color="0x10B981FF" />
+            <Poster id="osdThumb" uri="pkg:/images/btn_circle_56.png" width="20" height="20" translation="[86, 871]" />
+            <Group id="osdBtnRow" />
+        </Group>
 
-            <Label id="osdSeekPreviewLbl" width="600" height="34" translation="[240, 858]" color="0x34D399FF" text="" visible="false">
-                <Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="18" />
-            </Label>
-
-            <Label id="curTimeLbl" width="126" height="32" translation="[96, 892]" color="0xE5E7EBFF" text="0:00">
-                <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="16" />
-            </Label>
-            <Rectangle id="osdBarFocus" width="1448" height="16" translation="[236, 900]" color="0x34D39955" visible="false" />
-            <Rectangle width="1440" height="10" translation="[240, 903]" color="0xFFFFFF33" />
-            <Rectangle id="osdProgFill" width="0" height="10" translation="[240, 903]" color="0x10B981FF" />
-            <Poster id="osdThumb" uri="pkg:/images/btn_circle_56.png" width="20" height="20" translation="[230, 898]" blendColor="0xFFFFFFFF" />
-            <Label id="totTimeLbl" width="126" height="32" translation="[1698, 892]" horizAlign="right" color="0xE5E7EBFF" text="0:00">
-                <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="16" />
-            </Label>
-
-            <Poster id="osdRwBg" uri="pkg:/images/btn_pill_104x52.png" width="104" height="52" translation="[96, 948]" blendColor="0xFFFFFF1E" />
-            <Label id="osdRwLbl" width="104" height="52" translation="[96, 948]" horizAlign="center" vertAlign="center" color="0xFFFFFFFF" text="-15s">
-                <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="18" />
-            </Label>
-
-            <Poster id="osdPlayBg" uri="pkg:/images/btn_pill_176x52.png" width="176" height="52" translation="[216, 948]" blendColor="0xFFFFFFFF" />
-            <Poster id="osdPlayIcon" uri="pkg:/images/ic_pause.png" width="20" height="20" translation="[238, 964]" blendColor="0x05070BFF" />
-            <Label id="osdPlayLbl" width="118" height="52" translation="[262, 948]" horizAlign="center" vertAlign="center" color="0x05070BFF" text="Pausar">
-                <Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="18" />
-            </Label>
-
-            <Poster id="osdFwBg" uri="pkg:/images/btn_pill_104x52.png" width="104" height="52" translation="[408, 948]" blendColor="0xFFFFFF1E" />
-            <Label id="osdFwLbl" width="104" height="52" translation="[408, 948]" horizAlign="center" vertAlign="center" color="0xFFFFFFFF" text="+15s">
-                <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="18" />
-            </Label>
-
-            <Poster id="osdSubBg" uri="pkg:/images/btn_pill_176x52.png" width="176" height="52" translation="[544, 948]" blendColor="0xFFFFFF1E" />
-            <Poster id="osdSubIcon" uri="pkg:/images/ic_cc.png" width="22" height="22" translation="[564, 963]" blendColor="0xFFFFFFFF" />
-            <Label id="osdSubLbl" width="116" height="52" translation="[592, 948]" horizAlign="center" vertAlign="center" color="0xFFFFFFFF" text="Subtítulos">
-                <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="18" />
-            </Label>
-
-            <Poster id="osdAudBg" uri="pkg:/images/btn_pill_148x52.png" width="148" height="52" translation="[736, 948]" blendColor="0xFFFFFF1E" />
-            <Poster id="osdAudIcon" uri="pkg:/images/ic_audio.png" width="22" height="22" translation="[756, 963]" blendColor="0xFFFFFFFF" />
-            <Label id="osdAudLbl" width="88" height="52" translation="[784, 948]" horizAlign="center" vertAlign="center" color="0xFFFFFFFF" text="Audio">
-                <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="18" />
-            </Label>
-
-            <Poster id="osdQualBg" uri="pkg:/images/btn_pill_176x52.png" width="176" height="52" translation="[900, 948]" blendColor="0xFFFFFF1E" />
-            <Label id="osdQualLbl" width="176" height="52" translation="[900, 948]" horizAlign="center" vertAlign="center" color="0xFFFFFFFF" text="Calidad" maxLines="1">
-                <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="18" />
-            </Label>
-
-            <Poster id="osdExitBg" uri="pkg:/images/btn_pill_148x52.png" width="148" height="52" translation="[1676, 948]" blendColor="0xFFFFFF1E" />
-            <Poster id="osdExitIcon" uri="pkg:/images/ic_close.png" width="20" height="20" translation="[1698, 964]" blendColor="0xFFFFFFFF" />
-            <Label id="osdExitLbl" width="84" height="52" translation="[1724, 948]" horizAlign="center" vertAlign="center" color="0xFFFFFFFF" text="Salir">
-                <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="18" />
-            </Label>
+        <Group id="nextCard" visible="false">
+            <Poster uri="pkg:/images/next_card_560x150.png" width="560" height="150" translation="[1296, 850]" />
+        <Label id="nextHdrLbl" width="500" height="26" translation="[1324, 870]" color="0x34D399FF" text="SIGUIENTE EPISODIO"><Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="16" /></Label>
+        <Label id="nextTitleLbl" width="504" height="34" translation="[1324, 900]" color="0xFFFFFFFF" maxLines="1" ellipsizeOnBoundary="true"><Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="22" /></Label>
+        <Label id="nextHintLbl" width="504" height="28" translation="[1324, 948]" color="0xCBD5E1FF" text="OK para verlo ya, Atrás para quitar este aviso"><Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="16" /></Label>
         </Group>
 
         <Rectangle id="loadBg" width="1920" height="1080" color="0x05070BCC" visible="false" />
@@ -107,42 +69,42 @@
                 <Font role="font" uri="pkg:/fonts/Inter-Regular.ttf" size="16" />
             </Label>
 
-            <Poster id="menuRow0Bg" uri="pkg:/images/pill_256x46.png" width="700" height="52" translation="[610, 326]" blendColor="0xFFFFFF12" visible="false" />
+            <Poster id="menuRow0Bg" uri="pkg:/images/row_700x52.png" width="700" height="52" translation="[610, 326]" blendColor="0xFFFFFF12" visible="false" />
             <Label id="menuRow0Lbl" width="660" height="52" translation="[630, 326]" vertAlign="center" color="0xFFFFFFFF" maxLines="1" visible="false">
                 <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="19" />
             </Label>
 
-            <Poster id="menuRow1Bg" uri="pkg:/images/pill_256x46.png" width="700" height="52" translation="[610, 386]" blendColor="0xFFFFFF12" visible="false" />
+            <Poster id="menuRow1Bg" uri="pkg:/images/row_700x52.png" width="700" height="52" translation="[610, 386]" blendColor="0xFFFFFF12" visible="false" />
             <Label id="menuRow1Lbl" width="660" height="52" translation="[630, 386]" vertAlign="center" color="0xFFFFFFFF" maxLines="1" visible="false">
                 <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="19" />
             </Label>
 
-            <Poster id="menuRow2Bg" uri="pkg:/images/pill_256x46.png" width="700" height="52" translation="[610, 446]" blendColor="0xFFFFFF12" visible="false" />
+            <Poster id="menuRow2Bg" uri="pkg:/images/row_700x52.png" width="700" height="52" translation="[610, 446]" blendColor="0xFFFFFF12" visible="false" />
             <Label id="menuRow2Lbl" width="660" height="52" translation="[630, 446]" vertAlign="center" color="0xFFFFFFFF" maxLines="1" visible="false">
                 <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="19" />
             </Label>
 
-            <Poster id="menuRow3Bg" uri="pkg:/images/pill_256x46.png" width="700" height="52" translation="[610, 506]" blendColor="0xFFFFFF12" visible="false" />
+            <Poster id="menuRow3Bg" uri="pkg:/images/row_700x52.png" width="700" height="52" translation="[610, 506]" blendColor="0xFFFFFF12" visible="false" />
             <Label id="menuRow3Lbl" width="660" height="52" translation="[630, 506]" vertAlign="center" color="0xFFFFFFFF" maxLines="1" visible="false">
                 <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="19" />
             </Label>
 
-            <Poster id="menuRow4Bg" uri="pkg:/images/pill_256x46.png" width="700" height="52" translation="[610, 566]" blendColor="0xFFFFFF12" visible="false" />
+            <Poster id="menuRow4Bg" uri="pkg:/images/row_700x52.png" width="700" height="52" translation="[610, 566]" blendColor="0xFFFFFF12" visible="false" />
             <Label id="menuRow4Lbl" width="660" height="52" translation="[630, 566]" vertAlign="center" color="0xFFFFFFFF" maxLines="1" visible="false">
                 <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="19" />
             </Label>
 
-            <Poster id="menuRow5Bg" uri="pkg:/images/pill_256x46.png" width="700" height="52" translation="[610, 626]" blendColor="0xFFFFFF12" visible="false" />
+            <Poster id="menuRow5Bg" uri="pkg:/images/row_700x52.png" width="700" height="52" translation="[610, 626]" blendColor="0xFFFFFF12" visible="false" />
             <Label id="menuRow5Lbl" width="660" height="52" translation="[630, 626]" vertAlign="center" color="0xFFFFFFFF" maxLines="1" visible="false">
                 <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="19" />
             </Label>
 
-            <Poster id="menuRow6Bg" uri="pkg:/images/pill_256x46.png" width="700" height="52" translation="[610, 686]" blendColor="0xFFFFFF12" visible="false" />
+            <Poster id="menuRow6Bg" uri="pkg:/images/row_700x52.png" width="700" height="52" translation="[610, 686]" blendColor="0xFFFFFF12" visible="false" />
             <Label id="menuRow6Lbl" width="660" height="52" translation="[630, 686]" vertAlign="center" color="0xFFFFFFFF" maxLines="1" visible="false">
                 <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="19" />
             </Label>
 
-            <Poster id="menuRow7Bg" uri="pkg:/images/pill_256x46.png" width="700" height="52" translation="[610, 746]" blendColor="0xFFFFFF12" visible="false" />
+            <Poster id="menuRow7Bg" uri="pkg:/images/row_700x52.png" width="700" height="52" translation="[610, 746]" blendColor="0xFFFFFF12" visible="false" />
             <Label id="menuRow7Lbl" width="660" height="52" translation="[630, 746]" vertAlign="center" color="0xFFFFFFFF" maxLines="1" visible="false">
                 <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="19" />
             </Label>
@@ -153,5 +115,7 @@
         <Timer id="subTimer" repeat="true" duration="0.25" />
         <Timer id="uiTickTimer" repeat="true" duration="1" />
         <Timer id="seekTimer" repeat="false" duration="0.65" />
+        <Timer id="holdTimer" repeat="true" duration="0.3" />
+        <Timer id="seekGuard" repeat="false" duration="7" />
     </children>
 </component>

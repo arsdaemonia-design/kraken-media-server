@@ -256,7 +256,7 @@ def obtener_metadata_completa(path, filename):
         meta['artist'] = partes[0].strip()
         if meta['title'] == nombre_base: meta['title'] = " - ".join(partes[1:]).strip()
     
-    basura = [r"\(.*Official.*\)", r"\(.*Video.*\)", r"Official Video", r"Video Oficial", r"HD", r"HQ", r"4K", r"ft\.", r"feat\.", r"\(.*Letra.*\)"]
+    basura = [r"\(.*Official.*\)", r"\(.*Video.*\)", r"Official Video", r"Video Oficial", r"\bHD\b", r"\bHQ\b", r"\b4K\b", r"\bft\.", r"\bfeat\.", r"\(.*Letra.*\)"]
     for b in basura: meta['title'] = re.sub(b, "", meta['title'], flags=re.IGNORECASE).strip()
     raw_genre = str(meta.get('genre') or '').strip()
     try:

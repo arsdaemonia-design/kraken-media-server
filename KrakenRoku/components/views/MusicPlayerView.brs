@@ -9,39 +9,35 @@ sub init()
     m.progFill = m.top.findNode("progFill")
     m.curTimeLbl = m.top.findNode("curTimeLbl")
     m.totTimeLbl = m.top.findNode("totTimeLbl")
-    m.actionHintLbl = m.top.findNode("actionHintLbl")
-    m.lyricsHdrLbl = m.top.findNode("lyricsHdrLbl")
+    m.upNextLbl = m.top.findNode("upNextLbl")
+    m.infoGrp = m.top.findNode("infoGrp")
+    m.lyricsGrp = m.top.findNode("lyricsGrp")
     m.syncGroup = m.top.findNode("syncGroup")
     m.lyricsPlainLbl = m.top.findNode("lyricsPlainLbl")
-    m.lyrRows = [
-        m.top.findNode("lyr0"),
-        m.top.findNode("lyr1"),
-        m.top.findNode("lyr2"),
-        m.top.findNode("lyr3"),
-        m.top.findNode("lyr4"),
-        m.top.findNode("lyr5"),
-        m.top.findNode("lyr6")
-    ]
+    m.lyrRows = []
+    for i = 0 to 6
+        m.lyrRows.Push(m.top.findNode("lyr" + i.ToStr().Trim()))
+    end for
     m.tickTimer = m.top.findNode("tickTimer")
 
-    m.btnPlayBg = m.top.findNode("btnPlayBg")
-    m.btnPlayIcon = m.top.findNode("btnPlayIcon")
-    m.btnPlayLbl = m.top.findNode("btnPlayLbl")
-    m.btns = [
-        { bg: m.top.findNode("btnPrevBg"), icon: m.top.findNode("btnPrevIcon"), lbl: invalid, hint: "Pista anterior" },
-        { bg: m.top.findNode("btnRwBg"), icon: invalid, lbl: m.top.findNode("btnRwLbl"), hint: "Retroceder 10 segundos" },
-        { bg: m.btnPlayBg, icon: m.btnPlayIcon, lbl: m.btnPlayLbl, hint: "Pausar o reanudar reproducción" },
-        { bg: m.top.findNode("btnFwBg"), icon: invalid, lbl: m.top.findNode("btnFwLbl"), hint: "Adelantar 10 segundos" },
-        { bg: m.top.findNode("btnNextBg"), icon: m.top.findNode("btnNextIcon"), lbl: invalid, hint: "Siguiente pista" },
-        { bg: m.top.findNode("btnShufBg"), icon: m.top.findNode("btnShufIcon"), lbl: invalid, hint: "Siguiente canción aleatoria" }
-    ]
-    m.btnIdx = 2
+    m.btns = []
+    for each id in ["btnShuf", "btnPrev", "btnRw", "btnPlay", "btnFw", "btnNext", "btnRep"]
+        m.btns.Push(m.top.findNode(id))
+    end for
+    m.playBtn = 3
+    m.btnIdx = m.playBtn
     m.tracks = []
+    m.ordered = []
     m.curIdx = 0
     m.isPaused = false
+    m.shuffled = false
+    m.repeatAll = false
+    m.queueEnded = false
+    m.failures = 0
     m.radarTickCnt = 0
     m.lrcLines = []
-    m.plainLyrics = ""
+    m.plainLines = []
+    m.plainStart = -1
 
     m.audio.observeField("state", "onAudioState")
     m.coverImg.observeField("loadStatus", "onCoverLoadStatus")
@@ -62,8 +58,11 @@ sub onQueueChanged()
     if q = invalid then return
     if arrCount(q.tracks) = 0 then return
     m.tracks = q.tracks
+    m.ordered = q.tracks
+    m.shuffled = false
+    m.failures = 0
     m.curIdx = intVal(q.index)
-    m.btnIdx = 2
+    m.btnIdx = m.playBtn
     playIndex(m.curIdx)
 end sub
 
@@ -130,8 +129,8 @@ sub playIndex(idx as integer)
     end if
 
     m.isPaused = false
-    m.btnPlayLbl.text = "Pausar"
-    m.btnPlayIcon.uri = "pkg:/images/ic_pause.png"
+    m.queueEnded = false
+    updateUpNext()
     m.progFill.width = 0
     m.curTimeLbl.text = "0:00"
     durSec = intVal(tr.duration_seconds)
@@ -163,13 +162,18 @@ sub emitMusicNowPlaying(isPlaying as boolean)
     }
 end sub
 
+sub showLyrics(kind as string)
+    m.lyricsGrp.visible = (kind <> "")
+    m.syncGroup.visible = (kind = "sync")
+    m.lyricsPlainLbl.visible = (kind = "plain")
+    if kind = "" then m.infoGrp.translation = [560, 0] else m.infoGrp.translation = [96, 0]
+end sub
+
 sub fetchLyrics(mediaId as integer)
     m.lrcLines = []
-    m.plainLyrics = ""
-    m.lyricsHdrLbl.text = "LETRA"
-    m.syncGroup.visible = false
-    m.lyricsPlainLbl.visible = true
-    m.lyricsPlainLbl.text = "Buscando letra…"
+    m.plainLines = []
+    m.plainStart = -1
+    showLyrics("")
 
     task = CreateObject("roSGNode", "KrakenApiTask")
     task.action = "loadLyrics"
@@ -180,46 +184,45 @@ sub fetchLyrics(mediaId as integer)
 end sub
 
 sub onLyricsLoaded(event as object)
+    ' Una letra que llega tarde no debe pintarse sobre otra canción.
+    if m.lyrTask = invalid or not m.lyrTask.isSameNode(event.getRoSGNode()) then return
     res = event.getData()
-    foundOk = false
-    if res <> invalid
-        if boolVal(res.ok)
-            if res.data <> invalid
-                if boolVal(res.data.found) then foundOk = true
-            end if
-        end if
-    end if
-    if not foundOk
-        m.lyricsHdrLbl.text = "LETRA"
-        m.syncGroup.visible = false
-        m.lyricsPlainLbl.visible = true
-        m.lyricsPlainLbl.text = "Letra no disponible para esta canción."
-        return
-    end if
+    if res = invalid then return
+    if not boolVal(res.ok) or res.data = invalid then return
     d = res.data
-    syncedTxt = asStr(d.synced_text)
-    plainTxt = asStr(d.plain_text)
-    if boolVal(d.has_sync) and syncedTxt <> ""
-        parseLrc(syncedTxt)
+    if not boolVal(d.found) then return
+    if boolVal(d.has_sync)
+        parseLrc(asStr(d.synced_text))
         if m.lrcLines.Count() > 0
-            m.lyricsHdrLbl.text = "KARAOKE SINCRONIZADO"
-            m.lyricsPlainLbl.visible = false
-            m.syncGroup.visible = true
             renderLrcAt(0)
+            showLyrics("sync")
             return
         end if
     end if
-    if plainTxt <> ""
-        m.lyricsHdrLbl.text = "LETRA"
-        m.syncGroup.visible = false
-        m.lyricsPlainLbl.visible = true
-        m.lyricsPlainLbl.text = cleanText(plainTxt)
-    else
-        m.lyricsHdrLbl.text = "LETRA"
-        m.syncGroup.visible = false
-        m.lyricsPlainLbl.visible = true
-        m.lyricsPlainLbl.text = "Letra no disponible para esta canción."
+    for each ln in asStr(d.plain_text).Split(Chr(10))
+        m.plainLines.Push(cleanText(ln))
+    end for
+    if Len(asStr(d.plain_text).Trim()) > 0
+        renderPlainAt(0, 0)
+        showLyrics("plain")
     end if
+end sub
+
+' La letra sin tiempos avanza poco a poco con la canción.
+sub renderPlainAt(posSec as integer, dur as integer)
+    total = m.plainLines.Count()
+    window = 16
+    first = 0
+    if total > window and dur > 0 then first = Int((total - window) * posSec / dur)
+    if first > total - window then first = total - window
+    if first < 0 then first = 0
+    if first = m.plainStart then return
+    m.plainStart = first
+    txt = ""
+    for i = first to total - 1
+        txt = txt + m.plainLines[i] + Chr(10)
+    end for
+    m.lyricsPlainLbl.text = txt
 end sub
 
 sub parseLrc(raw as string)
@@ -274,52 +277,117 @@ sub onTick()
     m.curTimeLbl.text = fmtSec(posSec)
     if dur > 0
         m.totTimeLbl.text = fmtSec(dur)
-        w = Int(840 * posSec / dur)
-        if w > 840 then w = 840
+        w = Int(1728 * posSec / dur)
+        if w > 1728 then w = 1728
         m.progFill.width = w
     end if
-    if m.lrcLines.Count() > 0 then renderLrcAt(posSec)
+    if m.lrcLines.Count() > 0
+        renderLrcAt(posSec)
+    else if m.plainLines.Count() > 0
+        renderPlainAt(posSec, dur)
+    end if
     m.radarTickCnt = m.radarTickCnt + 1
-    if (m.radarTickCnt mod 5) = 0 then emitMusicNowPlaying(not m.isPaused)
+    if (m.radarTickCnt mod 10) = 0 then emitMusicNowPlaying(not m.isPaused)
 end sub
 
 sub onAudioState(event as object)
     st = asStr(event.getData())
     print "[KrakenMusic] state="; st; " errCode="; intVal(m.audio.errorCode); " errMsg="; asStr(m.audio.errorMsg)
     if st = "playing"
+        m.failures = 0
         emitMusicNowPlaying(true)
     else if st = "paused"
         emitMusicNowPlaying(false)
     else if st = "finished"
-        playIndex(m.curIdx + 1)
+        if hasNextTrack()
+            playIndex(m.curIdx + 1)
+        else
+            endOfQueue("Fin de la lista")
+        end if
     else if st = "error"
-        m.syncGroup.visible = false
-        m.lyricsPlainLbl.visible = true
-        m.lyricsPlainLbl.text = "No se pudo reproducir esta pista; pasando a la siguiente…"
-        playIndex(m.curIdx + 1)
+        m.failures = m.failures + 1
+        if m.failures < 3 and hasNextTrack()
+            playIndex(m.curIdx + 1)
+        else
+            endOfQueue("No se pudo reproducir. Revisa la conexión con el servidor.")
+        end if
     end if
 end sub
 
-sub updateButtons()
-    for i = 0 to m.btns.Count() - 1
-        b = m.btns[i]
-        if i = m.btnIdx
-            b.bg.blendColor = "0xFFFFFFFF"
-            if b.lbl <> invalid then b.lbl.color = "0x05070BFF"
-            if b.icon <> invalid then b.icon.blendColor = "0x05070BFF"
-        else if i = 2
-            b.bg.blendColor = "0x10B981FF"
-            if b.lbl <> invalid then b.lbl.color = "0x05070BFF"
-            if b.icon <> invalid then b.icon.blendColor = "0x05070BFF"
-        else
-            b.bg.blendColor = "0xFFFFFF1E"
-            if b.lbl <> invalid then b.lbl.color = "0xFFFFFFFF"
-            if b.icon <> invalid then b.icon.blendColor = "0xFFFFFFFF"
-        end if
-    end for
-    if m.btnIdx >= 0 and m.btnIdx < m.btns.Count()
-        m.actionHintLbl.text = m.btns[m.btnIdx].hint
+function hasNextTrack() as boolean
+    if m.tracks.Count() = 0 then return false
+    return m.repeatAll or m.curIdx + 1 < m.tracks.Count()
+end function
+
+sub endOfQueue(message as string)
+    m.tickTimer.control = "stop"
+    m.isPaused = true
+    m.queueEnded = true
+    m.upNextLbl.text = message
+    updateButtons()
+    emitMusicNowPlaying(false)
+end sub
+
+sub toggleShuffle()
+    if m.tracks.Count() < 2 then return
+    cur = m.tracks[m.curIdx]
+    m.shuffled = not m.shuffled
+    if m.shuffled
+        mixed = []
+        rest = []
+        for i = 0 to m.tracks.Count() - 1
+            if i <= m.curIdx then mixed.Push(m.tracks[i]) else rest.Push(m.tracks[i])
+        end for
+        while rest.Count() > 0
+            pick = Int(Rnd(0) * rest.Count())
+            if pick >= rest.Count() then pick = rest.Count() - 1
+            mixed.Push(rest[pick])
+            rest.Delete(pick)
+        end while
+        m.tracks = mixed
+    else
+        m.tracks = m.ordered
+        for i = 0 to m.tracks.Count() - 1
+            if asStr(m.tracks[i].path) = asStr(cur.path) and intVal(m.tracks[i].id) = intVal(cur.id) then m.curIdx = i
+        end for
     end if
+end sub
+
+sub updateUpNext()
+    m.upNextLbl.text = ""
+    if not hasNextTrack() then return
+    nextIdx = m.curIdx + 1
+    if nextIdx >= m.tracks.Count() then nextIdx = 0
+    tr = m.tracks[nextIdx]
+    txt = "A continuación: " + cleanText(tr.title)
+    if asStr(tr.artist) <> "" then txt = txt + "  ·  " + cleanText(tr.artist)
+    m.upNextLbl.text = txt
+end sub
+
+sub updateButtons()
+    if m.isPaused
+        m.btns[m.playBtn].icon = "ic_play"
+        m.btns[m.playBtn].label = "Reproducir"
+    else
+        m.btns[m.playBtn].icon = "ic_pause"
+        m.btns[m.playBtn].label = "Pausa"
+    end if
+    m.btns[0].accented = m.shuffled
+    m.btns[6].accented = m.repeatAll
+    for i = 0 to m.btns.Count() - 1
+        m.btns[i].focused = (i = m.btnIdx)
+    end for
+end sub
+
+sub togglePause()
+    if m.queueEnded
+        m.failures = 0
+        playIndex(m.curIdx)
+        return
+    end if
+    m.isPaused = not m.isPaused
+    if m.isPaused then m.audio.control = "pause" else m.audio.control = "resume"
+    updateButtons()
 end sub
 
 sub stopAndClose()
@@ -343,32 +411,32 @@ function onKeyEvent(key as string, press as boolean) as boolean
         if m.btnIdx < m.btns.Count() - 1 then m.btnIdx = m.btnIdx + 1
         updateButtons()
         return true
-    else if key = "OK" or key = "play"
-        if key = "play" or m.btnIdx = 2
-            m.isPaused = not m.isPaused
-            if m.isPaused
-                m.audio.control = "pause"
-                m.btnPlayLbl.text = "Reanudar"
-                m.btnPlayIcon.uri = "pkg:/images/ic_play.png"
-            else
-                m.audio.control = "resume"
-                m.btnPlayLbl.text = "Pausar"
-                m.btnPlayIcon.uri = "pkg:/images/ic_pause.png"
-            end if
+    else if key = "play"
+        togglePause()
+        return true
+    else if key = "rewind" or (key = "OK" and m.btnIdx = 2)
+        np = intVal(m.audio.position) - 10
+        if np < 0 then np = 0
+        m.audio.seek = np
+        return true
+    else if key = "fastforward" or (key = "OK" and m.btnIdx = 4)
+        m.audio.seek = intVal(m.audio.position) + 10
+        return true
+    else if key = "OK"
+        if m.btnIdx = m.playBtn
+            togglePause()
         else if m.btnIdx = 0
-            playIndex(m.curIdx - 1)
+            toggleShuffle()
+            updateUpNext()
+            updateButtons()
         else if m.btnIdx = 1
-            np = intVal(m.audio.position) - 10
-            if np < 0 then np = 0
-            m.audio.seek = np
-        else if m.btnIdx = 3
-            np = 10 + intVal(m.audio.position)
-            m.audio.seek = np
-        else if m.btnIdx = 4
+            if intVal(m.audio.position) > 3 then playIndex(m.curIdx) else playIndex(m.curIdx - 1)
+        else if m.btnIdx = 5
             playIndex(m.curIdx + 1)
-        else if m.btnIdx = 5 and m.tracks.Count() > 1
-            rndIdx = Int(Rnd(0) * m.tracks.Count())
-            playIndex(rndIdx)
+        else if m.btnIdx = 6
+            m.repeatAll = not m.repeatAll
+            updateUpNext()
+            updateButtons()
         end if
         return true
     end if

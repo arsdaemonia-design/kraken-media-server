@@ -18,18 +18,16 @@ sub init()
     m.totTimeLbl = m.top.findNode("totTimeLbl")
     m.osdProgFill = m.top.findNode("osdProgFill")
     m.osdThumb = m.top.findNode("osdThumb")
-    m.osdPlayIcon = m.top.findNode("osdPlayIcon")
-    m.osdPlayLbl = m.top.findNode("osdPlayLbl")
-
-    m.osdBtns = [
-        { bg: m.top.findNode("osdRwBg"), icon: invalid, lbl: m.top.findNode("osdRwLbl") },
-        { bg: m.top.findNode("osdPlayBg"), icon: m.osdPlayIcon, lbl: m.osdPlayLbl },
-        { bg: m.top.findNode("osdFwBg"), icon: invalid, lbl: m.top.findNode("osdFwLbl") },
-        { bg: m.top.findNode("osdSubBg"), icon: m.top.findNode("osdSubIcon"), lbl: m.top.findNode("osdSubLbl") },
-        { bg: m.top.findNode("osdAudBg"), icon: m.top.findNode("osdAudIcon"), lbl: m.top.findNode("osdAudLbl") },
-        { bg: m.top.findNode("osdQualBg"), icon: invalid, lbl: m.top.findNode("osdQualLbl") },
-        { bg: m.top.findNode("osdExitBg"), icon: m.top.findNode("osdExitIcon"), lbl: m.top.findNode("osdExitLbl") }
-    ]
+    m.osdClockLbl = m.top.findNode("osdClockLbl")
+    m.osdEndLbl = m.top.findNode("osdEndLbl")
+    m.osdBtnRow = m.top.findNode("osdBtnRow")
+    m.nextCard = m.top.findNode("nextCard")
+    m.nextTitleLbl = m.top.findNode("nextTitleLbl")
+    m.osdBtns = []
+    m.queue = []
+    m.room = invalid
+    m.roomMisses = 0
+    m.nextDismissed = false
 
     m.menuGroup = m.top.findNode("menuGroup")
     m.menuTitleLbl = m.top.findNode("menuTitleLbl")
@@ -47,6 +45,8 @@ sub init()
     m.subTimer = m.top.findNode("subTimer")
     m.uiTickTimer = m.top.findNode("uiTickTimer")
     m.seekTimer = m.top.findNode("seekTimer")
+    m.holdTimer = m.top.findNode("holdTimer")
+    m.seekGuard = m.top.findNode("seekGuard")
 
     m.video.observeField("state", "onVideoState")
     m.progressTimer.observeField("fire", "onProgressTick")
@@ -54,6 +54,9 @@ sub init()
     m.subTimer.observeField("fire", "onSubTick")
     m.uiTickTimer.observeField("fire", "onUiTick")
     m.seekTimer.observeField("fire", "onSeekTimer")
+    m.video.observeField("position", "onVideoPosition")
+    m.holdTimer.observeField("fire", "onHoldTick")
+    m.seekGuard.observeField("fire", "onSeekGuard")
 
     m.playback = invalid
     m.startOffsetSec = 0
@@ -71,7 +74,15 @@ sub init()
     m.osdIdx = 1
     m.pendingSeekSec = -1
     m.seekDeltaSec = 0
+    m.streamLoading = false
+    m.startFix = 0
+    m.playClock = invalid
+    m.furthestPos = 0
+    m.nativeSeekTo = -1
+    m.holdDir = 0
+    m.holdTicks = 0
     m.autoTestSub = false
+    buildOsdButtons()
 
     m.activeSubUrl = ""
     m.activeSubTitle = ""
@@ -94,11 +105,34 @@ sub onPlayTargetChanged()
     tgt = m.top.playTarget
     if tgt = invalid then return
     if tgt.video = invalid then return
+    ' Lo que hubiera del video anterior se cierra aquí: su avance no debe caer en el nuevo.
+    if m.playback <> invalid then stopStreamOnly(m.playback.sessionId)
+    m.playback = invalid
+    m.streamTask = invalid
+    m.progressTimer.control = "stop"
+    m.subTimer.control = "stop"
+    m.video.control = "stop"
+    m.video.content = invalid
+    m.knownDuration = 0
+    m.startOffsetSec = 0
+    m.curVideo = tgt.video
+    m.room = tgt.room
+    m.roomMisses = 0
+    m.nextDismissed = false
+    m.nextCard.visible = false
+    if arrCount(tgt.queue) > 0
+        m.queue = tgt.queue
+    else
+        m.queue = []
+        if m.room = invalid then loadQueueFor(tgt.video)
+    end if
+    buildOsdButtons()
     m.fallbackUsed = false
     m.hasStartedPlaying = false
     m.manualAudioPicked = false
     m.closing = false
     m.isPaused = false
+    m.finishedAll = false
     m.osdRow = 1
     m.osdIdx = 1
     m.pendingSeekSec = -1
@@ -135,6 +169,12 @@ sub requestStream(mediaId as integer, title as string, startSec as dynamic, audi
     if useQual = "" then useQual = m.selectedQuality
     if useQual = "" then useQual = "original"
     m.requestedStartSec = intVal(startSec)
+    m.streamLoading = true
+    m.startFix = 0
+    m.playClock = invalid
+    m.furthestPos = 0
+    m.nativeSeekTo = -1
+    m.seekGuard.control = "stop"
     print "[KrakenPlayer] requestStream id="; mediaId; " start="; m.requestedStartSec; " audio="; audioIdx; " qual="; useQual; " force="; forceTranscode; " forceHls="; forceHls
     m.seekTimer.control = "stop"
     m.pendingSeekSec = -1
@@ -149,6 +189,8 @@ sub requestStream(mediaId as integer, title as string, startSec as dynamic, audi
         m.loadLbl.text = "Preparando """ + title + """…"
     end if
 
+    sharedSid = ""
+    if m.room <> invalid then sharedSid = asStr(m.room.hlsSid)
     task = CreateObject("roSGNode", "KrakenApiTask")
     task.action = "startPlayback"
     task.payload = {
@@ -158,7 +200,8 @@ sub requestStream(mediaId as integer, title as string, startSec as dynamic, audi
         audioTrack: audioIdx,
         forceTranscode: forceTranscode,
         forceHls: forceHls,
-        quality: useQual
+        quality: useQual,
+        sharedSid: sharedSid
     }
     task.observeField("response", "onStreamReady")
     m.streamTask = task
@@ -246,12 +289,15 @@ sub updateOsdMeta()
     if boolVal(m.playback.direct) then modeTxt = "Direct Play"
     qTxt = qualityLabel(m.selectedQuality)
     if m.selectedQuality <> "original" then modeTxt = modeTxt + " · " + qTxt
-    if m.osdBtns <> invalid and m.osdBtns.Count() > 5 and m.osdBtns[5].lbl <> invalid
-        if m.selectedQuality <> "original"
-            m.osdBtns[5].lbl.text = qTxt
-        else
-            m.osdBtns[5].lbl.text = "Calidad"
-        end if
+    qi = osdIndexOf("quality")
+    if qi >= 0
+        m.osdBtns[qi].node.label = "Calidad"
+        if m.selectedQuality <> "original" then m.osdBtns[qi].node.label = qTxt
+    end if
+    if m.room <> invalid
+        m.osdMetaLbl.text = "Sala " + asStr(m.room.code) + "  •  " + asStr(m.room.count) + " en la sala"
+        if boolVal(m.room.hostOnly) then m.osdMetaLbl.text = m.osdMetaLbl.text + "  •  Controla " + cleanText(m.room.hostName)
+        return
     end if
     subCnt = arrCount(m.playback.subtitles)
     if m.activeSubUrl <> ""
@@ -312,6 +358,15 @@ end sub
 
 sub onStreamReady(event as object)
     res = event.getData()
+    stale = (m.closing or m.streamTask = invalid)
+    if not stale then stale = (not m.streamTask.isSameNode(event.getRoSGNode()))
+    if stale
+        ' Se salió o se eligió otro video mientras cargaba: no debe sonar oculto.
+        if res <> invalid
+            if res.playback <> invalid then stopStreamOnly(res.playback.sessionId)
+        end if
+        return
+    end if
     m.loadBg.visible = false
     m.loadLbl.visible = false
     hasPlayback = false
@@ -370,8 +425,10 @@ sub onStreamReady(event as object)
             m.startOffsetSec = 0
             if hlsStart > 0 then content.playStart = hlsStart
         else
-            ' No fijar content.playStart en HLS stream: el segmento 0 ya inicia en hlsStart
+            ' El segmento 0 ya inicia en hlsStart. Como la lista sigue creciendo, Roku la toma por
+            ' un directo y entra cerca del final: al empezar a sonar se vuelve al segundo 0.
             m.startOffsetSec = hlsStart
+            if not boolVal(pb.shared) then m.startFix = 1
         end if
     end if
 
@@ -386,7 +443,12 @@ sub onStreamReady(event as object)
 
     m.osdTitleLbl.text = cleanText(pb.title)
     emitNowPlaying(true)
-    if m.activeSubUrl <> ""
+    if m.activeSubUrl <> "" and m.subCues.Count() > 0
+        ' Mismo video tras un salto o cambio de audio: los textos ya están cargados.
+        m.lastSubText = ""
+        m.subTimer.control = "start"
+        updateOsdMeta()
+    else if m.activeSubUrl <> ""
         loadSubtitleTrack(m.activeSubUrl, m.activeSubTitle)
     else if (m.subPref <> "off" or m.autoTestSub) and subCnt > 0
         pickedSub = invalid
@@ -428,12 +490,48 @@ function fmtPlayerSec(sec as integer) as string
 end function
 
 function realPositionSec() as integer
+    ' Mientras carga, video.position vale 0: la posición real es la que se pidió.
+    if m.streamLoading then return m.requestedStartSec
+    if m.nativeSeekTo >= 0 then return m.nativeSeekTo
     posSec = intVal(m.video.position)
     return m.startOffsetSec + posSec
 end function
 
+' La primera posición real dice dónde entró Roku; startFix: 1 por comprobar, 2 volviendo al inicio.
+sub onVideoPosition()
+    if not m.streamLoading or m.playClock = invalid then return
+    p = numVal(m.video.position)
+    if p <= 0 then return
+    secs = m.playClock.TotalMilliseconds() / 1000
+    if m.startFix = 1
+        print "[KrakenPlayer] primera posición "; p; " tras "; secs; " s"
+        if p > secs + 2.5
+            m.startFix = 2
+            m.playClock.Mark()
+            m.video.seek = 0
+            return
+        end if
+    else if m.startFix = 2
+        if p > secs + 2.5 and secs < 8 then return
+    end if
+    m.startFix = 0
+    m.streamLoading = false
+end sub
+
 sub onUiTick()
+    if not m.streamLoading
+        p = intVal(m.video.position)
+        if m.nativeSeekTo >= 0
+            if asStr(m.video.state) = "playing" and Abs(m.startOffsetSec + p - m.nativeSeekTo) <= 6
+                m.nativeSeekTo = -1
+                m.seekGuard.control = "stop"
+            end if
+        else if p > m.furthestPos
+            m.furthestPos = p
+        end if
+    end if
     if m.osdGroup.visible and m.pendingSeekSec < 0 then refreshOsdProgress()
+    updateNextCard()
 end sub
 
 sub refreshOsdProgress()
@@ -449,53 +547,224 @@ sub refreshOsdProgress()
     m.curTimeLbl.text = fmtPlayerSec(posSec)
     if dur > 0
         m.totTimeLbl.text = fmtPlayerSec(dur)
-        w = Int(1440 * posSec / dur)
+        m.osdEndLbl.text = "Termina a las " + clockText(dur - posSec)
+        w = Int(1728 * posSec / dur)
         if w < 0 then w = 0
-        if w > 1440 then w = 1440
+        if w > 1728 then w = 1728
         m.osdProgFill.width = w
-        m.osdThumb.translation = [230 + w, 898]
+        m.osdThumb.translation = [86 + w, 871]
     else
         m.totTimeLbl.text = "--:--"
         m.osdProgFill.width = 0
-        m.osdThumb.translation = [230, 898]
+        m.osdThumb.translation = [86, 871]
     end if
 end sub
 
 sub updateOsdVisuals()
     inBar = (m.osdRow = 0)
     m.osdBarFocus.visible = inBar
-    if inBar
-        m.osdThumb.blendColor = "0x34D399FF"
-        m.osdThumb.width = 24
-        m.osdThumb.height = 24
-    else
-        m.osdThumb.blendColor = "0xFFFFFFFF"
-        m.osdThumb.width = 20
-        m.osdThumb.height = 20
-    end if
-
+    if inBar then m.osdThumb.blendColor = "0x34D399FF" else m.osdThumb.blendColor = "0xFFFFFFFF"
     for i = 0 to m.osdBtns.Count() - 1
         b = m.osdBtns[i]
-        if m.osdRow = 1 and i = m.osdIdx
-            b.bg.blendColor = "0xFFFFFFFF"
-            b.lbl.color = "0x05070BFF"
-            if b.icon <> invalid then b.icon.blendColor = "0x05070BFF"
-        else if i = 1
-            b.bg.blendColor = "0x10B981FF"
-            b.lbl.color = "0x05070BFF"
-            if b.icon <> invalid then b.icon.blendColor = "0x05070BFF"
-        else
-            b.bg.blendColor = "0xFFFFFF1E"
-            b.lbl.color = "0xFFFFFFFF"
-            if b.icon <> invalid then b.icon.blendColor = "0xFFFFFFFF"
+        b.node.focused = (m.osdRow = 1 and i = m.osdIdx)
+        if b.k = "play"
+            if m.isPaused
+                b.node.icon = "ic_play"
+                b.node.label = "Reanudar"
+            else
+                b.node.icon = "ic_pause"
+                b.node.label = "Pausar"
+            end if
         end if
     end for
-    if m.isPaused
-        m.osdPlayLbl.text = "Reanudar"
-        m.osdPlayIcon.uri = "pkg:/images/ic_play.png"
+    m.osdClockLbl.text = clockText(0)
+end sub
+
+function clockText(plusSec as integer) as string
+    dt = CreateObject("roDateTime")
+    dt.FromSeconds(dt.AsSeconds() + plusSec)
+    dt.ToLocalTime()
+    mins = dt.GetMinutes().ToStr().Trim()
+    if Len(mins) = 1 then mins = "0" + mins
+    return dt.GetHours().ToStr().Trim() + ":" + mins
+end function
+
+sub buildOsdButtons()
+    defs = [
+        { k: "rw", i: "ic_rewind", l: "-15 s" },
+        { k: "play", i: "ic_pause", l: "Pausar" },
+        { k: "fw", i: "ic_forward", l: "+15 s" }
+    ]
+    if nextInQueue() <> invalid then defs.Push({ k: "skip", i: "ic_next", l: "Siguiente" })
+    defs.Push({ k: "subs", i: "ic_cc", l: "Subtítulos" })
+    if m.room = invalid
+        defs.Push({ k: "audio", i: "ic_audio", l: "Audio" })
+        defs.Push({ k: "quality", i: "ic_quality", l: "Calidad" })
+    end if
+    cnt = m.osdBtnRow.getChildCount()
+    if cnt > 0 then m.osdBtnRow.removeChildrenIndex(cnt, 0)
+    m.osdBtns = []
+    x0 = 960 - Int((defs.Count() * 64 + (defs.Count() - 1) * 56) / 2)
+    for i = 0 to defs.Count() - 1
+        node = m.osdBtnRow.createChild("RoundButton")
+        node.translation = [x0 + i * 120, 924]
+        node.icon = defs[i].i
+        node.label = defs[i].l
+        m.osdBtns.Push({ k: defs[i].k, node: node })
+    end for
+    if m.osdIdx >= m.osdBtns.Count() then m.osdIdx = 1
+end sub
+
+function osdIndexOf(k as string) as integer
+    for i = 0 to m.osdBtns.Count() - 1
+        if m.osdBtns[i].k = k then return i
+    end for
+    return -1
+end function
+
+' ---- siguiente episodio
+function nextInQueue() as object
+    if m.curVideo = invalid or m.room <> invalid then return invalid
+    for i = 0 to m.queue.Count() - 2
+        if intVal(m.queue[i].id) = intVal(m.curVideo.id) then return m.queue[i + 1]
+    end for
+    return invalid
+end function
+
+sub loadQueueFor(v as object)
+    p = trimPath(v.path)
+    if p = "" then return
+    rx = CreateObject("roRegex", "(s\d{1,2}[ ._-]*e\d{1,3})|(\b\d{1,2}x\d{2,3}\b)|(/(temporada|season|temp|ova|especial|special)[^/]*/)", "i")
+    if not rx.IsMatch(p) then return
+    ' La carpeta de la serie es la que contiene a la de temporada.
+    segs = p.Split("/")
+    rs = CreateObject("roRegex", "^((temporadas?|seasons?|temp(orada)?|s|t)[ ._-]*\d{0,2}|ovas?|oads?|onas?|especiales|specials?)$", "i")
+    root = []
+    for i = 0 to segs.Count() - 2
+        if i > 0 and rs.IsMatch(segs[i].Trim()) then exit for
+        if segs[i] <> "" then root.Push(segs[i])
+    end for
+    if root.Count() < 2 then return
+    t = CreateObject("roSGNode", "KrakenApiTask")
+    t.action = "episodes"
+    t.payload = { path: root.Join("/"), tmdbId: 0 }
+    t.observeField("response", "onQueueLoaded")
+    m.queueTask = t
+    t.control = "RUN"
+end sub
+
+sub onQueueLoaded(event as object)
+    if m.queueTask = invalid then return
+    if not m.queueTask.isSameNode(event.getRoSGNode()) then return
+    res = event.getData()
+    if res = invalid or not boolVal(res.ok) or res.data = invalid then return
+    if arrCount(res.data.items) = 0 then return
+    m.queue = res.data.items
+    keep = "play"
+    if m.osdIdx < m.osdBtns.Count() then keep = m.osdBtns[m.osdIdx].k
+    buildOsdButtons()
+    m.osdIdx = osdIndexOf(keep)
+    if m.osdIdx < 0 then m.osdIdx = 1
+    updateOsdVisuals()
+end sub
+
+sub updateNextCard()
+    nx = nextInQueue()
+    show = false
+    if nx <> invalid and m.hasStartedPlaying and not m.nextDismissed and m.pendingSeekSec < 0 and m.knownDuration > 120
+        rest = m.knownDuration - realPositionSec()
+        show = (rest > 0 and rest <= 25)
+        if show then m.nextTitleLbl.text = cleanText(nx.title)
+    end if
+    m.nextCard.visible = (show and not m.osdGroup.visible and not m.menuGroup.visible)
+end sub
+
+sub playNextEpisode(finished as boolean)
+    nx = nextInQueue()
+    if nx = invalid then return
+    sendProgressNow(finished)
+    m.top.playTarget = { video: nx, startSeconds: 0, audioIdx: m.selectedAudioIdx, quality: m.selectedQuality, queue: m.queue }
+    focusView()
+end sub
+
+' ---- Sala de Cine: Roku entra como participante
+function roomLocked() as boolean
+    if m.room = invalid then return false
+    if not boolVal(m.room.hostOnly) then return false
+    m.osdMetaLbl.text = "En esta sala controla " + cleanText(m.room.hostName)
+    return true
+end function
+
+sub tellRoom(act as string, t as integer)
+    if m.room <> invalid and not boolVal(m.room.hostOnly) then m.top.roomSync = { act: act, time: t }
+end sub
+
+sub onRoomState()
+    st = m.top.roomState
+    if st = invalid or m.room = invalid or m.closing then return
+    r = st.room
+    if r = invalid
+        ' Dos consultas seguidas sin la sala: se cerró o el organizador nos sacó.
+        m.roomMisses = m.roomMisses + 1
+        if m.roomMisses >= 2 then roomEnded()
+        return
+    end if
+    m.roomMisses = 0
+    old = m.room
+    m.room = r
+    if intVal(r.mediaId) <> intVal(old.mediaId) and intVal(r.mediaId) > 0
+        m.top.playTarget = { video: { id: intVal(r.mediaId), title: asStr(r.title), path: asStr(r.path), kind: "movie" }, startSeconds: intVal(r.time), audioIdx: intVal(r.audio), quality: asStr(r.quality), room: r }
+        return
+    end if
+    if asStr(r.hlsSid) <> asStr(old.hlsSid) or intVal(r.audio) <> intVal(old.audio) or asStr(r.quality) <> asStr(old.quality)
+        m.selectedQuality = asStr(r.quality)
+        m.selectedAudioIdx = intVal(r.audio)
+        m.video.control = "stop"
+        requestStream(intVal(r.mediaId), cleanText(r.title), intVal(r.time), m.selectedAudioIdx, false, "La sala cambió el stream…", (asStr(r.hlsSid) <> "" or m.selectedAudioIdx > 0), m.selectedQuality)
+        return
+    end if
+    updateOsdMeta()
+    if m.playback = invalid or not m.hasStartedPlaying then return
+    if arrCount(st.syncs) > 0
+        s = st.syncs[st.syncs.Count() - 1]
+        if asStr(s.roomId) = asStr(r.id)
+            if Abs(realPositionSec() - intVal(s.time)) > 3 then seekRoomTo(intVal(s.time))
+        end if
+    else if boolVal(r.playing) and Abs(realPositionSec() - intVal(r.time)) > 12
+        ' El minuto publicado puede tener unos segundos: solo se corrige un desfase claro.
+        seekRoomTo(intVal(r.time))
+    end if
+    if boolVal(r.playing) and m.isPaused
+        m.isPaused = false
+        m.video.control = "resume"
+    else if not boolVal(r.playing) and not m.isPaused
+        m.isPaused = true
+        m.video.control = "pause"
+    end if
+end sub
+
+sub seekRoomTo(t as integer)
+    if m.streamLoading then return
+    rel = t - m.startOffsetSec
+    if rel < 0 then rel = 0
+    m.video.seek = rel
+end sub
+
+sub roomEnded()
+    wasShared = false
+    if m.playback <> invalid then wasShared = boolVal(m.playback.shared)
+    m.room = invalid
+    m.top.roomLeft = true
+    buildOsdButtons()
+    if wasShared
+        ' El stream era del organizador: seguir por cuenta propia desde el mismo minuto.
+        at = realPositionSec()
+        m.video.control = "stop"
+        requestStream(intVal(m.playback.mediaId), asStr(m.playback.title), at, m.selectedAudioIdx, false, "La sala terminó. Sigues por tu cuenta…", true, m.selectedQuality)
     else
-        m.osdPlayLbl.text = "Pausar"
-        m.osdPlayIcon.uri = "pkg:/images/ic_pause.png"
+        updateOsdMeta()
+        m.osdMetaLbl.text = "La sala terminó"
+        showOsd()
     end if
 end sub
 
@@ -563,11 +832,8 @@ end sub
 
 sub emitNowPlaying(isPlaying as boolean)
     if m.playback = invalid then return
-    tgt = m.top.playTarget
     rawPath = ""
-    if tgt <> invalid
-        if tgt.video <> invalid then rawPath = asStr(tgt.video.path)
-    end if
+    if m.curVideo <> invalid then rawPath = asStr(m.curVideo.path)
     dur = m.knownDuration
     if dur <= 0
         vidDur = intVal(m.video.duration)
@@ -580,7 +846,8 @@ sub emitNowPlaying(isPlaying as boolean)
         path: rawPath,
         pos: realPositionSec(),
         dur: dur,
-        mediaType: "video"
+        mediaType: "video",
+        mediaId: intVal(m.playback.mediaId)
     }
 end sub
 
@@ -629,6 +896,10 @@ sub onVideoState(event as object)
     st = asStr(event.getData())
     print "[KrakenPlayer] state="; st; " pos="; intVal(m.video.position); " audioIdx="; m.selectedAudioIdx; " errCode="; intVal(m.video.errorCode); " errStr="; asStr(m.video.errorStr); " errMsg="; asStr(m.video.errorMsg)
     if st = "playing"
+        if m.playClock = invalid
+            m.playClock = CreateObject("roTimespan")
+            m.playClock.Mark()
+        end if
         m.hasStartedPlaying = true
         m.isPaused = false
         m.loadBg.visible = false
@@ -674,8 +945,13 @@ sub onVideoState(event as object)
         end if
     else if st = "finished"
         if m.hasStartedPlaying and not m.closing
-            sendProgressNow(true)
-            closePlayer(true)
+            if nextInQueue() <> invalid
+                playNextEpisode(true)
+            else
+                m.finishedAll = true
+                sendProgressNow(true)
+                closePlayer(true)
+            end if
         end if
     end if
 end sub
@@ -698,6 +974,8 @@ sub closePlayer(alreadySaved = false as boolean)
     m.subTimer.control = "stop"
     m.uiTickTimer.control = "stop"
     m.seekTimer.control = "stop"
+    m.seekGuard.control = "stop"
+    stopHold()
     if not alreadySaved
         sendProgressNow(false)
     end if
@@ -710,23 +988,39 @@ sub closePlayer(alreadySaved = false as boolean)
     m.subLayer.visible = false
     m.osdGroup.visible = false
     m.menuGroup.visible = false
+    m.playback = invalid
+    m.streamTask = invalid
+    m.queueTask = invalid
+    m.nextCard.visible = false
+    if m.room <> invalid
+        m.room = invalid
+        m.top.roomLeft = true
+    end if
     m.top.nowPlaying = invalid
     m.top.closeRequested = true
 end sub
 
 sub togglePause()
+    if m.playback = invalid or roomLocked() then return
     if m.isPaused
         m.isPaused = false
         m.video.control = "resume"
+        tellRoom("play", realPositionSec())
     else
         m.isPaused = true
         m.video.control = "pause"
+        tellRoom("pause", realPositionSec())
     end if
     updateOsdVisuals()
 end sub
 
 sub queueSeek(deltaSec as integer)
     if m.playback = invalid then return
+    if roomLocked()
+        showOsd(1, m.osdIdx)
+        roomLocked()
+        return
+    end if
     basePos = realPositionSec()
     if m.pendingSeekSec >= 0 then basePos = m.pendingSeekSec
     target = basePos + deltaSec
@@ -757,18 +1051,77 @@ sub commitPendingSeek()
     m.pendingSeekSec = -1
     m.seekDeltaSec = 0
     m.osdSeekPreviewLbl.visible = false
-    if boolVal(m.playback.direct) or boolVal(m.playback.virtualVod)
+    tellRoom("seek", target)
+    if boolVal(m.playback.shared)
+        seekRoomTo(target)
+    else if boolVal(m.playback.direct) or boolVal(m.playback.virtualVod)
         m.video.seek = target
     else
-        stopStreamOnly(m.playback.sessionId)
-        m.video.control = "stop"
-        m.video.content = invalid
-        keepAud = m.selectedAudioIdx
-        if keepAud < 0 then keepAud = intVal(m.playback.selectedAudioTrack)
-        wantForceHls = (m.manualAudioPicked or keepAud > 0 or m.selectedQuality <> "original" or not boolVal(m.playback.direct))
-        requestStream(intVal(m.playback.mediaId), asStr(m.playback.title), target, keepAud, false, "", wantForceHls, m.selectedQuality)
+        ' Lo ya reproducido sigue en el servidor: ahí el salto es inmediato, sin otra conversión.
+        rel = target - m.startOffsetSec
+        ready = intVal(m.video.duration) - 10
+        if ready < m.furthestPos then ready = m.furthestPos
+        if not m.streamLoading and rel >= 0 and rel <= ready
+            print "[KrakenPlayer] salto directo a "; target
+            m.nativeSeekTo = target
+            m.video.seek = rel
+            m.seekGuard.control = "stop"
+            m.seekGuard.control = "start"
+        else
+            restartStreamAt(target)
+        end if
     end if
     showOsd()
+end sub
+
+sub restartStreamAt(target as integer)
+    stopStreamOnly(m.playback.sessionId)
+    m.isPaused = false
+    m.video.control = "stop"
+    m.video.content = invalid
+    keepAud = m.selectedAudioIdx
+    if keepAud < 0 then keepAud = intVal(m.playback.selectedAudioTrack)
+    requestStream(intVal(m.playback.mediaId), asStr(m.playback.title), target, keepAud, false, "Saltando a " + fmtPlayerSec(target) + "…", true, m.selectedQuality)
+end sub
+
+' El salto directo no llegó a su sitio: se pide el video desde ese minuto.
+sub onSeekGuard()
+    if m.closing or m.playback = invalid or m.nativeSeekTo < 0 or m.isPaused then return
+    target = m.nativeSeekTo
+    m.nativeSeekTo = -1
+    restartStreamAt(target)
+end sub
+
+' ---- mantener pulsado para avanzar o retroceder
+sub startHold(dir as integer)
+    queueSeek(15 * dir)
+    if m.pendingSeekSec < 0 then return
+    m.holdDir = dir
+    m.holdTicks = 0
+    m.holdTimer.control = "start"
+end sub
+
+sub stopHold()
+    m.holdDir = 0
+    m.holdTimer.control = "stop"
+end sub
+
+sub onHoldTick()
+    m.holdTicks = m.holdTicks + 1
+    if m.holdDir = 0 or m.closing or m.playback = invalid or m.menuGroup.visible or m.holdTicks > 200
+        stopHold()
+        return
+    end if
+    if m.holdTicks < 2
+        ' Aún no se sabe si es una pulsación larga: se retrasa el salto pendiente.
+        m.seekTimer.control = "stop"
+        m.seekTimer.control = "start"
+        return
+    end if
+    stp = 15
+    if m.holdTicks > 8 then stp = 30
+    if m.holdTicks > 20 then stp = 60
+    queueSeek(stp * m.holdDir)
 end sub
 
 sub saveSubPrefs()
@@ -826,7 +1179,7 @@ sub openSubtitleMenu(keepIdx = false as boolean)
     m.menuTitleLbl.text = "Subtítulos y Estilo"
     subCnt = arrCount(m.playback.subtitles)
     if subCnt > 0
-        m.menuSubLbl.text = "Arriba/Abajo para elegir · OK para aplicar · Atrás para volver"
+        m.menuSubLbl.text = "OK para aplicar, Atrás para volver"
     else
         m.menuSubLbl.text = "Este archivo no incluye subtítulos disponibles"
     end if
@@ -834,7 +1187,7 @@ sub openSubtitleMenu(keepIdx = false as boolean)
     m.menuActions = []
     offActive = (m.activeSubUrl = "")
     prefix = "   "
-    if offActive then prefix = "* "
+    if offActive then prefix = "•  "
     m.menuActions.Push({ kind: "sub", url: "", title: "", active: offActive, rowText: prefix + "Subtítulos: Apagados" })
 
     if subCnt > 0
@@ -843,7 +1196,7 @@ sub openSubtitleMenu(keepIdx = false as boolean)
             sTitle = cleanText(s.title)
             isAct = (m.activeSubUrl = sUrl)
             mk = "   "
-            if isAct then mk = "* "
+            if isAct then mk = "•  "
             m.menuActions.Push({ kind: "sub", url: sUrl, title: sTitle, active: isAct, rowText: mk + sTitle })
         end for
     else
@@ -852,12 +1205,12 @@ sub openSubtitleMenu(keepIdx = false as boolean)
 
     szLabel = "Normal"
     if m.subSize = "large" then szLabel = "Grande"
-    m.menuActions.Push({ kind: "sub_size", active: false, rowText: "   Tamaño: " + szLabel + " (cambiar)" })
+    m.menuActions.Push({ kind: "sub_size", active: false, rowText: "   Tamaño: " + szLabel + "" })
 
-    stLabel = "Caja Netflix"
+    stLabel = "Con fondo"
     if m.subStyle = "shadow" then stLabel = "Sombra limpia"
     if m.subStyle = "yellow" then stLabel = "Texto amarillo"
-    m.menuActions.Push({ kind: "sub_style", active: false, rowText: "   Estilo: " + stLabel + " (cambiar)" })
+    m.menuActions.Push({ kind: "sub_style", active: false, rowText: "   Estilo: " + stLabel + "" })
 
     if not keepIdx
         m.menuIdx = 0
@@ -876,7 +1229,7 @@ sub openAudioMenu()
     selAud = getEffectiveAudioIndex()
     print "[KrakenPlayer] openAudioMenu audCnt="; audCnt; " selAud="; selAud
     if audCnt > 1
-        m.menuSubLbl.text = "Arriba/Abajo para elegir · OK para cambiar audio · Atrás para volver"
+        m.menuSubLbl.text = "OK para cambiar, Atrás para volver"
     else
         m.menuSubLbl.text = "Solo hay una pista de audio en este archivo"
     end if
@@ -887,16 +1240,16 @@ sub openAudioMenu()
     if audCnt > 0
         for i = 0 to audCnt - 1
             a = m.playback.audioTracks[i]
-            idxInt = intVal(a.index)
+            idxInt = i
             isAct = (idxInt = selAud)
             if isAct then focusRow = i
             mk = "   "
-            if isAct then mk = "* "
+            if isAct then mk = "•  "
             lbl = cleanText(a.title)
             m.menuActions.Push({ kind: "audio", index: idxInt, label: lbl, active: isAct, rowText: mk + lbl })
         end for
     else
-        m.menuActions.Push({ kind: "noop", active: true, rowText: "* Audio original único" })
+        m.menuActions.Push({ kind: "noop", active: true, rowText: "•  Audio original único" })
     end if
 
     m.menuIdx = focusRow
@@ -926,7 +1279,7 @@ sub openQualityMenu()
         isAct = (it.q = m.selectedQuality)
         if isAct then focusRow = i
         mk = "   "
-        if isAct then mk = "* "
+        if isAct then mk = "•  "
         m.menuActions.Push({ kind: "quality", quality: it.q, label: it.l, active: isAct, rowText: mk + it.l })
     end for
 
@@ -988,7 +1341,7 @@ sub confirmMenuSelection()
         m.osdGroup.visible = false
         m.focusAnchor.setFocus(true)
         if wantQ = m.selectedQuality
-            showOsd(1, 5)
+            showOsd(1, osdIndexOf("quality"))
             return
         end if
         m.selectedQuality = wantQ
@@ -1012,7 +1365,7 @@ sub confirmMenuSelection()
         m.focusAnchor.setFocus(true)
 
         if audCnt <= 1
-            showOsd(1, 4)
+            showOsd(1, osdIndexOf("audio"))
             return
         end if
 
@@ -1025,19 +1378,14 @@ sub confirmMenuSelection()
         if isDirect and m.selectedQuality = "original"
             avail = m.video.availableAudioTracks
             trkCodec = ""
-            for each trkItem in m.playback.audioTracks
-                if intVal(trkItem.index) = wantIdx
-                    trkCodec = LCase(asStr(trkItem.codec))
-                    exit for
-                end if
-            end for
+            if wantIdx >= 0 and wantIdx < audCnt then trkCodec = LCase(asStr(m.playback.audioTracks[wantIdx].codec))
             nativeOk = (trkCodec = "aac" or trkCodec = "mp3" or trkCodec = "")
             if nativeOk and arrCount(avail) = audCnt and wantIdx >= 0 and wantIdx < arrCount(avail)
                 if avail[wantIdx] <> invalid and asStr(avail[wantIdx].Track) <> ""
                     m.video.audioTrack = asStr(avail[wantIdx].Track)
                     m.playback.selectedAudioTrack = wantIdx
                     updateOsdMeta()
-                    showOsd(1, 4)
+                    showOsd(1, osdIndexOf("audio"))
                     return
                 end if
             end if
@@ -1054,26 +1402,33 @@ sub confirmMenuSelection()
 end sub
 
 sub activateOsdButton()
-    if m.osdIdx = 0
+    if m.osdIdx < 0 or m.osdIdx >= m.osdBtns.Count() then return
+    k = m.osdBtns[m.osdIdx].k
+    if k = "rw"
         queueSeek(-15)
-    else if m.osdIdx = 1
+    else if k = "play"
         togglePause()
         showOsd(1, 1)
-    else if m.osdIdx = 2
+        roomLocked()
+    else if k = "fw"
         queueSeek(15)
-    else if m.osdIdx = 3
+    else if k = "skip"
+        playNextEpisode(false)
+    else if k = "subs"
         openSubtitleMenu()
-    else if m.osdIdx = 4
+    else if k = "audio"
         openAudioMenu()
-    else if m.osdIdx = 5
+    else if k = "quality"
         openQualityMenu()
-    else if m.osdIdx = 6
-        closePlayer()
     end if
 end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
-    if not press then return false
+    if not press
+        if m.holdDir <> 0 then stopHold()
+        return false
+    end if
+    stopHold()
 
     if m.menuGroup.visible
         if key = "up"
@@ -1096,20 +1451,23 @@ function onKeyEvent(key as string, press as boolean) as boolean
     end if
 
     if m.osdGroup.visible
-        if key = "rewind" or key = "instantreplay"
+        if key = "instantreplay"
             queueSeek(-15)
             return true
+        else if key = "rewind"
+            startHold(-1)
+            return true
         else if key = "fastforward"
-            queueSeek(15)
+            startHold(1)
             return true
         end if
 
         if m.osdRow = 0
             if key = "left"
-                queueSeek(-15)
+                startHold(-1)
                 return true
             else if key = "right"
-                queueSeek(15)
+                startHold(1)
                 return true
             else if key = "down"
                 if m.pendingSeekSec >= 0 then commitPendingSeek()
@@ -1160,6 +1518,17 @@ function onKeyEvent(key as string, press as boolean) as boolean
         end if
     end if
 
+    if m.nextCard.visible
+        if key = "OK"
+            playNextEpisode(true)
+            return true
+        else if key = "back"
+            m.nextDismissed = true
+            m.nextCard.visible = false
+            return true
+        end if
+    end if
+
     if key = "back"
         closePlayer()
         return true
@@ -1171,13 +1540,16 @@ function onKeyEvent(key as string, press as boolean) as boolean
         showOsd(1, 1)
         return true
     else if key = "down" or key = "options"
-        showOsd(1, 3)
+        showOsd(1, osdIndexOf("subs"))
         return true
-    else if key = "left" or key = "rewind" or key = "instantreplay"
+    else if key = "instantreplay"
         queueSeek(-15)
         return true
+    else if key = "left" or key = "rewind"
+        startHold(-1)
+        return true
     else if key = "right" or key = "fastforward"
-        queueSeek(15)
+        startHold(1)
         return true
     end if
     return true

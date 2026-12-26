@@ -32,15 +32,49 @@
     }
 
     function seededShuffle(list, salt = '') {
-        const day = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
+        const now = new Date(); // día local: en UTC los mixes cambiaban por la tarde
+        const day = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
         let s = hashSeed(`${day}:${salt}`);
         const arr = [...list];
         for (let i = arr.length - 1; i > 0; i--) {
-            s = (Math.imul(1664525, s) + 1013904223) >>> 0;
-            const j = s % (i + 1);
+            // mulberry32: los bits bajos del generador anterior se repetían y mezclaba mal
+            s = (s + 0x6D2B79F5) >>> 0;
+            let r = Math.imul(s ^ (s >>> 15), 1 | s);
+            r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+            const j = ((r ^ (r >>> 14)) >>> 0) % (i + 1);
             [arr[i], arr[j]] = [arr[j], arr[i]];
         }
         return arr;
+    }
+
+    /** Mix del día: tope de canciones por artista y sin dos seguidas del mismo cuando hay variedad. */
+    function pickDailyMix(pool, salt, size = 50) {
+        const artistOf = t => String(t.artist || '').trim().toLowerCase();
+        const shuffled = seededShuffle(pool, salt);
+        const cap = Math.max(3, Math.ceil(size / Math.max(1, new Set(shuffled.map(artistOf)).size)));
+        const used = new Map();
+        const main = [], rest = [];
+        shuffled.forEach(t => {
+            const k = artistOf(t), n = used.get(k) || 0;
+            if (n < cap && main.length < size) { used.set(k, n + 1); main.push(t); } else rest.push(t);
+        });
+        const left = main.concat(rest.slice(0, Math.max(0, size - main.length)));
+        const out = [];
+        while (left.length) {
+            const prev = out.length ? artistOf(out[out.length - 1]) : null;
+            const i = left.findIndex(t => artistOf(t) !== prev);
+            out.push(left.splice(i < 0 ? 0 : i, 1)[0]);
+        }
+        // Si al final quedaron dos seguidas, se recolocan donde no choquen.
+        for (let i = 1; i < out.length; i++) {
+            const k = artistOf(out[i]);
+            if (k !== artistOf(out[i - 1])) continue;
+            const [track] = out.splice(i, 1);
+            let at = out.findIndex((t, j) => artistOf(t) !== k && (j === 0 || artistOf(out[j - 1]) !== k));
+            if (at < 0) at = i;
+            out.splice(at, 0, track);
+        }
+        return out;
     }
 
     // ---------- 2. CONTEXTO POR HORA DEL DÍA ----------
@@ -554,6 +588,7 @@
 
     window.KrakenDynamicMusic = {
         seededShuffle,
+        pickDailyMix,
         getTimeOfDayBucket,
         buildDynamicMusicShelves,
         buildInterleavedMusicFeed,

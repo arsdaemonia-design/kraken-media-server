@@ -8,6 +8,7 @@ import requests
 import os
 import re
 import threading
+import time
 import unicodedata
 from pathlib import Path
 import config
@@ -25,8 +26,83 @@ def get_tmdb_api_key():
     env_key = str(os.getenv('TMDB_API_KEY', '') or '').strip()
     return env_key or TMDB_API_KEY
 
-# Cache simple para evitar consultas repetidas
+# Cache simple para evitar consultas repetidas (solo respuestas válidas)
 _TMDB_CACHE = {}
+_TV_FOLDER_TYPES = ('series', 'anime', 'tv')
+_tmdb_state = threading.local()
+
+
+def _fetch_tmdb_details(kind, tmdb_id, params, timeout=10):
+    """
+    Pide /movie/{id} o /tv/{id}. Devuelve None ante cualquier respuesta que no sea una ficha válida.
+    `_tmdb_state.unavailable` queda en True si TMDB no pudo responder (red, 429, 5xx, clave inválida),
+    para distinguirlo de "ese título no existe" (404).
+    """
+    _tmdb_state.unavailable = True
+    response = requests.get(f"{TMDB_BASE_URL}/{kind}/{tmdb_id}", params=params, timeout=timeout)
+    status = getattr(response, 'status_code', 200)
+    if status == 404:
+        _tmdb_state.unavailable = False
+        return None
+    if status != 200:
+        print(f"⚠️ TMDB respondió {status} para {kind}/{tmdb_id}; no se cambia nada")
+        return None
+    data = response.json()
+    if not isinstance(data, dict) or not data.get('id'):
+        return None
+    _tmdb_state.unavailable = False
+    return data
+
+
+def tmdb_group_filter(folder_type):
+    """
+    Condición SQL extra para actualizar por tmdb_id: TMDB numera películas y series por separado,
+    así que el mismo número puede ser dos títulos. También respeta las fichas con candado.
+    """
+    kinds = ', '.join(f"'{k}'" for k in _TV_FOLDER_TYPES)
+    negate = '' if (folder_type or 'movie') in _TV_FOLDER_TYPES else 'NOT '
+    return (
+        f"AND COALESCE(NULLIF(folder_type, ''), 'movie') {negate}IN ({kinds}) "
+        "AND COALESCE(metadata_locked, 0) = 0"
+    )
+
+
+def _title_similarity(wanted, result):
+    """Parecido (0-1) entre el título buscado y el mejor de los títulos que trae el resultado."""
+    import difflib
+    norm = lambda s: re.sub(r'[^a-z0-9]+', ' ', _strip_accents_lower(s or '')).strip()
+    target = norm(wanted)
+    names = [norm(result.get(k)) for k in ('title', 'name', 'original_title', 'original_name')]
+    names = [n for n in names if n]
+    if not target or not names:
+        return 0.5  # sin letras latinas con que comparar (título en japonés, etc.)
+    best = 0.0
+    for name in names:
+        ratio = difflib.SequenceMatcher(None, target, name).ratio()
+        if set(target.split()) <= set(name.split()) or set(name.split()) <= set(target.split()):
+            ratio = max(ratio, 0.7)
+        best = max(best, ratio)
+    return best
+
+
+def _pick_best_result(results, title, year=None):
+    """
+    Elige por título y año, no por el orden de TMDB. Devuelve None si ninguno se parece:
+    es preferible quedarse sin ficha que mostrar la de otra película.
+    """
+    best, best_score = None, 0.0
+    for index, item in enumerate((results or [])[:15]):
+        if not isinstance(item, dict) or not item.get('id'):
+            continue
+        sim = _title_similarity(title, item)
+        date = str(item.get('release_date') or item.get('first_air_date') or '')[:4]
+        gap = abs(int(date) - int(year)) if year and date.isdigit() else None
+        if sim < 0.6 and not (gap == 0 and index == 0) and sim != 0.5:
+            continue
+        score = sim + {0: 0.35, 1: 0.2}.get(gap, 0.0 if gap is None else -0.3) - index * 0.01
+        if best is None or score > best_score:
+            best, best_score = item, score
+    return best
 
 
 def search_movie(title, year=None):
@@ -42,8 +118,7 @@ def search_movie(title, year=None):
     try:
         response = requests.get(f"{TMDB_BASE_URL}/search/movie", params=params, timeout=10)
         data = response.json()
-        if data.get('results') and len(data['results']) > 0:
-            return data['results'][0]
+        return _pick_best_result(data.get('results'), title, year)
     except Exception as e:
         print(f"Error buscando película: {e}")
     return None
@@ -62,8 +137,7 @@ def search_tv_show(title, year=None):
     try:
         response = requests.get(f"{TMDB_BASE_URL}/search/tv", params=params, timeout=10)
         data = response.json()
-        if data.get('results') and len(data['results']) > 0:
-            return data['results'][0]
+        return _pick_best_result(data.get('results'), title, year)
     except Exception as e:
         print(f"Error buscando serie: {e}")
     return None
@@ -83,8 +157,9 @@ def get_movie_details(movie_id):
     }
 
     try:
-        response = requests.get(f"{TMDB_BASE_URL}/movie/{movie_id}", params=params, timeout=10)
-        result = response.json()
+        result = _fetch_tmdb_details('movie', movie_id, params)
+        if not result:
+            return None
 
         # Si el título o nombre de colección viene en alfabeto no latino (coreano, tailandés, japonés), pedir fallback en-US
         title_es = (result.get('title') or '').strip()
@@ -126,8 +201,9 @@ def get_tv_details(tv_id):
     }
 
     try:
-        response = requests.get(f"{TMDB_BASE_URL}/tv/{tv_id}", params=params, timeout=10)
-        result = response.json()
+        result = _fetch_tmdb_details('tv', tv_id, params)
+        if not result:
+            return None
         
         # Extraer rating de certificación
         rating = extract_tv_rating(result)
@@ -303,12 +379,13 @@ _RATING_CANONICAL_MAP = {
     'ATP': 'G', 'ALL': 'G', 'TODOS': 'G', 'TP': 'G', 'APTA': 'G', '0': 'G', '0+': 'G',
     'U': 'G', 'L': 'G', 'LIVRE': 'G', 'TE': 'G',
     # Guía parental -> PG
-    'B': 'PG', 'B-12': 'PG', 'B12': 'PG', 'PG': 'PG', 'TV-PG': 'PG', 'TVPG': 'PG',
+    'PG': 'PG', 'TV-PG': 'PG', 'TVPG': 'PG',
     'TV-Y7': 'PG', 'TVY7': 'PG', 'TV-Y7-FV': 'PG', '6': 'PG', '6+': 'PG',
     '7': 'PG', '7+': 'PG', '8': 'PG', '8+': 'PG', '9': 'PG', '9+': 'PG', '10': 'PG', '10+': 'PG',
     # B-15
     'B-15': 'B-15', 'B15': 'B-15', 'B 15': 'B-15',
-    # PG-13 / 12-15
+    # PG-13 / 12-15 (la 'B' mexicana es para 12 años o más)
+    'B': 'PG-13', 'B-12': 'PG-13', 'B12': 'PG-13',
     'PG-13': 'PG-13', 'PG13': 'PG-13', 'PG 13': 'PG-13',
     '12': 'PG-13', '12+': 'PG-13', '12A': 'PG-13',
     '13': 'PG-13', '13+': 'PG-13',
@@ -340,7 +417,8 @@ _KID_DARK_GENRES = frozenset({
 _KID_DARK_KEYWORDS = (
     'gore', 'slasher', 'serial killer', 'hentai', 'ecchi', 'erotica', 'erotic',
     'softcore', 'sexploitation', 'nudity', 'sexual violence', 'rape', 'torture',
-    'cannibal', 'snuff', 'prostitution', 'bdsm', 'porn',
+    'cannibal', 'snuff', 'prostitution', 'bdsm', 'porn', 'group sex', 'threesome',
+    'explicit sex', 'sex scene', 'genocide',
 )
 _KID_POSITIVE_GENRES = frozenset({'familia', 'family', 'kids', 'infantil', 'ninos', 'children'})
 _KID_FOLDER_HINTS = ('infantil', 'ninos', 'kids', 'disney', 'pixar', 'dreamworks', 'junior', 'caricaturas')
@@ -392,7 +470,8 @@ def normalize_rating(rating):
     if mapped:
         return mapped
 
-    m_num = re.match(r'^(\d{1,2})\+?$', clean)
+    # Variantes extranjeras: '+16' (España), 'M/12' (Portugal), 'Κ-12' (Grecia), '16+'
+    m_num = re.match(r'^(?:\+|M/|[KΚ]-?)?(\d{1,2})\+?$', clean)
     if m_num:
         age = int(m_num.group(1))
         if age <= 5:
@@ -457,7 +536,8 @@ def is_kid_safe_video(item):
     # Señal positiva obligatoria (evita pasar películas/animes sin rating como 8 Mile, 99 Moons o A Kite)
     if genre_tokens.intersection(_KID_POSITIVE_GENRES):
         return True
-    if norm_rating in _KID_SAFE_RATINGS:
+    # 'PG' pide supervisión: solo vale con género infantil/familiar (arriba) o animación
+    if norm_rating == 'G' or (norm_rating == 'PG' and genre_tokens.intersection({'animacion', 'animation'})):
         return True
 
     tmdb_id_val = _val('tmdb_id')
@@ -578,22 +658,42 @@ def find_by_imdb_id(imdb_id, is_series=None):
 
 def extract_year_from_path(file_path):
     """
-    Extrae el año de la ruta (carpeta o nombre de archivo)
-    Busca: (2010) o simplemente 2010
+    Extrae el año de la ruta (carpeta o nombre de archivo): (2010) o 2010 suelto.
+    Un número que forma parte del título ("Blade Runner 2049", "1917") no es el año.
     """
-    path_str = str(file_path)
-    
-    # Buscar año en paréntesis: (2010)
-    match = re.search(r'\((\d{4})\)', path_str)
+    path_str = str(file_path).replace('\\', '/')
+    match = re.search(r'[\(\[](\d{4})[\)\]]', path_str)
     if match:
         return int(match.group(1))
-    
-    # Buscar año libre: 2010
-    match = re.search(r'\b(19\d{2}|20\d{2})\b', path_str)
-    if match:
-        return int(match.group(1))
-    
+
+    limit = time.localtime().tm_year + 1
+    for part in reversed([p for p in path_str.split('/') if p]):
+        stem = os.path.splitext(part)[0]
+        years = [m for m in re.finditer(r'(?<!\d)(?:19|20)\d{2}(?!\d)', stem) if 1900 <= int(m.group(0)) <= limit]
+        # El último, y nunca el que abre el nombre: ahí es el título ("2012", "1984")
+        if years and stem[:years[-1].start()].strip(' ._-'):
+            return int(years[-1].group(0))
     return None
+
+
+_SEASON_FOLDER_RE = re.compile(r'^(?:(?:temporadas?|seasons?|temp)\b[\s._-]*\d*|[st]\d{1,2})$', re.IGNORECASE)
+_SEASON_SUFFIX_RE = re.compile(r'[\s._-]*[\(\[]?\b(?:temporada|season)[\s._-]*\d+\b.*$', re.IGNORECASE)
+_SERIES_CATEGORIES = {
+    'series', 'serie', 'anime', 'animes', 'tv', 'tv shows', 'tv show', 'shows', 'dorama', 'doramas', 'kdrama', 'kdramas',
+    'k drama', 'k dramas', 'novelas', 'telenovelas', 'caricaturas',
+}
+_MOVIE_CATEGORIES = {'pelicula', 'peliculas', 'movie', 'movies', 'film', 'films', 'cine'}
+_OTHER_CATEGORIES = {'video', 'videos', 'documentales', 'documentales y series', 'descargas', 'downloads', 'media', 'kraken media'}
+_VIDEO_FILE_RE = re.compile(r'\.(?:mkv|mp4|avi|mov|webm|m4v|ts|wmv|flv)$', re.IGNORECASE)
+
+
+def _category_key(part):
+    return re.sub(r'[\s._-]+', ' ', _strip_accents_lower(part)).strip()
+
+
+def _path_folders(file_path):
+    parts = [p for p in str(file_path).replace('\\', '/').split('/') if p]
+    return parts[:-1] if parts and _VIDEO_FILE_RE.search(parts[-1]) else parts
 
 
 def is_series_pattern(file_path):
@@ -601,85 +701,62 @@ def is_series_pattern(file_path):
     Detecta si la ruta corresponde a una serie.
     Incluye carpetas Temporada/Season, categorías Series/Anime/Dorama y carpetas OVA/Special.
     """
-    path_str = str(file_path).replace('\\', '/')
-    if re.search(r'(?:^|/)((?:temporadas?|seasons?|temp)\b[\s._-]*\d*|s\d{1,2})(?:/|$)', path_str, re.IGNORECASE):
-        return True
-    if re.search(r'\b(?:temporada|season)\s*\d*\b', path_str, re.IGNORECASE):
-        return True
-    if re.search(r'(?:^|/)(?:series|anime|doramas?|k-?dramas?|tv[\s._-]?shows?)(?:/|$)', path_str, re.IGNORECASE):
-        return True
-    if re.search(r'(?:^|/)(?:ova|oad|ona|specials?|especiales)(?:\s*\d+)?(?:/|$)', path_str, re.IGNORECASE):
-        return True
-    return False
+    folders = _path_folders(file_path)
+    for folder in folders:
+        if _SEASON_FOLDER_RE.match(folder.strip()) or _SEASON_SUFFIX_RE.search(folder):
+            return True
+        if _category_key(folder) in _SERIES_CATEGORIES:
+            return True
+        if re.match(r'^(?:ova|oad|ona|specials?|especiales)(?:\s*\d+)?$', folder.strip(), re.IGNORECASE):
+            return True
+    stem = os.path.basename(str(file_path).replace('\\', '/'))
+    return bool(re.search(r'\b(?:temporada|season)\s*\d+\b', stem, re.IGNORECASE))
+
+
+# Solo aparecen en episodios
+_EPISODE_NAME_RE = re.compile(
+    r'S\d{1,2}\s*E\d{1,3}|\b\d{1,2}x\d{1,3}\b|\b(?:episodio|cap[ií]tulo|episode)\s*\d+|\b(?:cap|ep)\.?\s*\d+\b'
+    r'|\b(?:ova|oad)\b|^especial(?:es)?\s*\d*$|\bespecial\s+\d+\b|^0\d{1,2}(?:$|\s*[._-])|^0\d\s',
+    re.IGNORECASE,
+)
+# También pueden ser películas ("9", "12 - Monkeys"): decide la carpeta
+_NUMBERED_NAME_RE = re.compile(r'^\d{1,3}(?:$|\s*[-_]\s*.*)')
 
 
 def is_series_episode(filename):
     """
     Detecta si el nombre del archivo es un episodio.
-    Patrones: S01E01, 1x01, Episodio 1, Capítulo 1, Cap 1, Ep 1, 01.mkv, OVA/OAD/Especial.
+    Patrones: S01E01, 1x01, Episodio 1, Capítulo 1, Cap 1, Ep 1, 01.mkv, 1 - Pilot.mkv, OVA/OAD/Especial.
     """
-    filename_only = os.path.splitext(str(filename or ''))[0].strip()
-    if not filename_only:
-        return False
+    stem = os.path.splitext(str(filename or ''))[0].strip()
+    return bool(stem and (_EPISODE_NAME_RE.search(stem) or _NUMBERED_NAME_RE.match(stem)))
 
-    episode_patterns = [
-        r'S\d{1,2}\s*E\d{1,3}',                     # S01E01, S1E1, S01E100
-        r'\b\d{1,2}x\d{1,3}\b',                     # 1x01, 02x03
-        r'\bepisodio\s*\d+',                        # Episodio 1
-        r'\bcap[ií]tulo\s*\d+',                    # Capítulo 1
-        r'\bepisode\s*\d+',                         # Episode 1
-        r'\b(?:cap|ep)\.?\s*\d+\b',                 # Cap 1, Ep. 02
-        r'\b(?:ova|oad|especial(?:es)?)(?:\s*\d+)?\b',  # OVA, OAD, Especial 1
-        r'^0\d{1,2}(?:$|[\s._-].*)',                # 01.mkv, 001.mkv, 01 - Pilot.mkv
-        r'^\d{1,2}$',                               # 1.mkv, 12.mp4
-        r'^\d{1,2}\s*[-_]\s*.*',                    # 1 - Pilot.mkv, 12_Title.mp4
-    ]
 
-    for pattern in episode_patterns:
-        if re.search(pattern, filename_only, re.IGNORECASE):
-            return True
-
-    return False
+def _series_folder(file_path):
+    """Carpeta de la serie: la primera que no es categoría ni temporada."""
+    numeric = None
+    for folder in _path_folders(file_path):
+        key = _category_key(folder)
+        if key in _SERIES_CATEGORIES or key in _MOVIE_CATEGORIES or key in _OTHER_CATEGORIES:
+            continue
+        if _SEASON_FOLDER_RE.match(folder.strip()):
+            continue
+        if re.match(r'^\d+$', folder.strip()):
+            numeric = numeric or folder  # puede ser la serie "24", salvo que haya un nombre mejor
+            continue
+        if len(folder.strip()) > 1:
+            return folder
+    return numeric
 
 
 def extract_series_name_from_path(file_path):
-    """
-    Extrae el nombre de la serie desde la estructura de carpetas
-    Ignora: Video, Series, Anime, Peliculas, Season, Temporada
-    """
-    parts = Path(file_path).parts
-    
-    # Palabras a ignorar (categorías base)
-    skip_words = {'video', 'series', 'anime', 'peliculas', 'movies', 'tv', 'documentales'}
-    
-    # Palabras que indican temporada (para ignorar)
-    season_words = {'temporada', 'season', 'temp', 's0', 't0'}
-    
-    for part in parts:
-        part_lower = part.lower()
-        
-        # Ignorar categorías base
-        if part_lower in skip_words:
-            continue
-        
-        # Ignorar carpetas de temporada
-        if any(k in part_lower for k in season_words):
-            continue
-        
-        # Ignorar si es solo un número de carpeta (1, 2, 3...)
-        if re.match(r'^\d+$', part):
-            continue
-            
-        # Limpiar TMDB ID del nombre
-        clean_name = re.sub(r'\{[^}]*\}', '', part)
-        clean_name = re.sub(r'\[[^\]]*\]', '', clean_name)
-        clean_name = re.sub(r'\([^)]*\)', '', clean_name)  # También quitar paréntesis con año
-        clean_name = clean_name.strip()
-        
-        if clean_name and len(clean_name) > 1:
-            return clean_name
-    
-    return None
+    """Nombre de la serie según sus carpetas, limpio de IDs, años y temporada."""
+    folder = _series_folder(file_path)
+    if not folder:
+        return None
+    name = re.sub(r'\{[^}]*\}|\[[^\]]*\]|\([^)]*\)', '', folder)
+    name = _SEASON_SUFFIX_RE.sub('', name).strip(' -._')
+    return name if len(name) > 1 else None
 
 
 def get_series_folder_name(file_path):
@@ -687,28 +764,7 @@ def get_series_folder_name(file_path):
     Retorna el nombre EXACTO de la carpeta padre de la serie (con TMDB ID incluido).
     Ej: 'Dragon Ball (tmdb-12609)' → 'Dragon Ball (tmdb-12609)'
     """
-    parts = Path(file_path).parts
-    
-    skip_words = {'video', 'series', 'anime', 'peliculas', 'movies', 'tv', 'documentales'}
-    season_words = {'temporada', 'season', 'temp', 's0', 't0'}
-    
-    for part in parts:
-        part_lower = part.lower()
-        
-        if part_lower in skip_words:
-            continue
-        
-        if any(k in part_lower for k in season_words):
-            continue
-        
-        if re.match(r'^\d+$', part):
-            continue
-        
-        # Retornar nombre EXACTO de la carpeta (sin limpiar)
-        if len(part) > 1:
-            return part
-    
-    return None
+    return _series_folder(file_path)
 
 
 def clean_title_for_search(title):
@@ -757,15 +813,26 @@ def clean_title_for_search(title):
 
 def detect_video_type(file_path):
     """
-    Detecta si es película o serie basado en la estructura de carpetas y patrón del archivo.
-    Serie: Si la ruta contiene carpeta de temporada/categoría de series o nombre de episodio.
-    Movie: Todo lo demás.
+    Detecta si es película o serie. Manda la carpeta (temporada, Series/Anime, Películas);
+    el nombre del archivo solo decide cuando la carpeta no dice nada.
     """
-    if is_series_pattern(file_path):
+    path_str = str(file_path or '').replace('\\', '/')
+    if is_series_pattern(path_str):
         return 'series'
-    if is_series_episode(os.path.basename(str(file_path or ''))):
+    folders = _path_folders(path_str)
+    stem = os.path.splitext(os.path.basename(path_str))[0].strip()
+    if _EPISODE_NAME_RE.search(stem):
         return 'series'
-
+    if any(_category_key(f) in _MOVIE_CATEGORIES for f in folders):
+        return 'movie'
+    parent = folders[-1] if folders else ''
+    if (
+        _NUMBERED_NAME_RE.match(stem)
+        and parent and _category_key(parent) not in _OTHER_CATEGORIES
+        and not parent.strip().startswith(stem)
+        and not re.search(r'[\(\[](?:19|20)\d{2}[\)\]]', stem)
+    ):
+        return 'series'
     return 'movie'
 
 
@@ -821,6 +888,9 @@ def auto_tag_video(file_path, video_type=None):
             result = get_movie_details(tmdb_id)
             if result:
                 result['media_type'] = 'movie'
+        if not result and getattr(_tmdb_state, 'unavailable', False):
+            # TMDB no respondió: buscar por nombre podría asignar otro título. Se reintenta en la próxima pasada.
+            return None
     else:
         imdb_id = extract_imdb_id_from_path(file_path)
         if imdb_id:
@@ -859,7 +929,7 @@ def auto_tag_video(file_path, video_type=None):
                     result['media_type'] = 'movie'
     
     # === PLAN C: Fallback - episode sin ID ===
-    if not result and is_series_episode(filename):
+    if not result and _EPISODE_NAME_RE.search(os.path.splitext(filename)[0]):
         title = clean_title_for_search(filename)
         print(f"🔍 Fallback episodio: '{title}'")
         search_result = search_tv_show(title) or search_movie(title)
@@ -1043,11 +1113,12 @@ def enrich_extended_tmdb_metadata_async():
                 ext = extract_extended_tmdb_fields(details, 'tv' if f_type in ('series', 'anime', 'tv') else 'movie')
                 poster_file_local = None
                 if details.get('poster_path'):
-                    poster_target = f"poster_{tmdb_id_val}.jpg"
+                    poster_base = f"poster_{'tv' if f_type in _TV_FOLDER_TYPES else 'movie'}_{tmdb_id_val}"
+                    poster_target = f"{poster_base}.jpg"
                     if os.path.isfile(os.path.join(config.THUMBNAILS_FOLDER, poster_target)):
                         poster_file_local = poster_target
                     else:
-                        poster_file_local = download_poster(details['poster_path'], config.THUMBNAILS_FOLDER, f"poster_{tmdb_id_val}")
+                        poster_file_local = download_poster(details['poster_path'], config.THUMBNAILS_FOLDER, poster_base)
                 resolved_title = details.get('title') or details.get('name') or None
                 raw_date = details.get('release_date') or details.get('first_air_date') or ''
                 resolved_year = int(raw_date[:4]) if str(raw_date)[:4].isdigit() else None
@@ -1060,7 +1131,7 @@ def enrich_extended_tmdb_metadata_async():
                     coll_poster = coll_file
 
                 wconn = get_db()
-                wconn.execute('''
+                wconn.execute(f'''
                     UPDATE media SET
                         tmdb_poster = COALESCE(NULLIF(tmdb_poster, ''), ?),
                         tmdb_title = COALESCE(NULLIF(tmdb_title, ''), ?),
@@ -1079,7 +1150,7 @@ def enrich_extended_tmdb_metadata_async():
                         tmdb_title_en = COALESCE(?, tmdb_title_en),
                         tmdb_alt_titles = COALESCE(?, tmdb_alt_titles),
                         tmdb_tagline = COALESCE(?, tmdb_tagline)
-                    WHERE tmdb_id = ? AND media_type = 'video'
+                    WHERE tmdb_id = ? AND media_type = 'video' {tmdb_group_filter(f_type)}
                 ''', (
                     poster_file_local,
                     resolved_title,

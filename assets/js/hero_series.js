@@ -29,6 +29,20 @@
     }
 
     // PUBLIC: Called from index.html
+    /** Duración (solo películas), clasificación por edad y calidad del archivo, listas para mostrar. */
+    function _videoFileFacts(source, isMovie) {
+        const facts = [];
+        const min = Math.round(Number(source?.duration_sec || 0) / 60);
+        if (isMovie && min > 0) facts.push(min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min} min`);
+        if (source?.tmdb_rating) facts.push(`<span class="px-1.5 rounded border border-white/25">${escapeHtml(source.tmdb_rating)}</span>`);
+        const dims = String(source?.video_resolution || '').match(/(\d{3,4})\s*[x×]\s*(\d{3,4})/i);
+        if (dims) {
+            const w = Number(dims[1]), h = Number(dims[2]);
+            facts.push(w >= 3200 || h >= 2000 ? '4K' : (w >= 1800 || h >= 1000 ? '1080p' : (w >= 1200 || h >= 700 ? '720p' : 'SD')));
+        } else if (source?.video_resolution) facts.push(escapeHtml(source.video_resolution));
+        return facts;
+    }
+
     window.renderSeriesHero = async function (heroItem, netflixActiveCategory, opts) {
         if (!heroItem) return '';
         opts = opts || {};
@@ -47,6 +61,7 @@
         const heroTitle = (typeof window.getPreferredVideoTitle === 'function')
             ? window.getPreferredVideoTitle(heroItem, heroItem.name || heroItem.title || source.tmdb_title || 'Sin titulo')
             : (heroItem.name || heroItem.title || source.tmdb_title || 'Sin titulo');
+        const splitTitle = (typeof window.splitTitleYear === 'function') ? window.splitTitleYear(heroTitle) : { title: heroTitle, year: '' };
         const heroTagline = (source.tmdb_tagline || '').trim();
 
         let tmdbData = null;
@@ -117,10 +132,11 @@
             `<span class="bg-white/10 backdrop-blur-sm text-white/80 text-[10px] md:text-xs px-2.5 py-0.5 rounded-full border border-white/10">${escapeHtml(g)}</span>`
         ).join('');
 
-        const year = tmdbData?.year || '';
+        const year = tmdbData?.year || source.tmdb_year || splitTitle.year || '';
         const vote = tmdbData?.vote_average ? `<span class="flex items-center gap-1"><i class="fa-solid fa-star text-yellow-400 text-[10px]"></i> ${tmdbData.vote_average}</span>` : '';
         const seasonInfo = tmdbData?.seasons ? `<span>${tmdbData.seasons} Temp.</span>` : '';
-        const metaHtml = [year, vote, seasonInfo].filter(Boolean).map(m =>
+        const fileFacts = _videoFileFacts(source, isMovie);
+        const metaHtml = [year, vote, seasonInfo, ...fileFacts].filter(Boolean).map(m =>
             `<span class="text-zinc-400 text-xs md:text-sm">${m}</span>`
         ).join('<span class="text-zinc-600">·</span>');
 
@@ -145,11 +161,11 @@
             ? `<p class="text-zinc-300/90 text-xs sm:text-sm leading-relaxed line-clamp-2 md:line-clamp-3 max-w-2xl mt-2">${escapeHtml(inlineSummaryText)}</p>`
             : '';
         const fullInfoBlock = showFullInfo
-            ? `<div class="mt-3 text-zinc-200 text-sm md:text-base leading-relaxed">${escapeHtml(tmdbData?.overview || 'Sin descripcion disponible.')}</div>`
+            ? `<div class="mt-3 text-zinc-200 text-sm md:text-base leading-relaxed">${escapeHtml(tmdbData?.overview || 'Sin descripción disponible.')}</div>`
             : '';
         const castGridHtml = showFullInfo ? buildFullCastGrid(tmdbData?.cast || []) : '';
         const similarsGridHtml = showFullInfo ? buildSimilarsHtml(heroItem) : '';
-        const eyebrowText = _formatHeroEyebrow(netflixActiveCategory, isMovie);
+        const eyebrowText = (opts.inSeriesDetail || opts.fullInfo) ? (isMovie ? 'PELÍCULA' : 'SERIE') : _formatHeroEyebrow(netflixActiveCategory, isMovie);
 
         return `
             <div class="w-full min-w-0 max-w-full overflow-x-hidden flex flex-col gap-3 mb-2">
@@ -163,7 +179,7 @@
                             <div class="w-1 h-3 bg-emerald-500 rounded"></div>
                             <div class="text-[10px] md:text-xs font-black text-emerald-300/90 tracking-[0.18em] drop-shadow-md uppercase">${escapeHtml(eyebrowText)}</div>
                         </div>
-                        <h2 class="text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-black text-white leading-[1.08] drop-shadow-xl mb-2 line-clamp-2">${escapeHtml(heroTitle)}</h2>
+                        <h2 class="text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-black text-white leading-[1.08] drop-shadow-xl mb-2 line-clamp-2">${escapeHtml(splitTitle.title)}</h2>
 
                         <div class="flex flex-wrap items-center gap-2 mb-2">
                             ${metaHtml}
@@ -221,7 +237,7 @@
         if (!overviewText) return '';
         const shortOverview = overviewText
             ? `<p class="text-zinc-300 text-xs md:text-sm leading-relaxed line-clamp-2">${escapeHtml(overviewText)}</p>`
-            : `<p class="text-zinc-500 text-xs md:text-sm">Sin descripcion ampliada para este titulo.</p>`;
+            : `<p class="text-zinc-500 text-xs md:text-sm">Sin descripción ampliada para este titulo.</p>`;
 
         return `
             <div class="w-full rounded-xl border border-white/10 bg-gradient-to-r from-white/[0.06] to-white/[0.02] backdrop-blur px-4 py-3 md:px-5 md:py-4 flex flex-col md:flex-row md:items-center gap-3">
@@ -553,9 +569,10 @@ function buildFullCastGrid(cast) {
                         ${tmdbData?.vote_average ? `<span class="text-yellow-400"><i class="fa-solid fa-star mr-1"></i>${tmdbData.vote_average}</span>` : ''}
                         ${tmdbData?.seasons ? `<span>${tmdbData.seasons} Temp.</span>` : ''}
                         ${tmdbData?.episodes ? `<span>${tmdbData.episodes} Episodios</span>` : ''}
+                        ${_videoFileFacts(source, isMovie).map(x => `<span>${x}</span>`).join('')}
                     </div>
                     <div class="flex flex-wrap gap-1.5 mt-3">${genres}</div>
-                    <p class="text-sm md:text-base text-zinc-200 mt-4 leading-relaxed">${escapeHtml(tmdbData?.overview || 'Sin descripcion disponible.')}</p>
+                    <p class="text-sm md:text-base text-zinc-200 mt-4 leading-relaxed">${escapeHtml(tmdbData?.overview || 'Sin descripción disponible.')}</p>
                     ${(tmdbData?.directors || []).length ? `<div class="mt-3 text-xs text-zinc-400">${isMovie ? 'Director' : 'Creador'}: ${tmdbData.directors.map(d => `<button onclick="event.stopPropagation(); filterCatalogByPerson('Director', this.dataset.personName)" data-person-name="${escapeHtml(d)}" class="text-emerald-400 hover:text-emerald-300 font-bold hover:underline transition">${escapeHtml(d)}</button>`).join(', ')}</div>` : ''}
 ${(tmdbData?.studios || []).length ? `<div class="mt-1 text-xs text-zinc-400">Estudio / Cadena: ${tmdbData.studios.map(s => `<button onclick="event.stopPropagation(); filterCatalogByPerson('Estudio', this.dataset.personName)" data-person-name="${escapeHtml(s)}" class="text-cyan-400 hover:text-cyan-300 font-bold hover:underline transition">${escapeHtml(s)}</button>`).join(', ')}</div>` : ''}
                     <div class="flex flex-wrap gap-2 mt-5">${actionBtn}${modalTrailerBtn}${buildWatchlistButton(heroItem, source)}</div>

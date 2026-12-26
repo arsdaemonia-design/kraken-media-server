@@ -652,6 +652,7 @@ def _init_db_unlocked(sync_vault=True, source_db_paths=None):
         ("tmdb_title_en", "TEXT DEFAULT NULL"),
         ("tmdb_alt_titles", "TEXT DEFAULT NULL"),
         ("tmdb_tagline", "TEXT DEFAULT NULL"),
+        ("tmdb_rating", "TEXT DEFAULT NULL"),
     ]
     for col_name, col_type in extended_tmdb_cols:
         try:

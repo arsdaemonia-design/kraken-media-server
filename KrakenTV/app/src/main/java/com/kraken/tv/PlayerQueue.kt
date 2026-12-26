@@ -5,6 +5,25 @@ object PlayerQueue {
     var currentIndex: Int = 0
     private val history = ArrayDeque<MusicTrack>()
     private var currentTrack: MusicTrack? = null
+    private var ordered: List<MusicTrack> = emptyList()
+    var shuffled = false
+        private set
+    var repeat = false
+
+    /** Mezcla solo lo que falta por sonar; al apagarlo recupera el orden original. */
+    fun toggleShuffle() {
+        shuffled = !shuffled
+        val now = currentTrack ?: tracks.getOrNull(currentIndex)
+        if (shuffled) {
+            ordered = tracks
+            tracks = tracks.take(currentIndex + 1) + tracks.drop(currentIndex + 1).shuffled()
+        } else if (ordered.isNotEmpty()) {
+            tracks = ordered
+            currentIndex = tracks.indexOfFirst { it.path == now?.path && it.id == now.id }.coerceAtLeast(0)
+        }
+    }
+
+    fun peekNext(): MusicTrack? = if (hasNext()) tracks[(currentIndex + 1) % tracks.size] else null
 
     fun setQueue(list: List<MusicTrack>, current: MusicTrack) {
         currentTrack?.let { prev ->
@@ -16,12 +35,14 @@ object PlayerQueue {
             }
         }
         tracks = list
+        shuffled = false
+        ordered = emptyList()
         val idx = list.indexOfFirst { it.id == current.id || (it.path.isNotBlank() && it.path == current.path) }
         currentIndex = if (idx >= 0) idx else 0
         currentTrack = current
     }
 
-    fun hasNext(): Boolean = tracks.isNotEmpty() && currentIndex + 1 < tracks.size
+    fun hasNext(): Boolean = tracks.isNotEmpty() && (repeat || currentIndex + 1 < tracks.size)
 
     fun hasPrevious(): Boolean = history.isNotEmpty() || (tracks.isNotEmpty() && currentIndex - 1 >= 0)
 
@@ -33,7 +54,7 @@ object PlayerQueue {
                     if (history.size > 50) history.removeFirst()
                 }
             }
-            currentIndex++
+            currentIndex = (currentIndex + 1) % tracks.size
             val nextTrack = tracks[currentIndex]
             currentTrack = nextTrack
             return nextTrack

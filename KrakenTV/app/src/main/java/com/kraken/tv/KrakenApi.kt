@@ -33,6 +33,58 @@ data class TvVideo(
     val seasonCount: Int = 0
 )
 
+/** `optString` convierte el null de JSON en la palabra "null"; aquí queda como ausencia. */
+private fun JSONObject.text(key: String): String? =
+    if (isNull(key)) null else optString(key).trim().takeIf { it.isNotBlank() && it != "null" }
+
+private val EPISODE_CODE = Regex("^[ST](\\d{1,2})\\s*[:x]?\\s*E(\\d{1,3})$", RegexOption.IGNORE_CASE)
+private val SEASON_FOLDER = Regex("^(temporadas?|seasons?|temp|t|s|specials?|especiales?|ovas?)[\\s._-]*\\d*$", RegexOption.IGNORE_CASE)
+
+/** Un archivo llamado solo "T01E01" se muestra con el nombre de la carpeta de su serie. */
+internal fun resumeTitle(title: String, path: String): String {
+    val code = EPISODE_CODE.find(title.trim()) ?: return title
+    val series = path.replace('\\', '/').split('/').dropLast(1).lastOrNull { it.isNotBlank() && !SEASON_FOLDER.matches(it.trim()) } ?: return title
+    return "$series (T${code.groupValues[1].toInt()}:E${code.groupValues[2].toInt()})"
+}
+
+/** Quita el nombre de la serie y la temporada: en su ficha ya se leen arriba. */
+internal fun episodeShortTitle(title: String, series: String): String {
+    val full = title.trim()
+    if (series.isBlank() || !full.startsWith(series.trim(), ignoreCase = true)) return full
+    val rest = full.drop(series.trim().length)
+    if (rest.firstOrNull()?.isLetterOrDigit() == true) return full
+    val clean = rest.trim(' ', '-', '–', '—', '.', '_', ':', '|')
+        .replace(Regex("^(temporada\\s*\\d+|S\\d{1,2}(?=\\s*E\\d))[\\s\\-–—._:|]*", RegexOption.IGNORE_CASE), "")
+    Regex("^E(\\d{1,3})[\\s\\-–—._:|]*(.*)$", RegexOption.IGNORE_CASE).find(clean)?.let { m ->
+        return m.groupValues[2].ifBlank { "Episodio ${m.groupValues[1].toInt()}" }
+    }
+    return clean.ifBlank { full }
+}
+
+private val GENRE_LABELS = mapOf(
+    "action & adventure" to "Acción y aventura", "sci-fi & fantasy" to "Ciencia ficción y fantasía",
+    "war & politics" to "Guerra y política", "kids" to "Infantil", "soap" to "Telenovela",
+    "news" to "Noticias", "talk" to "Entrevistas", "musica" to "Música"
+)
+
+/** El filtro sigue usando el nombre original; esto solo cambia lo que se lee. */
+internal fun genreLabel(raw: String): String = GENRE_LABELS[raw.trim().lowercase()] ?: raw
+
+/** Segundo desde el que conviene seguir: un título ya terminado empieza de nuevo (mismo límite que el servidor). */
+internal fun resumeFrom(progress: Long, duration: Long): Long = if (duration > 60 && progress >= duration * 0.93) 0L else progress
+val TvVideo.resumeSeconds: Long get() = resumeFrom(progressSeconds, durationSeconds)
+val TvEpisode.resumeSeconds: Long get() = if (isFinished) 0L else resumeFrom(progressSeconds, durationSeconds)
+
+/** Clave con la que el servidor guarda un título en Por ver; las series se guardan por su carpeta raíz. */
+fun TvVideo.watchlistKey(): String {
+    val norm = path.replace('\\', '/').trim().trimEnd('/')
+    if (kind.equals("series", ignoreCase = true)) {
+        val parts = norm.split('/').filter { it.isNotBlank() }
+        if (parts.size >= 3) return parts.take(3).joinToString("/")
+    }
+    return norm
+}
+
 data class TvEpisode(
     val id: Int,
     val title: String,
@@ -100,6 +152,7 @@ data class TvLyricsResponse(
     val title: String = "",
     val artist: String = ""
 )
+data class RadarReply(val commands: List<RemoteCommand>, val rooms: List<CinemaRoom>)
 data class RemoteCommand(
     val action: String,
     val fromName: String,
@@ -193,10 +246,11 @@ class KrakenApi(private val context: Context) {
         return JSONObject(call(Request.Builder().url("$normalized/api/tv/qr/init").post(emptyBody).build()))
     }
 
-    fun pollQrLogin(server: String, code: String): JSONObject {
+    fun pollQrLogin(server: String, code: String, pollToken: String): JSONObject {
         val normalized = server.trim().trimEnd('/')
         val url = "$normalized/api/tv/qr/poll".toHttpUrl().newBuilder()
             .addQueryParameter("code", code)
+            .addQueryParameter("poll_token", pollToken)
             .build()
         return JSONObject(call(Request.Builder().url(url.toString()).get().build()))
     }
@@ -219,20 +273,20 @@ class KrakenApi(private val context: Context) {
             val id = f.optInt("id", -1)
             if (id < 0) continue
             val genres = parseGenres(f)
-            val collName = f.optString("collection_name").takeIf { it.isNotBlank() }
+            val collName = f.text("collection_name")
             val collId = if (f.has("collection_id") && !f.isNull("collection_id")) f.optInt("collection_id") else null
-            val dir = f.optString("director").takeIf { it.isNotBlank() }
-            val cast = f.optString("cast").takeIf { it.isNotBlank() }
-            val studio = f.optString("studio").takeIf { it.isNotBlank() }
-            val kw = f.optString("keywords").takeIf { it.isNotBlank() }
+            val dir = f.text("director")
+            val cast = f.text("cast")
+            val studio = f.text("studio")
+            val kw = f.text("keywords")
             val voteAvg = if (f.has("vote_average") && !f.isNull("vote_average")) f.optDouble("vote_average") else null
-            val res = f.optString("resolution").takeIf { it.isNotBlank() }
-            val overview = f.optString("overview").takeIf { it.isNotBlank() && it != "null" }
-            val backdrop = f.optString("backdrop").takeIf { it.isNotBlank() && it != "null" }
-            val country = f.optString("country").takeIf { it.isNotBlank() && it != "null" }
+            val res = f.text("resolution")
+            val overview = f.text("overview")
+            val backdrop = f.text("backdrop")
+            val country = f.text("country")
 
-            videos += TvVideo(id, f.optString("title"), f.optString("path"), f.optString("poster").takeIf { it.isNotBlank() },
-                f.optString("category").ifBlank { "Videos" }, f.optString("year").takeIf { it.isNotBlank() },
+            videos += TvVideo(id, f.optString("title"), f.optString("path"), f.text("poster"),
+                f.optString("category").ifBlank { "Videos" }, f.text("year"),
                 f.optBoolean("is_adult"), f.optString("kind", "movie"), f.optInt("episode_count"), genres,
                 f.optString("library_category").ifBlank { f.optString("category") },
                 progressSeconds = f.optLong("progress_seconds"),
@@ -284,9 +338,9 @@ class KrakenApi(private val context: Context) {
                 id = id,
                 title = f.optString("title"),
                 path = f.optString("path"),
-                poster = f.optString("poster").takeIf { it.isNotBlank() && it != "null" },
+                poster = f.text("poster"),
                 category = f.optString("category", "Videos"),
-                year = f.optString("year").takeIf { it.isNotBlank() && it != "null" },
+                year = f.text("year"),
                 adult = f.optBoolean("is_adult"),
                 kind = f.optString("kind", "movie"),
                 episodeCount = f.optInt("episode_count", 0),
@@ -387,8 +441,8 @@ class KrakenApi(private val context: Context) {
                 season = f.optString("season", "Episodios"),
                 seasonNumber = if (f.has("season_number") && !f.isNull("season_number")) f.optInt("season_number") else null,
                 episodeNumber = if (f.has("episode_number") && !f.isNull("episode_number")) f.optInt("episode_number") else null,
-                thumbnail = f.optString("thumbnail").takeIf { it.isNotBlank() },
-                poster = f.optString("poster").takeIf { it.isNotBlank() },
+                thumbnail = f.text("thumbnail"),
+                poster = f.text("poster"),
                 progressSeconds = f.optLong("progress_seconds", 0L),
                 durationSeconds = f.optLong("duration_seconds", 0L),
                 isFinished = f.optBoolean("is_finished", false),
@@ -408,7 +462,7 @@ class KrakenApi(private val context: Context) {
                 title = resumeJson.optString("title"),
                 path = resumeJson.optString("path"),
                 season = resumeJson.optString("season", "Episodios"),
-                thumbnail = resumeJson.optString("thumbnail").takeIf { it.isNotBlank() },
+                thumbnail = resumeJson.text("thumbnail"),
                 progressSeconds = resumeJson.optLong("progress_seconds", 0L),
                 durationSeconds = resumeJson.optLong("duration_seconds", 0L)
             )
@@ -429,11 +483,11 @@ class KrakenApi(private val context: Context) {
         return TvSeriesDetail(
             title = data.optString("series_title").ifBlank { seriesPath.substringAfterLast('/') },
             seriesPath = seriesPath,
-            overview = data.optString("overview").takeIf { it.isNotBlank() },
-            year = data.optString("year").takeIf { it.isNotBlank() },
+            overview = data.text("overview"),
+            year = data.text("year"),
             genres = genres,
-            poster = data.optString("poster").takeIf { it.isNotBlank() },
-            backdropUrl = data.optString("backdrop_url").takeIf { it.isNotBlank() },
+            poster = data.text("poster"),
+            backdropUrl = data.text("backdrop_url"),
             seasons = seasons,
             resumeEpisode = resumeEp
         )
@@ -469,8 +523,8 @@ class KrakenApi(private val context: Context) {
             val genres = f.optJSONArray("genres")?.let { array ->
                 (0 until array.length()).map { array.optString(it).trim() }.filter(String::isNotBlank)
             }.orEmpty()
-            items += TvVideo(id, f.optString("title"), f.optString("path"), f.optString("poster").takeIf { it.isNotBlank() },
-                f.optString("category").ifBlank { "Videos" }, f.optString("year").takeIf { it.isNotBlank() },
+            items += TvVideo(id, resumeTitle(f.optString("title"), f.optString("path")), f.optString("path"), f.text("poster"),
+                f.optString("category").ifBlank { "Videos" }, f.text("year"),
                 f.optBoolean("is_adult"), f.optString("kind", "movie"), genres = genres,
                 libraryCategory = f.optString("category"), progressSeconds = f.optLong("progress_seconds"),
                 durationSeconds = f.optLong("duration_seconds"))
@@ -504,7 +558,7 @@ class KrakenApi(private val context: Context) {
         }.getOrDefault(emptyList())
     }
 
-    fun startPlayback(video: TvVideo, startSeconds: Long = 0, audioTrack: Int? = null, forceTranscode: Boolean = false, forceHls: Boolean = false, quality: String = "original"): Playback {
+    fun startPlayback(video: TvVideo, startSeconds: Long = 0, audioTrack: Int? = null, forceTranscode: Boolean = false, forceHls: Boolean = false, quality: String = "original", sharedSid: String = ""): Playback {
         val normQual = quality.trim().lowercase(Locale.ROOT).takeIf { it in setOf("original", "1080p", "720p", "480p", "360p") } ?: "original"
         val sid = UUID.randomUUID().toString()
         val tokenJson = JSONObject(call(request("$base/api/stream/token", masterPin = true)
@@ -519,6 +573,7 @@ class KrakenApi(private val context: Context) {
                 if (audioTrack != null) addQueryParameter("audio_track", audioTrack.toString())
                 if (normQual != "original") addQueryParameter("quality", normQual)
                 if (wantHls) addQueryParameter("force_hls", "1")
+                if (sharedSid.isNotBlank()) addQueryParameter("shared_sid", sharedSid)
                 if (forceTranscode) {
                     addQueryParameter("force_transcode", "1")
                     addQueryParameter("downscale_1080", "1")
@@ -548,10 +603,12 @@ class KrakenApi(private val context: Context) {
         val resolvedQuality = result.optString("quality", normQual).ifBlank { normQual }
         val resolvedDuration = result.optDouble("duration", 0.0).toLong().takeIf { it > 0L } ?: video.durationSeconds
         val resolvedStartOffset = if (isDirect || isVirtualVod) 0L else result.optDouble("start_time", startSeconds.toDouble()).toLong().coerceAtLeast(0L)
-        return Playback(mediaUrl, isDirect, video.title, video.id, streamToken, sid, subtitleTracks, audioTracks, resolvedDuration, resolvedStartOffset, selectedAudio, isVirtualVod, resolvedQuality)
+        // Una sesión compartida es del organizador de la sala: no nos toca detenerla.
+        val ownSid = if (result.optBoolean("shared_stream")) "" else result.optString("session_id").ifBlank { sid }
+        return Playback(mediaUrl, isDirect, video.title, video.id, streamToken, ownSid, subtitleTracks, audioTracks, resolvedDuration, resolvedStartOffset, selectedAudio, isVirtualVod, resolvedQuality)
     }
 
-    fun startPlaybackByPath(path: String, title: String = "", startSeconds: Long = 0, audioTrack: Int? = null, forceTranscode: Boolean = false, forceHls: Boolean = false, quality: String = "original"): Playback {
+    fun startPlaybackByPath(path: String, title: String = "", startSeconds: Long = 0, audioTrack: Int? = null, forceTranscode: Boolean = false, forceHls: Boolean = false, quality: String = "original", sharedSid: String = ""): Playback {
         val normQual = quality.trim().lowercase(Locale.ROOT).takeIf { it in setOf("original", "1080p", "720p", "480p", "360p") } ?: "original"
         val sid = UUID.randomUUID().toString()
         val token = SessionStore.token(context).orEmpty()
@@ -566,6 +623,7 @@ class KrakenApi(private val context: Context) {
                 if (audioTrack != null) addQueryParameter("audio_track", audioTrack.toString())
                 if (normQual != "original") addQueryParameter("quality", normQual)
                 if (wantHls) addQueryParameter("force_hls", "1")
+                if (sharedSid.isNotBlank()) addQueryParameter("shared_sid", sharedSid)
                 if (forceTranscode) {
                     addQueryParameter("force_transcode", "1")
                     addQueryParameter("downscale_1080", "1")
@@ -598,7 +656,9 @@ class KrakenApi(private val context: Context) {
         val finalTitle = title.ifBlank { path.substringAfterLast('/') }
         val resolvedDuration = result.optDouble("duration", 0.0).toLong().coerceAtLeast(0L)
         val resolvedStartOffset = if (isDirect || isVirtualVod) 0L else result.optDouble("start_time", startSeconds.toDouble()).toLong().coerceAtLeast(0L)
-        return Playback(mediaUrl, isDirect, finalTitle, -1, token, sid, subtitleTracks, audioTracks, resolvedDuration, resolvedStartOffset, selectedAudio, isVirtualVod, resolvedQuality)
+        // Una sesión compartida es del organizador de la sala: no nos toca detenerla.
+        val ownSid = if (result.optBoolean("shared_stream")) "" else result.optString("session_id").ifBlank { sid }
+        return Playback(mediaUrl, isDirect, finalTitle, -1, token, ownSid, subtitleTracks, audioTracks, resolvedDuration, resolvedStartOffset, selectedAudio, isVirtualVod, resolvedQuality)
     }
 
     fun createShareLink(mediaId: Int, path: String, hours: Int = 24): String {
@@ -664,15 +724,15 @@ class KrakenApi(private val context: Context) {
         durationSec: Long = 0,
         volume: Float = 1.0f,
         mediaType: String = "audio"
-    ): List<RemoteCommand> {
+    ): RadarReply? {
         return try {
-            val model = android.os.Build.MODEL ?: "Android TV"
-            val deviceName = "Kraken TV ($model)"
+            val model = android.os.Build.MODEL ?: "Android"
+            val deviceName = if (BuildConfig.IS_TV_FLAVOR) "Kraken TV ($model)" else "Kraken Móvil ($model)"
             val url = "$base/status".toHttpUrl().newBuilder()
                 .addQueryParameter("sid", sid)
                 .addQueryParameter("user", username)
                 .addQueryParameter("device_name", deviceName)
-                .addQueryParameter("device_type", "tv")
+                .addQueryParameter("device_type", if (BuildConfig.IS_TV_FLAVOR) "tv" else "mobile")
                 .addQueryParameter("is_playing", if (isPlaying) "true" else "false")
                 .addQueryParameter("song", song)
                 .addQueryParameter("artist", artist)
@@ -699,11 +759,43 @@ class KrakenApi(private val context: Context) {
                     commands += RemoteCommand(singleAct, data.optString("from_name", "Alguien"))
                 }
             }
-            commands
+            RadarReply(commands, parseRooms(data.optJSONArray("watch_party_rooms")))
         } catch (e: Exception) {
-            emptyList()
+            null
         }
     }
+
+    private fun parseRooms(arr: org.json.JSONArray?): List<CinemaRoom> =
+        (0 until (arr?.length() ?: 0)).mapNotNull { arr!!.optJSONObject(it)?.let(CinemaRoom::parse) }
+
+    /** POST a la API de salas; lanza el mensaje de error del servidor si lo rechaza. */
+    private fun roomCall(action: String, body: JSONObject): JSONObject =
+        JSONObject(call(request("$base/api/watch-party/$action", masterPin = true)
+            .post(body.put("sid", SessionStore.radarSessionId(context)).toString().toRequestBody(jsonType)).build()))
+
+    private fun displayName() = SessionStore.email(context)?.substringBefore('@')?.ifBlank { null } ?: "Kraken TV"
+
+    fun createRoom(mediaId: Int, path: String, title: String, hlsSid: String, quality: String, audioTrack: Int,
+                   timeSec: Double, playing: Boolean, hostOnly: Boolean, guestAccess: Boolean, isPrivate: Boolean): CinemaRoom {
+        val body = JSONObject().put("host_sid", SessionStore.radarSessionId(context)).put("mode", "room")
+            .put("host_name", displayName()).put("path", path).put("title", title).put("hls_sid", hlsSid)
+            .put("quality", quality).put("audio_track", audioTrack).put("time", timeSec).put("is_playing", playing)
+            .put("host_only_control", hostOnly).put("is_private", isPrivate).put("guest_access", guestAccess)
+        if (mediaId > 0) body.put("media_id", mediaId)
+        return CinemaRoom.parse(roomCall("create", body).getJSONObject("room")) ?: throw IOException("El servidor no devolvió la sala")
+    }
+
+    fun joinRoom(roomId: String = "", code: String = ""): CinemaRoom {
+        val body = JSONObject().put("name", displayName())
+        if (roomId.isNotBlank()) body.put("room_id", roomId)
+        if (code.isNotBlank()) body.put("room_code", code)
+        return CinemaRoom.parse(roomCall("join", body).getJSONObject("room")) ?: throw IOException("La sala ya no está activa")
+    }
+
+    fun leaveRoom(roomId: String) { runCatching { roomCall("leave", JSONObject().put("room_id", roomId)) } }
+
+    fun roomControl(roomId: String, kind: String, extra: JSONObject = JSONObject()): JSONObject =
+        roomCall("control", extra.put("room_id", roomId).put("kind", kind))
 
     fun resolve(url: String): String {
         val raw = url.trim()

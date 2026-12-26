@@ -1006,10 +1006,52 @@ const _storyState = {
     startIdx: 0,
     lineCount: 3,
     activeLineOffset: 1,
-    progressRatio: 0.45,
-    currentTimeLabel: '0:00',
-    durationLabel: '0:00'
+    isPlaying: false,
+    progressRatio: 0,
+    currentTimeLabel: '',
+    durationLabel: '',
+    accent: '#10b981',
+    openSeq: 0
 };
+
+/** `true` solo si `track` es la canción que está cargada en el reproductor de audio. */
+function _isTrackInPlayer(track) {
+    const active = _getActiveAudioTrack();
+    if (!track || !active) return false;
+    if (track.path || active.path) return track.path === active.path;
+    return Boolean(track.title) && track.title === active.title;
+}
+
+/** Color vivo dominante de la portada, aclarado para que se lea sobre fondo oscuro. */
+function _accentFromCover(img) {
+    const fallback = '#10b981';
+    if (!img) return fallback;
+    try {
+        const c = document.createElement('canvas');
+        c.width = c.height = 32;
+        const cx = c.getContext('2d');
+        cx.drawImage(img, 0, 0, 32, 32);
+        const px = cx.getImageData(0, 0, 32, 32).data;
+        const bins = {};
+        for (let i = 0; i < px.length; i += 4) {
+            const r = px[i], g = px[i + 1], b = px[i + 2];
+            const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+            if (d < 40 || max < 60) continue;
+            let h = max === r ? ((g - b) / d) % 6 : (max === g ? (b - r) / d + 2 : (r - g) / d + 4);
+            h = Math.round(((h * 60 + 360) % 360) / 30) % 12;
+            const bin = bins[h] || (bins[h] = { w: 0, x: 0, y: 0 });
+            const w = d / 255;
+            const rad = Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b);
+            bin.w += w; bin.x += Math.cos(rad) * w; bin.y += Math.sin(rad) * w;
+        }
+        const best = Object.values(bins).sort((a, b) => b.w - a.w)[0];
+        if (!best || best.w < 4) return fallback;
+        const hue = Math.round((Math.atan2(best.y, best.x) * 180 / Math.PI + 360) % 360);
+        return `hsl(${hue}, 78%, 66%)`;
+    } catch (_) {
+        return fallback;
+    }
+}
 
 function _loadImageWithFallback(url) {
     return new Promise((resolve) => {
@@ -1018,7 +1060,9 @@ function _loadImageWithFallback(url) {
             img.crossOrigin = 'anonymous';
             img.onload = () => resolve(img);
             img.onerror = () => {
-                if (!isFallback && src !== '/static/default_cover.jpg') {
+                if (src.endsWith('?size=lg')) {
+                    tryUrl(src.replace('?size=lg', ''), false);
+                } else if (!isFallback && src !== '/static/default_cover.jpg') {
                     tryUrl('/static/default_cover.jpg', true);
                 } else {
                     resolve(null);
@@ -1198,6 +1242,8 @@ function renderStoryCardCanvas() {
     const track = _storyState.track || { title: 'Sin título', artist: 'Kraken Audio' };
     const title = track.title || 'Sin título';
     const artist = track.artist || 'Artista desconocido';
+    const album = String(track.album || '').trim();
+    const accentColor = theme === 'neon' ? '#e879f9' : (theme === 'blur' ? _storyState.accent : '#10b981');
 
     ctx.clearRect(0, 0, W, H);
 
@@ -1228,15 +1274,13 @@ function renderStoryCardCanvas() {
         ctx.fillRect(0, 0, W, H);
     }
 
-    // Sello superior Kraken OS
+    // Sello superior
     ctx.save();
     ctx.font = '700 30px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillStyle = theme === 'neon' ? '#e879f9' : '#34d399';
-    ctx.fillText('KRAKEN OS  •  NOW PLAYING', W / 2, 148);
+    ctx.fillStyle = accentColor;
+    ctx.fillText(_storyState.isPlaying ? 'SONANDO AHORA' : 'DESDE MI COLECCIÓN', W / 2, 148);
     ctx.restore();
-
-    const accentColor = theme === 'neon' ? '#e879f9' : '#10b981';
 
     if (!isLyricsMode) {
         // ========== MODO PORTADA (CARÁTULA PROTAGONISTA) ==========
@@ -1287,6 +1331,12 @@ function renderStoryCardCanvas() {
         const artistLines = _wrapCanvasLines(ctx, artist, 820, 1);
         if (artistLines[0]) {
             ctx.fillText(artistLines[0], W / 2, textY + 18);
+        }
+        if (album && album.toLowerCase() !== title.toLowerCase()) {
+            ctx.font = '500 34px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+            ctx.fillStyle = 'rgba(255,255,255,0.62)';
+            const albumLines = _wrapCanvasLines(ctx, album, 820, 1);
+            if (albumLines[0]) ctx.fillText(albumLines[0], W / 2, textY + 74);
         }
     } else {
         // ========== MODO LYRIC STORY ==========
@@ -1346,7 +1396,8 @@ function renderStoryCardCanvas() {
         ctx.fillStyle = theme === 'oled' ? 'rgba(18, 24, 38, 0.85)' : 'rgba(6, 9, 15, 0.72)';
         ctx.fill();
         ctx.lineWidth = 2.5;
-        ctx.strokeStyle = theme === 'neon' ? 'rgba(232, 121, 249, 0.35)' : 'rgba(16, 185, 129, 0.30)';
+        ctx.globalAlpha = 0.35;
+        ctx.strokeStyle = accentColor;
         ctx.stroke();
         ctx.restore();
 
@@ -1354,29 +1405,38 @@ function renderStoryCardCanvas() {
             _storyState.startIdx,
             _storyState.startIdx + _storyState.lineCount
         );
-        const versesToDraw = selectedVerses.length ? selectedVerses : ['♪ Música sin letra disponible ♪'];
+        const versesToDraw = selectedVerses.length ? selectedVerses : ['Esta canción no tiene letra disponible'];
 
         // Precalcular bloques de líneas envueltas
         ctx.textAlign = 'left';
         const textMaxW = boxW - 112;
-        const blocks = versesToDraw.map((v, idx) => {
+        const layoutVerses = (scale) => versesToDraw.map((v, idx) => {
             const isActive = versesToDraw.length === 1 || idx === Math.min(_storyState.activeLineOffset, versesToDraw.length - 1);
-            ctx.font = `${isActive ? 800 : 600} ${isActive ? 54 : 44}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
-            const wrapped = _wrapCanvasLines(ctx, v, textMaxW, 3);
-            return { isActive, wrapped, lineHeight: isActive ? 70 : 58 };
+            const size = Math.round((isActive ? 54 : 44) * scale);
+            const font = `${isActive ? 800 : 600} ${size}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+            ctx.font = font;
+            return { isActive, font, wrapped: _wrapCanvasLines(ctx, v, textMaxW, 14), lineHeight: Math.round(size * 1.3) };
         });
+        const contentHeight = (list) => list.reduce((acc, b, idx) => acc + b.wrapped.length * b.lineHeight + (idx > 0 ? 34 : 0), 0);
 
-        const totalContentH = blocks.reduce((acc, b, idx) => acc + b.wrapped.length * b.lineHeight + (idx > 0 ? 34 : 0), 0);
+        // El texto crece o se achica para ocupar el recuadro sin cortar versos
+        let blocks = [];
+        for (let scale = 1.35; scale >= 0.6; scale -= 0.05) {
+            blocks = layoutVerses(scale);
+            if (contentHeight(blocks) <= boxH - 150) break;
+        }
+
+        const totalContentH = contentHeight(blocks);
         let curY = boxY + Math.max(85, (boxH - totalContentH) / 2) + 46;
 
         blocks.forEach((b, idx) => {
             if (idx > 0) curY += 34;
             ctx.save();
-            ctx.font = `${b.isActive ? 800 : 600} ${b.isActive ? 54 : 44}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+            ctx.font = b.font;
             ctx.fillStyle = b.isActive ? '#ffffff' : 'rgba(228, 228, 231, 0.56)';
             if (b.isActive) {
-                ctx.shadowColor = theme === 'neon' ? 'rgba(232,121,249,0.55)' : 'rgba(16,185,129,0.45)';
-                ctx.shadowBlur = 24;
+                ctx.shadowColor = accentColor;
+                ctx.shadowBlur = 16;
             }
             b.wrapped.forEach(line => {
                 ctx.fillText(line, boxX + 56, curY);
@@ -1390,8 +1450,10 @@ function renderStoryCardCanvas() {
     const barX = 128;
     const barW = W - 256;
     const barY = 1600;
-    const ratio = Math.max(0.06, Math.min(1, Number(_storyState.progressRatio || 0.45)));
+    const ratio = Math.max(0.02, Math.min(1, Number(_storyState.progressRatio) || 0));
 
+    // Solo la canción que está sonando tiene un minuto que mostrar
+    if (_storyState.isPlaying) {
     ctx.save();
     _drawRoundedRect(ctx, barX, barY, barW, 12, 6);
     ctx.fillStyle = 'rgba(255,255,255,0.18)';
@@ -1408,18 +1470,20 @@ function renderStoryCardCanvas() {
     ctx.font = '600 26px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.fillStyle = 'rgba(255,255,255,0.65)';
     ctx.textAlign = 'left';
-    ctx.fillText(_storyState.currentTimeLabel || '0:00', barX, barY + 52);
+    ctx.fillText(_storyState.currentTimeLabel, barX, barY + 52);
     ctx.textAlign = 'right';
-    ctx.fillText(_storyState.durationLabel || '--:--', barX + barW, barY + 52);
+    ctx.fillText(_storyState.durationLabel, barX + barW, barY + 52);
+    ctx.restore();
+    }
 
+    ctx.save();
     ctx.textAlign = 'center';
     ctx.font = '700 28px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    ctx.fillText('🐙  KRAKEN MEDIA SERVER', W / 2, 1785);
-    ctx.font = '500 22px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillStyle = accentColor;
-    ctx.fillText('HI-RES PRIVATE STREAMING', W / 2, 1824);
+    ctx.fillText('🐙  KRAKEN MEDIA SERVER', W / 2, 1800);
     ctx.restore();
+
+    _syncStoryVerseList();
 
     // Hint del fragmento actual
     const hint = document.getElementById('story-lyric-preview-hint');
@@ -1431,6 +1495,41 @@ function renderStoryCardCanvas() {
             hint.textContent = isLyricsMode ? 'Sin líneas disponibles' : '';
         }
     }
+}
+
+/** Lista de versos para elegir tocando desde cuál empieza la tarjeta. */
+function _syncStoryVerseList() {
+    const list = document.getElementById('story-verse-list');
+    if (!list) return;
+    const lines = _storyState.allLines;
+    if (list._lines !== lines) {
+        list._lines = lines;
+        list.textContent = '';
+        lines.forEach((text, idx) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.textContent = text;
+            b.addEventListener('click', () => pickStoryVerse(idx));
+            list.appendChild(b);
+        });
+    }
+    list.classList.toggle('hidden', !lines.length);
+    let first = null;
+    Array.from(list.children).forEach((b, idx) => {
+        const on = idx >= _storyState.startIdx && idx < _storyState.startIdx + _storyState.lineCount;
+        b.className = `block w-full text-left px-2.5 py-2 rounded-lg text-xs truncate transition ${on ? 'bg-emerald-500/20 text-emerald-200 font-bold' : 'text-zinc-300 hover:bg-white/10'}`;
+        if (on && !first) first = b;
+    });
+    if (first && (first.offsetTop < list.scrollTop || first.offsetTop + first.offsetHeight > list.scrollTop + list.clientHeight)) {
+        list.scrollTop = Math.max(0, first.offsetTop - 8);
+    }
+}
+
+function pickStoryVerse(idx) {
+    const maxStart = Math.max(0, _storyState.allLines.length - _storyState.lineCount);
+    _storyState.startIdx = Math.max(0, Math.min(maxStart, idx));
+    _storyState.activeLineOffset = Math.max(0, idx - _storyState.startIdx);
+    renderStoryCardCanvas();
 }
 
 function _syncStoryModalButtons() {
@@ -1468,15 +1567,17 @@ function _syncStoryModalButtons() {
 
 async function _ensureStoryLyricsLoaded() {
     if (_storyState.allLines && _storyState.allLines.length) return;
+    const track = _storyState.track;
+    // La letra abierta en el panel solo sirve si es de esta misma canción
     const snap = getCurrentLyricSnapshot();
-    if (snap && Array.isArray(snap.allLines) && snap.allLines.length) {
+    const sameTrack = snap && snap.track && track && (snap.track === track || (track.path && snap.track.path === track.path));
+    if (sameTrack && Array.isArray(snap.allLines) && snap.allLines.length) {
         _storyState.allLines = snap.allLines;
         _storyState.startIdx = Math.max(0, Math.min(snap.centerIndex - 1, snap.allLines.length - _storyState.lineCount));
         _storyState.activeLineOffset = Math.max(0, snap.centerIndex - _storyState.startIdx);
         return;
     }
 
-    const track = _storyState.track;
     if (!track || !track.path) return;
     try {
         const safePath = _encodeMediaRelPath(track.path);
@@ -1485,11 +1586,12 @@ async function _ensureStoryLyricsLoaded() {
         if (track.title) params.set('title', track.title);
         const res = await fetch(`/lyrics/${safePath}?${params.toString()}`);
         const data = await res.json();
+        if (_storyState.track !== track) return;
         if (data && data.found) {
             const parsed = parseSyncedLyrics(data.synced_text || data.text || '');
             if (parsed.length) {
                 _storyState.allLines = parsed.map(x => x.text).filter(Boolean);
-                const now = (typeof audioElement !== 'undefined' && audioElement) ? (audioElement.currentTime || 0) : 0;
+                const now = (_storyState.isPlaying && typeof audioElement !== 'undefined' && audioElement) ? (audioElement.currentTime || 0) : 0;
                 let center = 0;
                 for (let i = 0; i < parsed.length; i++) {
                     if (parsed[i].time <= now) center = i;
@@ -1517,7 +1619,10 @@ async function openStoryCardModal(opts = {}) {
     const modal = document.getElementById('story-card-modal');
     if (!modal) return;
 
-    const coverUrl = opts.cover || _resolveTrackCoverUrl(track);
+    // Portada grande: la normal (360 px) se veía borrosa al ampliarla en la tarjeta
+    let coverUrl = opts.cover || _resolveTrackCoverUrl(track);
+    if (coverUrl.startsWith('/caratula/') && !coverUrl.includes('?')) coverUrl += '?size=lg';
+    const seq = ++_storyState.openSeq;
     _storyState.track = track;
     _storyState.coverUrl = coverUrl;
     _storyState.mode = opts.mode === 'lyrics' ? 'lyrics' : 'cover';
@@ -1528,9 +1633,10 @@ async function openStoryCardModal(opts = {}) {
 
     const curSec = (typeof audioElement !== 'undefined' && audioElement && Number.isFinite(audioElement.currentTime)) ? audioElement.currentTime : 0;
     const durSec = (typeof audioElement !== 'undefined' && audioElement && Number.isFinite(audioElement.duration)) ? audioElement.duration : 0;
-    _storyState.progressRatio = durSec > 0 ? Math.max(0.06, Math.min(1, curSec / durSec)) : 0.45;
-    _storyState.currentTimeLabel = durSec > 0 ? _fmtLyricTime(curSec) : 'LIVE';
-    _storyState.durationLabel = durSec > 0 ? _fmtLyricTime(durSec) : 'HI-RES';
+    _storyState.isPlaying = durSec > 0 && _isTrackInPlayer(track);
+    _storyState.progressRatio = _storyState.isPlaying ? Math.min(1, curSec / durSec) : 0;
+    _storyState.currentTimeLabel = _storyState.isPlaying ? _fmtLyricTime(curSec) : '';
+    _storyState.durationLabel = _storyState.isPlaying ? _fmtLyricTime(durSec) : '';
 
     const subEl = document.getElementById('story-modal-subtitle');
     if (subEl) subEl.textContent = `${track.title || 'Canción'} — ${track.artist || 'Kraken'}`;
@@ -1538,9 +1644,13 @@ async function openStoryCardModal(opts = {}) {
     _syncStoryModalButtons();
     modal.classList.remove('hidden');
 
-    _storyState.coverImg = await _loadImageWithFallback(coverUrl);
+    const coverImg = await _loadImageWithFallback(coverUrl);
+    if (seq !== _storyState.openSeq) return; // se abrió otra tarjeta mientras cargaba esta
+    _storyState.coverImg = coverImg;
+    _storyState.accent = _accentFromCover(coverImg);
     if (_storyState.mode === 'lyrics') {
         await _ensureStoryLyricsLoaded();
+        if (seq !== _storyState.openSeq) return;
     }
     renderStoryCardCanvas();
 }
@@ -1614,7 +1724,7 @@ async function downloadStoryCardJpg() {
 async function shareStoryCardJpg() {
     const safeName = (_storyState.track?.title || 'track').replace(/[^\w\-]+/g, '_').slice(0, 40);
     const shareTitle = `${_storyState.track?.title || 'Canción'} — Kraken`;
-    const shareText = `Escuchando "${_storyState.track?.title || ''}" de ${_storyState.track?.artist || 'Kraken'}`;
+    const shareText = `${_storyState.isPlaying ? 'Escuchando ' : ''}"${_storyState.track?.title || ''}" de ${_storyState.track?.artist || 'Kraken'}`;
     const fileName = `Kraken_Story_${safeName}.jpg`;
 
     const nativeBridge = window.KrakenMobile || window.KrakenTV;

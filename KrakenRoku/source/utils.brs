@@ -11,31 +11,33 @@ function asStr(val as dynamic) as string
 end function
 
 function intVal(val as dynamic) as integer
+    ' type() cambia de nombre según el firmware (roInt, roInteger, Integer…): se mira la interfaz.
     if val = invalid then return 0
     t = type(val)
-    if t = "roInt" or t = "Integer" then return val
-    if t = "roLongInteger" or t = "LongInteger" then return Int(val)
-    if t = "roFloat" or t = "Float" or t = "roDouble" or t = "Double" then return Int(val)
-    if t = "roBoolean" or t = "Boolean"
-        if val then return 1 else return 0
+    if t = "roInt" or t = "Integer" or t = "roInteger" then return val
+    if GetInterface(val, "ifInt") <> invalid then return val
+    if GetInterface(val, "ifLongInt") <> invalid then return val
+    if GetInterface(val, "ifFloat") <> invalid or GetInterface(val, "ifDouble") <> invalid then return Int(val)
+    if GetInterface(val, "ifBoolean") <> invalid
+        if val then return 1
+        return 0
     end if
-    if t = "roString" or t = "String"
+    if GetInterface(val, "ifString") <> invalid
         s = val.Trim()
         if s = "" then return 0
-        return Int(Val(s))
+        return Int(s.ToFloat())
     end if
     return 0
 end function
 
 function numVal(val as dynamic) as float
     if val = invalid then return 0.0
-    t = type(val)
-    if t = "roFloat" or t = "Float" or t = "roDouble" or t = "Double" then return val
-    if t = "roInt" or t = "Integer" or t = "roLongInteger" or t = "LongInteger" then return val * 1.0
-    if t = "roString" or t = "String"
+    if GetInterface(val, "ifFloat") <> invalid or GetInterface(val, "ifDouble") <> invalid then return val
+    if GetInterface(val, "ifInt") <> invalid or GetInterface(val, "ifLongInt") <> invalid then return val * 1.0
+    if GetInterface(val, "ifString") <> invalid
         s = val.Trim()
         if s = "" then return 0.0
-        return Val(s)
+        return s.ToFloat()
     end if
     return 0.0
 end function
@@ -225,4 +227,51 @@ function normSearch(raw as dynamic) as string
         s = s.Replace("  ", " ")
     end while
     return s.Trim()
+end function
+
+function trimPath(raw as dynamic) as string
+    p = asStr(raw).Replace("\", "/").Trim()
+    while Right(p, 1) = "/"
+        p = Left(p, Len(p) - 1)
+    end while
+    return p
+end function
+
+' Clave con la que el servidor guarda un título en Por ver; las series, por su carpeta raíz.
+function watchlistKeyFor(v as object) as string
+    if v = invalid then return ""
+    p = trimPath(v.path)
+    if LCase(asStr(v.kind)) = "series"
+        parts = []
+        for each seg in p.Split("/")
+            if seg <> "" then parts.Push(seg)
+        end for
+        if parts.Count() >= 3 then return parts[0] + "/" + parts[1] + "/" + parts[2]
+    end if
+    return p
+end function
+
+function metaLineFor(v as object) as string
+    parts = []
+    if numVal(v.vote_average) > 0 then parts.Push("★ " + Left(asStr(v.vote_average), 3))
+    if asStr(v.year) <> "" then parts.Push(asStr(v.year))
+    mins = Int(intVal(v.duration_seconds) / 60)
+    if LCase(asStr(v.kind)) = "series"
+        if intVal(v.season_count) > 1 then parts.Push(intVal(v.season_count).ToStr().Trim() + " temporadas")
+        if intVal(v.episode_count) > 0 then parts.Push(intVal(v.episode_count).ToStr().Trim() + " episodios")
+    else if mins >= 60
+        parts.Push(Int(mins / 60).ToStr().Trim() + " h " + (mins mod 60).ToStr().Trim() + " min")
+    else if mins > 0
+        parts.Push(mins.ToStr().Trim() + " min")
+    end if
+    if asStr(v.resolution) <> "" then parts.Push(UCase(asStr(v.resolution)))
+    if arrCount(v.genres) > 0
+        g = []
+        for i = 0 to v.genres.Count() - 1
+            if i >= 3 then exit for
+            g.Push(cleanText(v.genres[i]))
+        end for
+        parts.Push(g.Join(", "))
+    end if
+    return parts.Join("  ·  ")
 end function

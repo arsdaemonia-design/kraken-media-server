@@ -422,6 +422,18 @@ function saveOfflineTrack(track) {
     return withStore('readwrite', store => store.put(track));
 }
 
+/** Une con lo ya guardado: una descarga repetida y cancelada no debe recortar la playlist offline. */
+async function saveOfflinePlaylistMerged(playlist) {
+    let previous = [];
+    try {
+        const saved = (await getAllOfflinePlaylists()).find(p => p && p.name === playlist.name);
+        previous = saved && Array.isArray(saved.tracks) ? saved.tracks : [];
+    } catch (_) {}
+    const fresh = new Set(playlist.tracks.map(t => t.path));
+    const kept = previous.filter(t => t && t.path && !fresh.has(t.path) && offlinePaths.has(t.path));
+    return saveOfflinePlaylist({ ...playlist, tracks: playlist.tracks.concat(kept) });
+}
+
 function saveOfflinePlaylist(playlist) {
     return runIdbTx('playlists', 'readwrite', store => store.put(playlist));
 }
@@ -514,17 +526,33 @@ async function fetchWithAbortTimeout(url, timeoutMs) {
     const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
     if (ctrl) _offlineActiveControllers.add(ctrl);
     let timedOut = false;
-    const timer = setTimeout(() => {
-        timedOut = true;
-        if (ctrl) ctrl.abort();
-    }, timeoutMs);
+    let timer = null;
+    // El límite cuenta tiempo SIN recibir datos: cubre también el contenido, no solo las cabeceras,
+    // y no corta una descarga lenta que sigue avanzando.
+    const armTimer = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+            timedOut = true;
+            if (ctrl) ctrl.abort();
+        }, timeoutMs);
+    };
+    armTimer();
     try {
         const res = await fetch(url, {
             cache: 'no-store',
             headers: _getOfflineAuthHeaders(),
             signal: ctrl ? ctrl.signal : undefined
         });
-        return res;
+        if (!res.ok || !res.body || typeof res.body.getReader !== 'function') return res;
+        const reader = res.body.getReader();
+        const chunks = [];
+        for (;;) {
+            armTimer();
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+        }
+        return new Response(new Blob(chunks), { status: res.status, statusText: res.statusText, headers: res.headers });
     } catch (e) {
         if (timedOut) {
             const err = new Error('timeout');
@@ -640,6 +668,8 @@ async function cacheTrackRobust(urls, expectedBytes = -1) {
             cleanHeaders.set('Content-Length', String(blob.size));
             cleanHeaders.set('Accept-Ranges', 'bytes');
             await mediaCache.put(urls[0], new Response(blob, { status: 200, statusText: 'OK', headers: cleanHeaders }));
+            // Avisar al service worker para que la use si se cae la red
+            sendSwMessage({ type: 'TRACK_CACHED', urls: [urls[0]] }).catch(() => {});
 
             if (urls[1] && !offlineBatchCancel) {
                 try {
@@ -1398,7 +1428,7 @@ async function batchDownloadTracks(tracks, label) {
         const ready = playlistTracksByIndex.filter(Boolean);
         if (ready.length === 0) return;
         try {
-            await saveOfflinePlaylist({
+            await saveOfflinePlaylistMerged({
                 name: label,
                 tracks: ready.map(t => ({
                     path: t.path,
@@ -1646,7 +1676,7 @@ async function reconcileNativeBatches(state) {
             }
             if (tracks.length > 0) {
                 try {
-                    await saveOfflinePlaylist({
+                    await saveOfflinePlaylistMerged({
                         name: b.label,
                         tracks: tracks.map(t => ({
                             path: t.path,

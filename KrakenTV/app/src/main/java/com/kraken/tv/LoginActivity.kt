@@ -100,7 +100,7 @@ class LoginActivity : Activity() {
         }
 
         val titleView = TextView(this).apply {
-            text = if (BuildConfig.IS_TV_FLAVOR) "📱 Vincular Smart TV con QR o Código" else "📱 Vincular Kraken con QR o Código"
+            text = if (BuildConfig.IS_TV_FLAVOR) "Vincular Smart TV con QR o Código" else "Vincular Kraken con QR o Código"
             textSize = 20f
             setTextColor(Color.WHITE)
             setTypeface(typeface, Typeface.BOLD)
@@ -108,7 +108,7 @@ class LoginActivity : Activity() {
         }
 
         val subtitleView = TextView(this).apply {
-            text = "Escanea el QR con tu celular o abre el icono 📡 (Kraken Connect) en tu celular/PC e ingresa este código:"
+            text = "Escanea el QR con tu celular o abre el icono de radar (Kraken Connect) en tu celular/PC e ingresa este código:"
             textSize = 13f
             setTextColor(Color.parseColor("#9CA3AF"))
             gravity = Gravity.CENTER
@@ -181,6 +181,7 @@ class LoginActivity : Activity() {
             try {
                 val res = KrakenApi(this).initQrLogin(rawUrl)
                 val code = res.optString("code")
+                val pollToken = res.optString("poll_token")
                 val verifyUrl = res.optString("verify_url").ifBlank { "$rawUrl/tv-verify?code=$code" }
                 if (code.isBlank()) error("No se pudo generar código QR")
                 runOnUiThread {
@@ -189,7 +190,7 @@ class LoginActivity : Activity() {
                     val qrApiUrl = "https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=10&data=" +
                         URLEncoder.encode(verifyUrl, "UTF-8")
                     Glide.with(this@LoginActivity).load(qrApiUrl).into(qrImage)
-                    startQrPolling(rawUrl, code, statusView)
+                    startQrPolling(rawUrl, code, pollToken, statusView)
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -200,27 +201,27 @@ class LoginActivity : Activity() {
         }
     }
 
-    private fun startQrPolling(rawUrl: String, code: String, statusView: TextView) {
+    private fun startQrPolling(rawUrl: String, code: String, pollToken: String, statusView: TextView) {
         qrPollingActive = true
         val pollTask = object : Runnable {
             override fun run() {
                 if (!qrPollingActive || isFinishing || isDestroyed) return
                 executor.execute {
                     try {
-                        val res = KrakenApi(this@LoginActivity).pollQrLogin(rawUrl, code)
+                        val res = KrakenApi(this@LoginActivity).pollQrLogin(rawUrl, code, pollToken)
                         val status = res.optString("status")
                         if (status == "approved") {
                             val token = res.optString("token")
                             val user = res.optJSONObject("user")
-                            val email = user?.optString("email").orEmpty()
-                            val username = user?.optString("username").orEmpty()
+                            val email = res.optString("email").ifBlank { user?.optString("email").orEmpty() }
+                            val username = res.optString("username").ifBlank { user?.optString("username").orEmpty() }
                             val identity = email.ifBlank { username.ifBlank { "tv@kraken.local" } }
                             if (token.isNotBlank()) {
                                 SessionStore.saveLogin(this@LoginActivity, rawUrl, identity, token)
                                 runOnUiThread {
                                     stopQrPolling()
                                     qrDialog?.dismiss()
-                                    Toast.makeText(this@LoginActivity, "✅ ¡Pantalla vinculada como ${username.ifBlank { identity }}!", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(this@LoginActivity, "¡Pantalla vinculada como ${username.ifBlank { identity }}!", Toast.LENGTH_SHORT).show()
                                     setResult(RESULT_OK)
                                     finish()
                                 }

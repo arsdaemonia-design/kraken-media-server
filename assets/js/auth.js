@@ -922,7 +922,7 @@ async function iniciarQrTv() {
                 return;
             }
             try {
-                const pollRes = await fetch(`/api/tv/qr/poll?code=${encodeURIComponent(data.code)}`);
+                const pollRes = await fetch(`/api/tv/qr/poll?code=${encodeURIComponent(data.code)}&poll_token=${encodeURIComponent(data.poll_token || '')}`);
                 if (pollRes.status === 404) {
                     detenerQrTv();
                     iniciarQrTv();

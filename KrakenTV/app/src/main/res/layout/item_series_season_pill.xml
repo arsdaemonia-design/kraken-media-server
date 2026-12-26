@@ -6,7 +6,7 @@
     android:focusable="true"
     android:focusableInTouchMode="true"
     android:text="Temporada 1"
-    android:textColor="#A1A1AA"
+    android:textColor="@color/kraken_pill_text"
     android:textSize="13sp"
     android:textStyle="bold"
     android:paddingStart="16dp"
@@ -14,4 +14,4 @@
     android:paddingTop="7dp"
     android:paddingBottom="7dp"
     android:layout_marginEnd="10dp"
-    android:background="@drawable/bg_season_pill_selector" />
+    android:background="@drawable/bg_kraken_pill" />

@@ -10,22 +10,22 @@
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#10b981">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <script>window.APP_VERSION = "5.0.2"; window.OFFLINE_VERSION = "5.0.2.44.17"; window.OFFLINE_LIMIT = 500; window.GITHUB_REPO = "arsdaemonia-design/kraken-media-server";</script>
+    <script>window.APP_VERSION = "5.0.2"; window.OFFLINE_VERSION = "5.0.2.44.20"; window.OFFLINE_LIMIT = 500; window.GITHUB_REPO = "arsdaemonia-design/kraken-media-server";</script>
     <script src="/assets/tailwind.min.js"></script>
     <!-- Chromecast: SDK + Plugin (el plugin maneja la inicialización) -->
     <script>window.__krakenCastReady = false;</script>
     <script async defer src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
     <script src="/assets/artplayer-plugin-chromecast.js"></script>
     <!-- Inicialización de Google Cast y configuración de Tailwind -->
-    <script src="/assets/js/head-config.js?v=5.0.2.44"></script>
+    <script src="/assets/js/head-config.js?v=5.0.2.44.20"></script>
     <link rel="stylesheet" href="/assets/fontawesome.min.css">
-    <link rel="stylesheet" href="/assets/css/kraken.css?v=5.0.2.44.3">
-    <link rel="stylesheet" href="/assets/css/seasonal.css?v=5.0.2.44">
+    <link rel="stylesheet" href="/assets/css/kraken.css?v=5.0.2.44.20">
+    <link rel="stylesheet" href="/assets/css/seasonal.css?v=5.0.2.44.20">
     <!-- Modo TV Lite y Sistema de Autenticación JWT -->
     <script src="/assets/qrcode.min.js"></script>
-    <script src="/assets/js/tv-lite.js?v=5.0.2.44"></script>
-    <script src="/assets/js/auth.js?v=5.0.2.44.17"></script>
-    <script src="/assets/js/seasonal.js?v=5.0.2.44" defer></script>
+    <script src="/assets/js/tv-lite.js?v=5.0.2.44.20"></script>
+    <script src="/assets/js/auth.js?v=5.0.2.44.20"></script>
+    <script src="/assets/js/seasonal.js?v=5.0.2.44.20" defer></script>
 </head>
 
 <body
@@ -379,7 +379,7 @@
                             <i class="fa-solid fa-layer-group w-4 text-center text-cyan-400"></i> Sagas y Colecciones
                         </div>
                         <div onclick="if(typeof openCinemaRoomsModal==='function') openCinemaRoomsModal(); if(typeof closeSidebar==='function') closeSidebar();" id="nav-video-rooms" class="sidebar-link justify-between">
-                            <span class="flex items-center gap-3"><i class="fa-solid fa-clapperboard w-4 text-center text-amber-400"></i> Salas de Cine</span>
+                            <span class="flex items-center gap-3"><i class="fa-solid fa-clapperboard w-4 text-center text-emerald-400"></i> Salas de Cine</span>
                             <span id="sidebar-rooms-count" class="hidden px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500/20 text-amber-300 border border-amber-500/35">0</span>
                         </div>
                         <div onclick="if(typeof openSynapseWizard==='function') openSynapseWizard(); if(typeof closeSidebar==='function') closeSidebar();" id="nav-video-synapse" class="sidebar-link">
@@ -508,7 +508,7 @@
                 <div class="relative flex-1 min-w-0">
                     <i class="fa-solid fa-search absolute left-3 top-2.5 text-emerald-500 text-xs"></i>
                     <input type="text" id="lib-search-mobile" oninput="handleLibrarySearchInput(this)" onkeydown="if(event.key==='Escape'){clearLibrarySearch();this.blur();}" placeholder="Buscar..."
-                        class="w-full bg-[#18181b] border border-emerald-700 rounded-lg py-2 pl-9 pr-8 text-xs outline-none focus:border-emerald-500 text-white">
+                        class="w-full bg-[#18181b] krk-search-field border rounded-full py-2 pl-9 pr-8 text-xs outline-none focus:border-emerald-500 text-white">
                     <button type="button" id="btn-clear-search-mobile" onclick="clearLibrarySearch()" aria-label="Limpiar búsqueda"
                         class="hidden absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-white/10 hover:bg-white/20 text-zinc-300 hover:text-white items-center justify-center text-[10px] transition">
                         <i class="fa-solid fa-xmark"></i>
@@ -526,15 +526,15 @@
                     </button>
                     <button id="tab-search-mob-tracks" onclick="setSearchScope('tracks')"
                         class="pb-2 border-b-2 border-transparent hover:text-emerald-400 flex items-center gap-1 transition whitespace-nowrap">
-                        <i class="fa-solid fa-music"></i> Tracks
+                        <i class="fa-solid fa-music"></i> Canciones
                     </button>
                     <button id="tab-search-mob-albums" onclick="setSearchScope('albums')"
                         class="pb-2 border-b-2 border-transparent hover:text-emerald-400 flex items-center gap-1 transition whitespace-nowrap">
-                        <i class="fa-solid fa-compact-disc"></i> Albums
+                        <i class="fa-solid fa-compact-disc"></i> Álbumes
                     </button>
                     <button id="tab-search-mob-artists" onclick="setSearchScope('artists')"
                         class="pb-2 border-b-2 border-transparent hover:text-emerald-400 flex items-center gap-1 transition whitespace-nowrap">
-                        <i class="fa-solid fa-user"></i> Artists
+                        <i class="fa-solid fa-user"></i> Artistas
                     </button>
                     <button id="tab-search-mob-playlists" onclick="setSearchScope('playlists')"
                         class="pb-2 border-b-2 border-transparent hover:text-emerald-400 flex items-center gap-1 transition whitespace-nowrap">
@@ -570,15 +570,15 @@
                         </button>
                         <button id="tab-search-dsktp-tracks" onclick="setSearchScope('tracks')"
                             class="pb-2 border-b-2 border-transparent hover:text-emerald-400 flex items-center gap-1.5 transition whitespace-nowrap">
-                            <i class="fa-solid fa-music text-[10px]"></i> Tracks
+                            <i class="fa-solid fa-music text-[10px]"></i> Canciones
                         </button>
                         <button id="tab-search-dsktp-albums" onclick="setSearchScope('albums')"
                             class="pb-2 border-b-2 border-transparent hover:text-emerald-400 flex items-center gap-1.5 transition whitespace-nowrap">
-                            <i class="fa-solid fa-compact-disc text-[10px]"></i> Albums
+                            <i class="fa-solid fa-compact-disc text-[10px]"></i> Álbumes
                         </button>
                         <button id="tab-search-dsktp-artists" onclick="setSearchScope('artists')"
                             class="pb-2 border-b-2 border-transparent hover:text-emerald-400 flex items-center gap-1.5 transition whitespace-nowrap">
-                            <i class="fa-solid fa-user text-[10px]"></i> Artists
+                            <i class="fa-solid fa-user text-[10px]"></i> Artistas
                         </button>
                         <button id="tab-search-dsktp-playlists" onclick="setSearchScope('playlists')"
                             class="pb-2 border-b-2 border-transparent hover:text-emerald-400 flex items-center gap-1.5 transition whitespace-nowrap">
@@ -588,7 +588,7 @@
                 </div>
 
                 <div id="lib-zoom-controls"
-                    class="flex items-center gap-2 bg-[#18181b] px-3 py-1.5 rounded-sm border border-emerald-700 shrink-0" title="Tamaño de miniaturas">
+                    class="flex items-center gap-2 bg-white/5 px-3 py-1.5 rounded-full border border-white/10 shrink-0" title="Tamaño de miniaturas">
                     <i class="fa-solid fa-magnifying-glass text-[10px] text-emerald-400"></i>
                     <input id="lib-zoom-slider" type="range" min="0" max="2" value="0" class="w-12 accent-emerald-500 cursor-pointer"
                         oninput="changeZoom(this.value)">
@@ -600,7 +600,7 @@
                     <div class="relative flex-1">
                         <i class="fa-solid fa-search absolute left-3 top-2.5 text-emerald-500 text-xs"></i>
                         <input type="text" id="lib-search-desktop" oninput="handleLibrarySearchInput(this)" onkeydown="if(event.key==='Escape'){clearLibrarySearch();this.blur();}" placeholder="Buscar..."
-                            class="w-full bg-[#18181b] border border-emerald-700 rounded-sm py-2 pl-9 pr-9 text-xs outline-none focus:border-emerald-500 text-white">
+                            class="w-full bg-[#18181b] krk-search-field border rounded-full py-2 pl-9 pr-9 text-xs outline-none focus:border-emerald-500 text-white">
                         <button type="button" id="btn-clear-search-desktop" onclick="clearLibrarySearch()" aria-label="Limpiar búsqueda"
                             class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-white/10 hover:bg-white/20 text-zinc-300 hover:text-white items-center justify-center text-[10px] transition">
                             <i class="fa-solid fa-xmark"></i>
@@ -621,23 +621,23 @@
                         <i class="fa-solid fa-arrow-down-wide-short"></i> Ordenar
                     </button>
                     <div id="sort-menu-desktop"
-                        class="hidden absolute top-full left-0 mt-2 w-48 bg-[#0a0a0a] border border-white/10 rounded shadow-2xl z-50 p-2 text-xs">
+                        class="hidden absolute top-full left-0 mt-2 w-48 bg-[#0e1015] border border-white/10 rounded-2xl shadow-2xl z-50 p-2 text-xs">
                         <button onclick="setSortDesktop('new')"
-                            class="w-full text-left px-3 py-2 rounded-sm hover:bg-white/10">⭐ Novedades</button>
+                            class="w-full text-left px-3 py-2 rounded-lg hover:bg-white/10">⭐ Novedades</button>
                         <button onclick="setSortDesktop('top')"
-                            class="w-full text-left px-3 py-2 rounded-sm hover:bg-white/10">🔥 Top</button>
+                            class="w-full text-left px-3 py-2 rounded-lg hover:bg-white/10">🔥 Top</button>
                         <button onclick="setSortDesktop('recent')"
-                            class="w-full text-left px-3 py-2 rounded-sm hover:bg-white/10">🕒 Recientes</button>
+                            class="w-full text-left px-3 py-2 rounded-lg hover:bg-white/10">🕒 Recientes</button>
                         <button onclick="setSortDesktop('az')"
-                            class="w-full text-left px-3 py-2 rounded-sm hover:bg-white/10">🔤 A–Z</button>
+                            class="w-full text-left px-3 py-2 rounded-lg hover:bg-white/10">🔤 A–Z</button>
                         <button onclick="setSortDesktop('artist')"
-                            class="w-full text-left px-3 py-2 rounded-sm hover:bg-white/10">🎤 Artista</button>
+                            class="w-full text-left px-3 py-2 rounded-lg hover:bg-white/10">🎤 Artista</button>
                     </div>
                 </div>
 
                 <div id="desktop-selection-controls" class="flex items-center gap-2 shrink-0">
                     <button onclick="toggleSelectionMode()" id="btn-select-mode" class="filter-chip">
-                        <i class="fa-regular fa-square-check mr-1"></i> Select
+                        <i class="fa-regular fa-square-check mr-1"></i> Seleccionar
                     </button>
                     <button onclick="selectAllVisible()" id="btn-select-all-vis"
                         class="filter-chip hidden border-dashed">
@@ -657,7 +657,7 @@
 
                 <button onclick="playContext()"
                     class="filter-chip shrink-0 border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/15">
-                    <i class="fa-solid fa-play mr-1"></i> Play All
+                    <i class="fa-solid fa-play mr-1"></i> Reproducir todo
                 </button>
                 <div id="desktop-selection-anchor" class="flex items-center gap-2 shrink-0"></div>
             </div>
@@ -1086,7 +1086,7 @@
                         <i id="stats-chevron" class="fa-solid fa-chevron-down transition duration-300"></i>
                     </button>
                     <!-- Contenedor de estadísticas -->
-                    <div id="lib-stats" class="hidden md:grid grid-cols-2 sm:grid-cols-4 gap-2 md:gap-3"></div>
+                    <div id="lib-stats" class="hidden md:block"></div>
                 </div>
                 <!-- Vistas de contenido principal (los encabezados viven en el contenedor global superior) -->
 
@@ -1102,7 +1102,7 @@
                         <h3
                             class="text-[10px] md:text-xs font-bold text-emerald-500 uppercase tracking-widest mb-2 px-1">
                             Mixes por Género</h3>
-                        <div class="relative group">
+                        <div class="relative group krk-mix-rail">
                             <button onclick="scrollMixRow('genre-mixes-row', -1)"
                                 class="absolute left-0 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-black/70 text-white border border-white/10 opacity-0 group-hover:opacity-100 transition"><i
                                     class="fa-solid fa-chevron-left text-xs"></i></button>
@@ -1117,7 +1117,7 @@
                         <h3
                             class="text-[10px] md:text-xs font-bold text-emerald-500 uppercase tracking-widest mb-2 px-1">
                             Mixes por Artista</h3>
-                        <div class="relative group">
+                        <div class="relative group krk-mix-rail">
                             <button onclick="scrollMixRow('artist-mixes-row', -1)"
                                 class="absolute left-0 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-black/70 text-white border border-white/10 opacity-0 group-hover:opacity-100 transition"><i
                                     class="fa-solid fa-chevron-left text-xs"></i></button>
@@ -1252,7 +1252,7 @@
                     <span>Por ver</span>
                 </button>
                 <button type="button" id="mbnav-video-rooms" onclick="if(typeof openCinemaRoomsModal==='function') openCinemaRoomsModal();"
-                    class="relative flex flex-col items-center justify-center gap-0.5 text-amber-300 hover:text-amber-200 text-[10px] font-bold transition">
+                    class="relative flex flex-col items-center justify-center gap-0.5 text-zinc-400 hover:text-emerald-300 text-[10px] font-bold transition">
                     <i class="fa-solid fa-clapperboard text-base"></i>
                     <span>Salas</span>
                     <span id="rooms-badge-mobile" class="hidden absolute top-2 right-[24%] w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
@@ -1297,7 +1297,7 @@
         <!-- ========== BARRA DE REPRODUCCIÓN (PLAYER BAR) ========== -->
 
         <div id="player-bar"
-            class="fixed bottom-[calc(3.85rem+env(safe-area-inset-bottom,0px))] left-2 right-2 rounded-2xl md:bottom-4 md:left-6 md:right-6 md:rounded-2xl z-[200] hidden bg-[#0d1118]/95 backdrop-blur-xl border border-white/15 shadow-2xl transition-transform duration-300 group overflow-hidden">
+            class="fixed bottom-[calc(3.85rem+env(safe-area-inset-bottom,0px))] left-2 right-2 rounded-2xl md:bottom-4 md:left-6 md:right-6 md:rounded-2xl z-[200] hidden flex-col bg-[#0d1118]/95 backdrop-blur-xl border border-white/15 shadow-2xl transition-transform duration-300 group overflow-hidden">
 
             <canvas id="visualizer"
                 class="absolute inset-0 w-full h-full opacity-20 mix-blend-screen pointer-events-none z-0"></canvas>
@@ -1348,7 +1348,7 @@
             </div>
 
             <div class="hidden md:flex md:justify-between md:items-center md:h-24 md:px-6 w-full relative z-10">
-                <div class="flex items-center gap-4 w-[30%] min-w-0">
+                <div class="flex items-center gap-3 w-[33%] min-w-0">
                     <div onclick="openFullScreenPlayer()"
                         class="relative w-14 h-14 rounded overflow-hidden shrink-0 border border-emerald-500/20 bg-black cursor-pointer group/cover shadow-[0_0_15px_rgba(16,185,129,0.15)]">
                         <img id="player-cover-desktop" src=""
@@ -1361,8 +1361,8 @@
                             <i class="fa-solid fa-expand text-emerald-400"></i>
                         </div>
                     </div>
-                    <div class="min-w-0 overflow-hidden">
-                        <h4 id="player-title-desktop" class="text-sm font-bold text-white truncate">KRAKEN SYSTEM</h4>
+                    <div class="min-w-0 flex-1 overflow-hidden">
+                        <h4 id="player-title-desktop" class="text-sm font-bold leading-tight text-white line-clamp-2">KRAKEN SYSTEM</h4>
                         <div class="flex items-center gap-1.5 min-w-0">
                             <button type="button" id="player-artist-desktop" onclick="openCurrentTrackArtist(event)"
                                 class="block max-w-full text-left text-[10px] text-emerald-500 hover:text-emerald-300 hover:underline font-mono tracking-widest truncate opacity-80 cursor-pointer transition">READY</button>
@@ -1370,20 +1370,16 @@
                         </div>
                     </div>
                     <button onclick="toggleFavorite()" id="btn-like-player-desktop"
-                        class="ml-2 text-zinc-600 hover:text-emerald-400 transition rounded-full p-2">
+                        class="-mr-3 shrink-0 text-zinc-400 hover:text-emerald-400 transition rounded-full p-2" title="Favorito">
                         <i class="fa-regular fa-heart"></i>
                     </button>
-                    <button onclick="toggleLyrics()" id="btn-lyrics-bar"
-                        class="text-zinc-400 hover:text-emerald-400 transition p-2" title="Ver Letra">
-                        <i class="fa-solid fa-microphone-lines"></i>
-                    </button>
                     <button onclick="openShareModal()" id="btn-share-bar-desktop"
-                        class="text-zinc-400 hover:text-emerald-400 transition p-2" title="Compartir enlace seguro">
+                        class="shrink-0 text-zinc-400 hover:text-emerald-400 transition p-2" title="Compartir enlace seguro">
                         <i class="fa-solid fa-share-nodes"></i>
                     </button>
                 </div>
 
-                <div class="flex flex-col items-center justify-center w-[40%] gap-2">
+                <div class="flex flex-col items-center justify-center w-[37%] gap-2">
                     <div class="flex items-center gap-8">
                         <button onclick="toggleShuffle()" id="btn-shuffle-desktop"
                             class="text-zinc-600 hover:text-emerald-400 transition"><i
@@ -1413,22 +1409,20 @@
                     </div>
                 </div>
 
-                <div class="flex justify-end items-center gap-4 w-[30%] min-w-0">
-                    <div class="hidden xl:flex flex-1 min-w-0 items-center justify-center overflow-hidden pr-2">
-                        <button type="button" id="player-live-lyric-desktop" onclick="toggleLyrics()"
-                            class="hidden max-w-full px-2 py-1 text-center text-xs font-semibold tracking-wide text-emerald-200 hover:text-white truncate cursor-pointer transition-opacity duration-300 opacity-0"
-                            style="text-shadow: 0 0 14px rgba(16, 185, 129, 0.8), 0 1px 3px rgba(0, 0, 0, 0.9);"
-                            title="Abrir letra completa"></button>
-                    </div>
+                <div class="flex justify-end items-center gap-0 xl:gap-2 w-[30%] min-w-0">
+                    <button onclick="toggleLyrics()" id="btn-lyrics-bar"
+                        class="shrink-0 text-zinc-400 hover:text-emerald-400 transition p-2" title="Ver Letra">
+                        <i class="fa-solid fa-microphone-lines"></i>
+                    </button>
                     <div class="flex items-center gap-2 group/vol shrink-0">
                         <button onclick="toggleMute()" id="btn-vol-desktop"
                             class="text-zinc-400 hover:text-emerald-400 w-6 text-right"><i
                                 class="fa-solid fa-volume-high text-xs"></i></button>
                         <input type="range" id="vol-slider-desktop" min="0" max="1" step="0.05" value="1"
-                            class="w-24 h-1 bg-zinc-800 rounded-lg cursor-pointer accent-emerald-500 opacity-60 group-hover/vol:opacity-100 transition"
+                            class="w-12 xl:w-24 h-1 bg-zinc-800 rounded-lg cursor-pointer accent-emerald-500 opacity-60 group-hover/vol:opacity-100 transition"
                             oninput="setVolume(this.value)">
                     </div>
-                    <div class="h-8 w-px bg-white/5 mx-2"></div>
+                    <div class="h-8 w-px bg-white/5 mx-1 hidden xl:block"></div>
                     <button onclick="showConnectModal()" id="btn-connect-desktop" title="Dispositivos disponibles" class="text-zinc-400 hover:text-emerald-400 transition relative p-2">
                         <i class="fa-solid fa-tower-broadcast"></i>
                         <span id="connect-indicator-desktop" class="absolute -top-1 -right-1 w-2.5 h-2.5 bg-emerald-400 rounded-full border border-black hidden"></span>
@@ -1442,6 +1436,13 @@
                     <button onclick="cerrarPlayer()" class="text-zinc-600 hover:text-red-500 transition p-2"><i
                             class="fa-solid fa-chevron-down"></i></button>
                 </div>
+            </div>
+            <!-- Letra en vivo (escritorio): fila propia para que no se corte -->
+            <div class="hidden md:block w-full relative z-10">
+                <button type="button" id="player-live-lyric-desktop" onclick="toggleLyrics()"
+                    class="hidden w-full px-6 pb-2 -mt-2 text-center text-xs font-semibold tracking-wide text-emerald-200 hover:text-white truncate cursor-pointer transition-opacity duration-300 opacity-0"
+                    style="text-shadow: 0 0 14px rgba(16, 185, 129, 0.8), 0 1px 3px rgba(0, 0, 0, 0.9);"
+                    title="Abrir letra completa"></button>
             </div>
         </div>
 
@@ -1471,38 +1472,23 @@
             <div class="w-full max-w-md flex flex-col items-center">
 
                 <!-- Botón cerrar (arriba) -->
-                <button onclick="closeFullScreenPlayer()" class="md:hidden fixed top-4 left-4 z-[10000]
-               w-10 h-10 rounded-full
-               bg-black/70 backdrop-blur
-               border border-emerald-500/40
-               flex items-center justify-center
-               text-emerald-400
-               shadow-[0_0_20px_rgba(16,185,129,0.4)]
-               active:scale-95 transition">
-                    <i class="fa-solid fa-chevron-left"></i>
-                </button>
                 <button onclick="closeFullScreenPlayer()"
                     class="fixed md:absolute top-4 md:top-6 right-4 md:right-6 z-[10000] w-10 h-10 bg-black/50 backdrop-blur rounded-full flex items-center justify-center text-white hover:bg-black/70 transition">
                     <i class="fa-solid fa-chevron-down"></i>
                 </button>
 
-                <div class="relative w-64 sm:w-80 mt-10 sm:mt-4">
+                <div class="relative w-64 sm:w-80 mt-4 text-center">
 
                     <!-- PESTAÑA KRAKEN -->
-                    <div id="fp-header" class="absolute -top-8 left-4 right-4 z-20 flex items-center gap-2 px-6 py-2
-                bg-black/85 backdrop-blur-md
-                text-[10px] font-bold tracking-widest uppercase
-                shadow-[0_0_30px_rgba(16,185,129,0.45)]
-                border-t border-l border-r border-emerald-500/60
-                clip-kraken-full">
-                        <i class="fa-solid fa-play text-emerald-400 drop-shadow-[0_0_8px_rgba(16,185,129,0.9)]"></i>
+                    <div id="fp-header" class="mb-4 inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/5 border border-white/10 text-[10px] font-bold tracking-widest uppercase">
+                        <i class="fa-solid fa-play text-emerald-400"></i>
                         <span class="text-white">KRAKEN</span>
                         <span class="opacity-40 text-white">•</span>
                         <span id="fp-mode-badge" class="text-emerald-400 align-right">Reproduciendo</span>
                     </div>
 
                     <!-- CARÁTULA -->
-                    <div class="relative w-64 h-64 sm:w-80 sm:h-80 rounded-2xl overflow-hidden shadow-2xl mb-5 sm:mb-7 group">
+                    <div class="relative w-64 h-64 sm:w-80 sm:h-80 rounded-2xl overflow-hidden shadow-2xl bg-zinc-900/70 mb-5 sm:mb-7 group">
                         <img id="fp-cover" src="" class="w-full h-full object-cover">
 
                         <div
@@ -1523,11 +1509,11 @@
 
                 <!-- Info de la canción / episodio -->
                 <div class="text-center mb-6 w-full">
-                    <h2 id="fp-title" class="text-2xl md:text-3xl font-bold text-white mb-1.5 truncate">
+                    <h2 id="fp-title" class="text-2xl md:text-3xl font-bold text-white mb-1.5 line-clamp-2 break-words">
                         KRAKEN SYSTEM
                     </h2>
-                    <button type="button" id="fp-artist" onclick="openCurrentTrackArtist(event)" class="max-w-full mx-auto inline-flex items-center justify-center gap-1.5 text-base sm:text-lg text-emerald-400 hover:text-emerald-300 hover:underline active:opacity-75 truncate transition">
-                        Ready to play
+                    <button type="button" id="fp-artist" onclick="openCurrentTrackArtist(event)" class="block max-w-full mx-auto text-center text-base sm:text-lg text-emerald-400 hover:text-emerald-300 hover:underline active:opacity-75 truncate transition">
+                        Listo para reproducir
                     </button>
                     <div id="fp-quality" class="hidden mt-1.5 inline-flex items-center px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-mono font-bold text-emerald-300"></div>
                 </div>
@@ -1542,7 +1528,7 @@
                 </div>
 
                 <!-- Controles principales de reproducción -->
-                <div id="fp-music-transport" class="flex items-center justify-center gap-7 sm:gap-8 mb-5">
+                <div id="fp-music-transport" class="krk-touch-row flex items-center justify-center gap-3 sm:gap-4 mb-5">
                     <button onclick="toggleShuffle()" id="fp-shuffle"
                         class="text-zinc-500 hover:text-emerald-400 transition">
                         <i class="fa-solid fa-shuffle text-xl"></i>
@@ -1587,7 +1573,7 @@
                 </div>
 
                 <!-- Controles secundarios -->
-                <div class="flex flex-wrap items-center justify-center gap-4 sm:gap-5 mb-6 w-full">
+                <div class="krk-touch-row flex flex-wrap items-center justify-center gap-1 mb-6 w-full">
                     <button onclick="toggleFavorite()" id="fp-like"
                         class="text-zinc-500 hover:text-emerald-400 transition" title="Favorito">
                         <i class="fa-regular fa-heart text-xl"></i>
@@ -1827,7 +1813,7 @@
                             <i class="fa-brands fa-instagram"></i>
                         </div>
                         <div class="min-w-0">
-                            <h3 class="text-sm font-bold text-white truncate">Tarjeta para Historia (1080×1920 JPG)</h3>
+                            <h3 class="text-sm font-bold text-white truncate">Tarjeta para historia</h3>
                             <p class="text-[11px] text-zinc-400 truncate" id="story-modal-subtitle">Lista para Instagram / WhatsApp Stories</p>
                         </div>
                     </div>
@@ -1877,6 +1863,7 @@
                                         Siguiente ▶
                                     </button>
                                 </div>
+                                <div id="story-verse-list" class="hidden relative max-h-40 overflow-y-auto custom-scroll rounded-lg bg-black/40 p-1" aria-label="Elegir versos"></div>
                                 <div id="story-lyric-preview-hint" class="text-[11px] text-zinc-400 truncate"></div>
                             </div>
 
@@ -1885,24 +1872,28 @@
                                 <div class="grid grid-cols-3 gap-1.5">
                                     <button type="button" onclick="setStoryCardTheme('blur')" data-story-theme="blur"
                                         class="min-w-0 truncate px-2 py-2 rounded-xl text-[11px] font-bold border transition bg-emerald-500/20 text-emerald-300 border-emerald-500/40">
-                                        Esmeralda
+                                        Portada
                                     </button>
                                     <button type="button" onclick="setStoryCardTheme('oled')" data-story-theme="oled"
                                         class="min-w-0 truncate px-2 py-2 rounded-xl text-[11px] font-bold border transition bg-white/5 text-zinc-300 border-white/10">
-                                        OLED Puro
+                                        Negro
                                     </button>
                                     <button type="button" onclick="setStoryCardTheme('neon')" data-story-theme="neon"
                                         class="min-w-0 truncate px-2 py-2 rounded-xl text-[11px] font-bold border transition bg-white/5 text-zinc-300 border-white/10">
-                                        Neon Story
+                                        Neón
                                     </button>
                                 </div>
                             </div>
                         </div>
 
-                        <div class="space-y-2 pt-2 border-t border-white/10">
+                        <div class="flex items-stretch gap-2 pt-2 border-t border-white/10">
+                            <button type="button" id="btn-story-download" onclick="downloadStoryCardJpg()"
+                                class="shrink-0 py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white font-bold text-xs flex items-center justify-center gap-2 transition">
+                                <i class="fa-solid fa-download"></i> Descargar
+                            </button>
                             <button type="button" id="btn-story-native-share" onclick="shareStoryCardJpg()"
-                                class="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-pink-600 to-purple-600 hover:from-pink-500 hover:to-purple-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg transition">
-                                <i class="fa-solid fa-share-nodes"></i> Compartir Historia (JPG)
+                                class="flex-1 min-w-0 py-2.5 px-3 rounded-xl bg-gradient-to-r from-pink-600 to-purple-600 hover:from-pink-500 hover:to-purple-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg transition">
+                                <i class="fa-solid fa-share-nodes"></i> Compartir
                             </button>
                         </div>
                     </div>
@@ -1914,36 +1905,36 @@
         <!-- 1. Dependencias externas de video y componente Hero -->
         <script src="/assets/hls.min.js"></script>
         <script src="/assets/artplayer.js"></script>
-        <script src="/assets/js/hero_series.js?v=5.0.2.44"></script>
+        <script src="/assets/js/hero_series.js?v=5.0.2.44.20"></script>
 
         <!-- 2. Estado global centralizado y utilidades base -->
-        <script src="/assets/js/state.js?v=5.0.2.44.3"></script>
+        <script src="/assets/js/state.js?v=5.0.2.44.20"></script>
 
         <!-- 3. Catálogo, vistas y administración -->
-        <script src="/assets/js/video-synapse.js?v=5.0.2.44"></script>
-        <script src="/assets/js/video-catalog.js?v=5.0.2.44.17"></script>
-        <script src="/assets/js/admin-settings.js?v=5.0.2.44.17"></script>
-        <script src="/assets/js/playlists-batch.js?v=5.0.2.44.3"></script>
-        <script src="/assets/js/tag-editor.js?v=5.0.2.44.4"></script>
+        <script src="/assets/js/video-synapse.js?v=5.0.2.44.20"></script>
+        <script src="/assets/js/video-catalog.js?v=5.0.2.44.20"></script>
+        <script src="/assets/js/admin-settings.js?v=5.0.2.44.20"></script>
+        <script src="/assets/js/playlists-batch.js?v=5.0.2.44.20"></script>
+        <script src="/assets/js/tag-editor.js?v=5.0.2.44.20"></script>
 
         <!-- 4. Motores de reproducción (Audio, Podcasts RSS, Video HLS y Renderizador de Biblioteca) -->
-        <script src="/assets/js/audio-player.js?v=5.0.2.44.17"></script>
-        <script src="/assets/js/podcasts.js?v=5.0.2.44"></script>
-        <script src="/assets/js/video-player.js?v=5.0.2.44.17"></script>
-        <script src="/assets/js/dynamic-music.js?v=5.0.2.44"></script>
-        <script src="/assets/js/library-render.js?v=5.0.2.44.17"></script>
+        <script src="/assets/js/audio-player.js?v=5.0.2.44.20"></script>
+        <script src="/assets/js/podcasts.js?v=5.0.2.44.20"></script>
+        <script src="/assets/js/video-player.js?v=5.0.2.44.20"></script>
+        <script src="/assets/js/dynamic-music.js?v=5.0.2.44.20"></script>
+        <script src="/assets/js/library-render.js?v=5.0.2.44.20"></script>
 
         <!-- 5. Descargador, duplicados, radar remoto, letras y arranque -->
-        <script src="/assets/js/downloader-tools.js?v=5.0.2.44.2"></script>
-        <script src="/assets/js/radar-remote.js?v=5.0.2.44.17"></script>
-        <script src="/assets/js/lyrics-share.js?v=5.0.2.44.17"></script>
-        <script src="/assets/js/app-init.js?v=5.0.2.44.17"></script>
+        <script src="/assets/js/downloader-tools.js?v=5.0.2.44.20"></script>
+        <script src="/assets/js/radar-remote.js?v=5.0.2.44.20"></script>
+        <script src="/assets/js/lyrics-share.js?v=5.0.2.44.20"></script>
+        <script src="/assets/js/app-init.js?v=5.0.2.44.20"></script>
         <script>
             // Punto de arranque principal (conservado en index.html para compatibilidad con inyección de app_offline.py)
             initApp();
         </script>
 
-        <script src="/assets/js/console.js?v=5.0.2.44.17"></script>
+        <script src="/assets/js/console.js?v=5.0.2.44.20"></script>
 </body>
 
 </html>

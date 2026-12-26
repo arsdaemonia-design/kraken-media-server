@@ -6,7 +6,7 @@
  * ============================================================================
  */
 const _SW_PARAMS = new URL(self.location.href).searchParams;
-const VERSION = _SW_PARAMS.get('v') || '5.0.2.44.17';
+const VERSION = _SW_PARAMS.get('v') || '5.0.2.44.20';
 const OFFLINE_MEDIA_CACHE = 'kraken-offline-media-v1';
 const APP_CACHE = `kraken-app-${VERSION}`;
 const THUMBS_CACHE = 'kraken-thumbs-v2';
@@ -59,6 +59,10 @@ const APP_SHELL = [
   '/assets/apple-touch-icon.png',
   '/assets/tailwind.min.js',
   '/assets/fontawesome.min.css',
+  '/assets/webfonts/fa-solid-900.woff2',
+  '/assets/webfonts/fa-regular-400.woff2',
+  '/assets/webfonts/fa-brands-400.woff2',
+  '/assets/webfonts/fa-v4compatibility.woff2',
   '/assets/qrcode.min.js',
   '/assets/hls.min.js',
   '/assets/artplayer.js',
@@ -96,12 +100,34 @@ const APP_SHELL = [
   '/assets/seasonal/kraken_winter_hat.svg'
 ];
 
+// Imágenes: si faltan, la app funciona igual. Todo lo demás es imprescindible para abrir sin red.
+const isOptionalShellFile = url => /\.(?:png|svg|ico|jpg)$/i.test(url);
+
+async function addToShell(cache, url, attempts = 3) {
+  for (let i = 1; ; i++) {
+    try {
+      await cache.add(url);
+      return;
+    } catch (err) {
+      if (i >= attempts) throw err;
+      await new Promise(resolve => setTimeout(resolve, 400 * i));
+    }
+  }
+}
+
 self.addEventListener('install', event => {
-  self.skipWaiting();
   event.waitUntil((async () => {
     await caches.open(OFFLINE_MEDIA_CACHE);
+    const existedBefore = await caches.has(APP_CACHE);
     const appCache = await caches.open(APP_CACHE);
-    await Promise.allSettled(APP_SHELL.map(url => appCache.add(url).catch(() => {})));
+    const results = await Promise.allSettled(APP_SHELL.map(url => addToShell(appCache, url)));
+    const missing = APP_SHELL.filter((url, i) => results[i].status === 'rejected' && !isOptionalShellFile(url));
+    if (missing.length) {
+      // Versión a medias: no se instala. Sigue activa la anterior con su caché completa y se reintenta después.
+      if (!existedBefore) await caches.delete(APP_CACHE);
+      throw new Error(`Actualización incompleta (${missing.length} archivos sin descargar)`);
+    }
+    self.skipWaiting();
   })());
 });
 
@@ -197,20 +223,72 @@ async function buildRangeResponse(cached, rangeHeader) {
   return new Response(chunk, { status: 206, statusText: 'Partial Content', headers });
 }
 
-async function serveMediaRequest(request) {
-  if (!(await getOfflineMode())) return fetch(request);
-  if (nativeOffline) return fetch(request);
+// Rutas /descargas/ guardadas para oír sin red. null = todavía no se sabe.
+let offlineMediaPaths = null;
 
+async function loadOfflineMediaPaths() {
+  try {
+    const cache = await caches.open(OFFLINE_MEDIA_CACHE);
+    const found = new Set();
+    for (const req of await cache.keys()) {
+      const path = new URL(req.url).pathname;
+      if (path.startsWith('/descargas/')) found.add(path);
+    }
+    offlineMediaPaths = found;
+  } catch (_) {}
+}
+
+function noteOfflineMediaUrls(urls, present) {
+  if (!offlineMediaPaths) return;
+  for (const url of urls || []) {
+    if (!url) continue;
+    const path = new URL(url, self.location.origin).pathname;
+    if (!path.startsWith('/descargas/')) continue;
+    if (present) offlineMediaPaths.add(path);
+    else offlineMediaPaths.delete(path);
+  }
+}
+
+async function matchOfflineMedia(request) {
   const cache = await caches.open(OFFLINE_MEDIA_CACHE);
   const cached = await cache.match(request.url, { ignoreSearch: true });
+  if (!cached) return null;
   const range = request.headers.get('Range');
+  return range ? buildRangeResponse(cached, range) : cached;
+}
 
-  if (cached) {
-    if (range) return buildRangeResponse(cached, range);
-    return cached;
+async function serveMediaRequest(request) {
+  const offline = await getOfflineMode();
+  if (nativeOffline) return fetch(request);
+  if (!offlineMediaPaths) await loadOfflineMediaPaths();
+  if (offline) {
+    return (await matchOfflineMedia(request)) || new Response('', { status: 504, statusText: 'Offline mode' });
   }
 
-  return new Response('', { status: 504, statusText: 'Offline mode' });
+  // Modo Offline apagado: manda la red, pero si falla o tarda se usa la copia descargada
+  if (offlineMediaPaths && !offlineMediaPaths.has(new URL(request.url).pathname)) return fetch(request);
+  if (self.navigator && self.navigator.onLine === false) {
+    const local = await matchOfflineMedia(request);
+    if (local) return local;
+  }
+  const network = fetch(request);
+  let timer = null;
+  try {
+    const res = await Promise.race([
+      network,
+      new Promise(resolve => { timer = setTimeout(() => resolve(null), 4000); })
+    ]);
+    if (res && res.status < 500) return res;
+  } catch (_) {
+  } finally {
+    clearTimeout(timer);
+  }
+  const local = await matchOfflineMedia(request);
+  if (local) {
+    network.catch(() => {});
+    return local;
+  }
+  return network;
 }
 
 self.addEventListener('fetch', event => {
@@ -224,7 +302,9 @@ self.addEventListener('fetch', event => {
 
   if (url.pathname.startsWith('/descargas/')) {
     if (IS_NATIVE_MOBILE_APK) return;
-    if (offlineModeLoaded && (!offlineMode || nativeOffline)) return;
+    if (offlineModeLoaded && nativeOffline) return;
+    // Sin copia guardada no hay nada que ofrecer: el navegador va directo a la red, como siempre
+    if (offlineModeLoaded && !offlineMode && offlineMediaPaths && !offlineMediaPaths.has(url.pathname)) return;
     event.respondWith(serveMediaRequest(event.request));
     return;
   }
@@ -345,6 +425,13 @@ self.addEventListener('message', event => {
     return;
   }
 
+  if (data.type === 'TRACK_CACHED') {
+    // La página guardó la pista por su cuenta
+    noteOfflineMediaUrls(data.urls, true);
+    if (port) port.postMessage({ ok: true });
+    return;
+  }
+
   if (data.type === 'CACHE_TRACK') {
     event.waitUntil((async () => {
       try {
@@ -366,6 +453,7 @@ self.addEventListener('message', event => {
           return;
         }
         await mediaCache.put(urls[0], audioRes.clone());
+        noteOfflineMediaUrls([urls[0]], true);
 
         // URLs secundarias (carátula): best-effort
         for (let i = 1; i < urls.length; i++) {
@@ -390,6 +478,7 @@ self.addEventListener('message', event => {
         const mediaCache = await caches.open(OFFLINE_MEDIA_CACHE);
         const thumbsCache = await caches.open(THUMBS_CACHE);
         const urls = data.urls || [];
+        noteOfflineMediaUrls(urls, false);
         for (const url of urls) {
           if (url) {
             await mediaCache.delete(url, { ignoreSearch: true });

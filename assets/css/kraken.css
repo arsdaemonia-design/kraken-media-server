@@ -589,8 +589,8 @@
 
         /* ========== FILTERS ========== */
         .filter-chip {
-            padding: 4px 12px;
-            border-radius: 2px;
+            padding: 6px 14px;
+            border-radius: 999px;
             font-size: 10px;
             font-weight: bold;
             cursor: pointer;
@@ -1315,6 +1315,38 @@
             }
         }
 
+        /* Teléfono vertical: solo caben los controles esenciales. Episodios están en la cola,
+           el volumen en los botones del equipo y todo reaparece al girar la pantalla. */
+        @media (max-width: 640px) and (orientation: portrait) {
+            #artplayer-container .art-video-player .art-control-krk-prev,
+            #artplayer-container .art-video-player .art-control-krk-next,
+            #artplayer-container .art-video-player .art-control-volume,
+            #artplayer-container .art-video-player .art-control-pip,
+            #artplayer-container .art-video-player .art-controls-center {
+                display: none !important;
+            }
+            #artplayer-container .art-video-player .art-controls-left,
+            #artplayer-container .art-video-player .art-controls-right {
+                flex-shrink: 1;
+                min-width: 0;
+            }
+            #artplayer-container .art-video-player .art-controls .art-control {
+                min-width: 44px;
+                padding-left: 0 !important;
+                padding-right: 0 !important;
+            }
+        }
+
+        /* Botones táctiles del reproductor de música a pantalla completa */
+        .krk-touch-row > button {
+            min-width: 44px;
+            min-height: 44px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
         /* En fullscreen, controles más grandes pero no exagerados */
         @media (max-width: 1024px) {
             .art-video-player.art-fullscreen,
@@ -1996,5 +2028,26 @@
             #kraken-story-canvas {
                 max-width: min(210px, 34vw);
                 max-height: calc(96dvh - 76px);
+            }
+        }
+
+        /* ========== AJUSTES DE INTERFAZ (auditoría 5.0.2.44.18) ========== */
+        .krk-search-field {
+            border-color: rgba(255, 255, 255, 0.10);
+            transition: border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        .krk-search-field:focus {
+            border-color: rgba(16, 185, 129, 0.75);
+            box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.14);
+        }
+
+        .krk-mix-rail.krk-no-overflow > button {
+            display: none;
+        }
+
+        @media screen and (max-width: 767px) {
+            #player-bar {
+                min-height: 0;
             }
         }

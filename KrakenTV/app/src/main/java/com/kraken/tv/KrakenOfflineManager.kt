@@ -244,7 +244,7 @@ object KrakenOfflineManager {
         val files = dir.listFiles().orEmpty()
         for (key in keys) {
             val match = files.firstOrNull {
-                it.name.startsWith("$key.") && it.isFile && it.length() >= 4096L
+                it.name.startsWith("$key.") && !it.name.endsWith(".tmp") && it.isFile && it.length() >= 4096L
             } ?: continue
             if (isMp4ContainerFile(match)) {
                 val (mp4Ok, mp4Reason) = validateMp4Container(match)
@@ -284,13 +284,12 @@ object KrakenOfflineManager {
                 if (coverUrl.isNotBlank()) downloadCoverQuiet(ctx, relPath, coverUrl)
                 return true
             }
+            // La copia anterior se conserva hasta tener la nueva: downloadToFile baja a .tmp y reemplaza al terminar
             appendNativeLog(
                 ctx,
-                "DL_PURGE_EXISTING",
+                "DL_REPLACE_EXISTING",
                 "rel=$relPath localSize=${dest.length()} expected=$expectedBytes"
             )
-            dest.delete()
-            removeIndexEntry(ctx, relPath)
         }
 
         val ok = downloadToFile(ctx, fullMediaUrl, dest, ext, isThumb = false)
@@ -415,7 +414,7 @@ object KrakenOfflineManager {
         val keys = candidateKeys(relPath)
         val dir = mediaDir(ctx)
         val match = dir.listFiles().orEmpty().firstOrNull { f ->
-            f.isFile && keys.any { k -> f.name.startsWith("$k.") }
+            f.isFile && !f.name.endsWith(".tmp") && keys.any { k -> f.name.startsWith("$k.") }
         }
         if (match == null) {
             return obj.put("exists", false).toString()
@@ -450,7 +449,7 @@ object KrakenOfflineManager {
             val rel = entry.optString("rel_path")
             val fname = entry.optString("local_file")
             val file = filesByName[fname] ?: candidateKeys(rel).firstNotNullOfOrNull { k ->
-                filesByName.values.firstOrNull { it.name.startsWith("$k.") }
+                filesByName.values.firstOrNull { it.name.startsWith("$k.") && !it.name.endsWith(".tmp") }
             }
             if (file == null || !file.isFile) {
                 removed++
@@ -476,7 +475,9 @@ object KrakenOfflineManager {
         // Revisar archivos huérfanos no presentes en index.json
         for ((fname, file) in filesByName.toMap()) {
             if (fname in seenFileNames || fname.endsWith(".tmp")) {
-                if (fname.endsWith(".tmp")) runCatching { file.delete() }
+                // Un .tmp reciente es una descarga en curso; solo se limpia el abandonado
+                val idleMs = System.currentTimeMillis() - file.lastModified()
+                if (fname.endsWith(".tmp") && idleMs > 30 * 60 * 1000L) runCatching { file.delete() }
                 continue
             }
             checked++
@@ -502,7 +503,7 @@ object KrakenOfflineManager {
     fun removeByUrlOrPath(ctx: Context, rawUrlOrPath: String): Boolean {
         val relPath = normalizeRel(extractRelPathFromUrl(rawUrlOrPath))
         if (relPath.isBlank()) return false
-        val keys = candidateKeys(rawUrlOrPath)
+        val keys = (candidateKeys(relPath) + candidateKeys(extractRelPathFromUrl(rawUrlOrPath))).distinct()
         mediaDir(ctx).listFiles().orEmpty().forEach { f ->
             if (keys.any { k -> f.name.startsWith("$k.") }) runCatching { f.delete() }
         }
@@ -854,6 +855,7 @@ object KrakenOfflineManager {
                         tmp.delete()
                         return@use
                     }
+                    if (tmp.renameTo(dest)) return true
                     if (dest.exists()) dest.delete()
                     if (tmp.renameTo(dest)) return true
                     tmp.delete()

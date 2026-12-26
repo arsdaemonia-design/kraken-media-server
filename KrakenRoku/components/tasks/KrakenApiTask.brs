@@ -176,6 +176,8 @@ function slimVideoItem(v as object, server as string) as object
             pct = Int((progSec * 100) / durSec)
             if pct < 5 then pct = 5
             if pct > 100 then pct = 100
+            ' Terminado: conserva la barra llena, pero vuelve a empezar desde el principio.
+            if durSec > 60 and progSec >= durSec * 0.93 then progSec = 0
         end if
     end if
 
@@ -211,6 +213,25 @@ function slimVideoItem(v as object, server as string) as object
         meta_line: metaLine,
         badge_line: badgeLine,
         progress_pct: pct
+    }
+end function
+
+function slimRoom(r as object) as object
+    return {
+        id: asStr(r.room_id),
+        code: asStr(r.room_code),
+        hostSid: asStr(r.host_sid),
+        hostName: asStr(r.host_name),
+        title: asStr(r.title),
+        path: asStr(r.path),
+        mediaId: intVal(r.media_id),
+        hlsSid: asStr(r.hls_sid),
+        quality: asStr(r.quality),
+        audio: intVal(r.audio_track),
+        hostOnly: boolVal(r.host_only_control),
+        playing: boolVal(r.is_playing),
+        time: intVal(r.current_time),
+        count: arrCount(r.members)
     }
 end function
 
@@ -481,7 +502,44 @@ sub execute()
         rUrl = rUrl + "&library_mode=" + urlEncode(p.libraryMode)
         rUrl = rUrl + "&media_type=" + urlEncode(p.mediaType)
         rRes = httpCall("GET", rUrl, "", sess, 4000)
-        m.top.response = { ok: boolVal(rRes.ok), action: act, code: intVal(rRes.code) }
+        rooms = []
+        syncs = []
+        if rRes.ok and rRes.json <> invalid
+            if arrCount(rRes.json.watch_party_rooms) > 0
+                for each r in rRes.json.watch_party_rooms
+                    rooms.Push(slimRoom(r))
+                end for
+            end if
+            if arrCount(rRes.json.remote_commands) > 0
+                for each cmd in rRes.json.remote_commands
+                    a = asStr(cmd.action)
+                    if Left(a, 17) = "watch_party_sync_"
+                        sj = ParseJson(Mid(a, 18))
+                        if sj <> invalid then syncs.Push({ roomId: asStr(sj.room_id), act: asStr(sj.action), time: intVal(sj.time), playing: sj.is_playing })
+                    end if
+                end for
+            end if
+        end if
+        m.top.response = { ok: boolVal(rRes.ok), action: act, code: intVal(rRes.code), rooms: rooms, syncs: syncs }
+        return
+    else if act = "joinRoom"
+        jb = { sid: asStr(p.sid), name: asStr(p.name) }
+        if asStr(p.roomId) <> "" then jb["room_id"] = asStr(p.roomId)
+        if asStr(p.code) <> "" then jb["room_code"] = asStr(p.code)
+        res = httpCall("POST", sess.server + "/api/watch-party/join", FormatJson(jb), sess, 8000)
+        if res.ok and res.json <> invalid and res.json.room <> invalid
+            m.top.response = { ok: true, action: act, room: slimRoom(res.json.room) }
+        else
+            m.top.response = { ok: false, action: act, error: asStr(res.error) }
+        end if
+        return
+    else if act = "leaveRoom"
+        res = httpCall("POST", sess.server + "/api/watch-party/leave", FormatJson({ sid: asStr(p.sid), room_id: asStr(p.roomId) }), sess, 5000)
+        m.top.response = { ok: res.ok, action: act }
+        return
+    else if act = "roomSync"
+        res = httpCall("POST", sess.server + "/api/watch-party/control", FormatJson({ sid: asStr(p.sid), room_id: asStr(p.roomId), kind: "sync", action: asStr(p.act), time: intVal(p.time) }), sess, 5000)
+        m.top.response = { ok: res.ok, action: act }
         return
     else if act = "loadMusic"
         offset = intVal(p.offset)
@@ -504,7 +562,7 @@ sub execute()
             mRes = httpCall("GET", mUrl, "", sess, 12000)
             if not mRes.ok
                 if pagesFetched = 0
-                    m.top.response = { ok: false, action: act, error: asStr(mRes.error) }
+                    m.top.response = { ok: false, action: act, offset: offset, error: asStr(mRes.error) }
                     return
                 end if
                 exit while
@@ -663,6 +721,8 @@ sub execute()
                 playUrl = playUrl + "&audio_track=" + audIdx.ToStr().Trim()
             end if
         end if
+        sharedSid = asStr(p.sharedSid)
+        if sharedSid <> "" then playUrl = playUrl + "&shared_sid=" + urlEncode(sharedSid)
         qual = LCase(asStr(p.quality).Trim())
         if qual = "" then qual = "original"
         if qual <> "original"
@@ -728,12 +788,15 @@ sub execute()
                 else if ch = 2
                     lbl = lbl + " · Estéreo"
                 end if
-                audIdxVal = i
-                if a.index <> invalid then audIdxVal = intVal(a.index)
-                audios.Push({ index: audIdxVal, language: lng, langCode: iso3Lang(a.language_code), codec: LCase(asStr(a.codec)), title: lbl })
+                audios.Push({ index: i, language: lng, langCode: iso3Lang(a.language_code), codec: LCase(asStr(a.codec)), title: lbl })
             end for
         end if
 
+        ' El stream compartido es del organizador de la sala: no hay sesión propia que detener.
+        isShared = boolVal(pj.shared_stream)
+        ownSid = sid
+        if asStr(pj.session_id) <> "" then ownSid = asStr(pj.session_id)
+        if isShared then ownSid = ""
         selAud = intVal(pj.selected_audio_track)
         isDirect = boolVal(pj.direct_play)
         isVirtualVod = boolVal(pj.virtual_vod)
@@ -750,7 +813,8 @@ sub execute()
                 quality: respQual,
                 duration: intVal(pj.duration),
                 startTime: intVal(pj.start_time),
-                sessionId: sid,
+                sessionId: ownSid,
+                shared: isShared,
                 mediaId: midInt,
                 title: cleanText(p.title),
                 subtitles: subs,
@@ -810,9 +874,7 @@ sub execute()
                 else if ch = 2
                     lbl = lbl + " · Estéreo"
                 end if
-                idxVal = i
-                if a.index <> invalid then idxVal = intVal(a.index)
-                audios.Push({ index: idxVal, language: lng, langCode: iso3Lang(a.language_code), codec: LCase(asStr(a.codec)), title: lbl })
+                audios.Push({ index: i, language: lng, langCode: iso3Lang(a.language_code), codec: LCase(asStr(a.codec)), title: lbl })
             end for
         end if
         m.top.response = { ok: res.ok, action: act, mediaId: midInt, audioTracks: audios }

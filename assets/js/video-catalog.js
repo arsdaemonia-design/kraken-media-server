@@ -186,6 +186,13 @@ window.getPreferredVideoTitle = function (item, fallbackTitle) {
     return src.tmdb_title || src.tmdb_title_en || fallbackTitle || src.clean_title || src.title || '';
 };
 
+/** Separa el año final entre paréntesis para no mostrarlo dos veces: "Título (2020)" → { title, year }. */
+window.splitTitleYear = function (raw) {
+    const text = String(raw || '').trim();
+    const m = text.match(/^(.+?)\s*[\(\[]((?:19|20)\d{2})[\)\]]\s*$/);
+    return m ? { title: m[1].trim(), year: m[2] } : { title: text, year: '' };
+};
+
 window.changeKrakenTitleLang = function (lang) {
     window.krakenTitleLang = ['es', 'en', 'orig'].includes(lang) ? lang : 'es';
     try { localStorage.setItem('kraken_title_lang', window.krakenTitleLang); } catch (_) {}
@@ -539,7 +546,7 @@ function groupMoviesIntoCollections(shows) {
                 count: grp.items.length,
                 items: grp.items.map(it => it.sample || it),
                 sample: first,
-                poster: grp.poster || first.tmdb_poster,
+                poster: grp.poster || grp.items.map(it => (it.sample || it).tmdb_poster).find(Boolean) || '',
                 yearRange: yearRange,
                 vote_average: avgVote,
                 genre: mergedGenres || first.genre,
@@ -1356,9 +1363,9 @@ window.appendVideoSmartMixesRow = function (container, uniqueShows) {
                         </span>
                         <span class="text-[10px] font-black px-2 py-0.5 rounded-md bg-black/75 text-zinc-200 border border-white/15">${mix.items.length}</span>
                     </div>
-                    <div class="pr-8">
+                    <div class="pr-9 md:pr-0 md:group-hover:pr-9 min-w-0">
                         <div class="text-[9px] font-bold uppercase tracking-wider text-emerald-300/90 mb-0.5">${escapeHtml(subKind)}</div>
-                        <div class="text-xs sm:text-sm font-black text-white leading-tight line-clamp-2 drop-shadow">${escapeHtml(mix.fullLabel || mix.label)}</div>
+                        <div class="text-xs sm:text-sm font-black text-white leading-tight line-clamp-3 break-words drop-shadow">${escapeHtml(mix.fullLabel || mix.label)}</div>
                     </div>
                 </button>
                 <button type="button" onclick="event.stopPropagation(); playCineMixMarathon(this.dataset.mixId)" data-mix-id="${escapeHtml(mix.id)}"
@@ -1455,7 +1462,7 @@ function appendNetflixHero(container, heroItem) {
         <div class="absolute inset-0 bg-gradient-to-r from-[#09090b]/95 via-[#09090b]/55 to-transparent"></div>
         <div class="relative z-10 pt-20 sm:pt-28 md:pt-32 px-4 pb-5 sm:px-6 sm:pb-6 md:px-9 md:pb-8 w-full lg:w-3/4 flex flex-col justify-end">
             <div class="flex items-center gap-2 mb-1.5"><div class="w-1 h-3 bg-emerald-500 rounded"></div><div class="text-[10px] md:text-xs font-black text-emerald-300/90 tracking-[0.18em] uppercase">${escapeHtml(eyebrowText)}</div></div>
-            <h2 class="text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-black text-white leading-[1.08] drop-shadow-xl mb-2 line-clamp-2">${escapeHtml(heroItem.name || heroItem.title || '')}</h2>
+            <h2 class="text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-black text-white leading-[1.08] drop-shadow-xl mb-2 line-clamp-2">${escapeHtml(window.splitTitleYear(heroItem.name || heroItem.title || '').title)}</h2>
         </div>
     </div>`;
 
@@ -2486,7 +2493,7 @@ function renderVideoPathHeader(container, shouldForceVideoList) {
     if (currentPath !== "") {
         const parts = currentPath.split('/').filter(p => p);
         const isShowDetailPath = parts.length >= 3;
-        const simpleTitle = parts[parts.length - 1] || "Mis Series y Videos";
+        const simpleTitle = folderDisplayName(parts[parts.length - 1]) || "Mis Series y Videos";
 
         const titleDesktop = document.getElementById('lib-title-desktop');
         const titleMobile = document.getElementById('lib-title-mobile');
@@ -2495,9 +2502,9 @@ function renderVideoPathHeader(container, shouldForceVideoList) {
 
         if (shouldForceVideoList || isShowDetailPath) {
             container.innerHTML += `
-        <div onclick="navigateUp()" class="w-full bg-[#121212] p-3 rounded-xl hover:bg-[#1e1e1e] transition cursor-pointer group flex items-center justify-center border-2 border-dashed border-white/10 hover:border-emerald-500/50 mb-2">
-            <i class="fa-solid fa-reply text-emerald-500 group-hover:text-emerald-400 mr-2 transition"></i>
-            <span class="text-xs font-bold text-emerald-400 group-hover:text-white">Subir un nivel</span>
+        <div onclick="navigateUp()" class="w-max bg-white/5 px-4 py-2 rounded-full hover:bg-white/10 transition cursor-pointer group flex items-center border border-white/10 hover:border-emerald-500/50 mb-2 tv-focusable">
+            <i class="fa-solid fa-arrow-left text-xs text-emerald-400 mr-2"></i>
+            <span class="text-xs font-bold text-emerald-400 group-hover:text-white">Volver</span>
         </div>`;
         } else {
             container.innerHTML += `
@@ -2512,6 +2519,12 @@ function renderVideoPathHeader(container, shouldForceVideoList) {
         if (titleDesktop) titleDesktop.innerText = "Mis Series y Videos";
         if (titleMobile) titleMobile.innerText = "Mis Series y Videos";
     }
+}
+
+/** Nombre de carpeta para mostrar: "Gumball", no "Gumball (tmdb-37606)". */
+function folderDisplayName(name) {
+    const raw = String(name || '');
+    return raw.replace(/\s*[\(\[\{]?tmdb[-_=]?\d+[\)\]\}]?/gi, '').trim() || raw;
 }
 
 /**
@@ -2531,7 +2544,7 @@ function renderVideoDetailHeroAndSeasonControls(container, filtered) {
         (a.path || a.title || '').localeCompare(b.path || b.title || '', undefined, { numeric: true, sensitivity: 'base' })
     );
     const firstEpisodePath = sortedShowFiles[0]?.path || '';
-    const showTitle = navParts[2];
+    const showTitle = folderDisplayName(navParts[2]);
     const categoryName = navParts[1] || window.netflixActiveCategory || 'Video';
     const heroSource = showFiles.find(f => f.rating === 1) || showFiles.find(f => f.tmdb_poster || f.tmdb_backdrop) || sortedShowFiles[0];
     const normUrl = (typeof window.normalizeMediaImageUrl === 'function') ? window.normalizeMediaImageUrl : null;
@@ -2637,19 +2650,6 @@ function renderVideoDetailHeroAndSeasonControls(container, filtered) {
             <i class="fa-solid fa-play"></i> Reproducir Película
         </button>`
         : '';
-    const wlInfo = (typeof window.getWatchlistKeyForItem === 'function')
-        ? window.getWatchlistKeyForItem(detailHeroItem)
-        : { key: detailHeroItem.path.replace(/\/+$/, ''), path: heroSource.path };
-    const inWlDetail = Boolean(heroSource.in_watchlist || showFiles.some(sf => sf.in_watchlist));
-    const detailWatchlistBtn = `
-        <button type="button" onclick="toggleVideoWatchlist(this.dataset.watchlistKey, this.dataset.watchlistPath, this)"
-            data-watchlist-key="${escapeHtml(wlInfo.key)}" data-watchlist-path="${escapeHtml(wlInfo.path)}" data-wl-active="${inWlDetail ? '1' : '0'}"
-            class="px-4 py-2 rounded-full text-xs md:text-sm font-bold border transition flex items-center gap-2 ${inWlDetail ? 'bg-amber-500/20 border-amber-400/50 text-amber-300' : 'bg-white/10 hover:bg-white/20 border-white/15 text-white'}">
-            <i class="fa-${inWlDetail ? 'solid' : 'regular'} fa-bookmark"></i>
-            <span data-wl-label>${inWlDetail ? 'En Por ver' : 'Por ver'}</span>
-        </button>
-    `;
-
     const detailShareBtn = isMovieDetail
         ? `<button type="button" onclick="if(typeof openShareModal==='function') openShareModal(this.dataset.sharePath)"
             data-share-path="${escapeHtml(heroSource.path)}"
@@ -2663,7 +2663,7 @@ function renderVideoDetailHeroAndSeasonControls(container, filtered) {
         <div class="w-full flex items-center justify-between gap-2 px-2 md:px-0 mt-1 mb-4 overflow-x-auto no-scrollbar">
             <div class="flex items-center gap-3 flex-wrap">
                 ${primaryDetailBtn}
-                ${detailWatchlistBtn}
+                
                 ${detailShareBtn}
                 ${seasonSelect}
             </div>

@@ -749,6 +749,9 @@ function renderFolderView(targetPath = '') {
             document.querySelectorAll('.sidebar-link').forEach(el => el.classList.remove('active'));
             document.getElementById('nav-folders')?.classList.add('active');
 
+            // Al entrar al explorador desde otra vista, la búsqueda anterior filtraría las carpetas sin que se note.
+            if (currentView !== 'folders') window.krkResetSearchInputs();
+            window.krkBeginView();
             currentView = 'folders';
             currentExplorerPath = targetPath;
 
@@ -812,7 +815,7 @@ function renderFolderView(targetPath = '') {
                 }
             });
 
-            // Guardamos los archivos visibles para el botón "Play" y "Select All"
+            // Guardamos los archivos visibles para el botón "Play" y "Seleccionar todo"
             window.currentVisibleFiles = filesHere;
 
             // 5. GENERAR HTML (Breadcrumbs + Carpetas + Archivos)

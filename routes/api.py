@@ -1,7 +1,9 @@
 from flask import Blueprint, render_template, request, jsonify, send_file, render_template_string, Response, send_from_directory
 import os, time, json, shutil, subprocess, sys, threading, urllib.parse, re, copy, secrets, socket, ipaddress, ctypes
+import hmac
 import io
 import logging
+import tempfile
 from collections import deque
 from functools import wraps
 import requests
@@ -239,6 +241,50 @@ def _verify_master_pin_with_ratelimit(candidate_pin):
         return (True, None)
     _record_failed_attempt(ip)
     return (False, None)
+
+
+def _master_pin_error(candidate_pin):
+    """None si el PIN maestro es correcto; si no, la respuesta de error lista para devolver (con límite de intentos)."""
+    ok_pin, locked_sec = _verify_master_pin_with_ratelimit(candidate_pin)
+    if locked_sec:
+        return jsonify({'error': f'Demasiados intentos de PIN. Espera {locked_sec}s', 'retry_after': locked_sec}), 429
+    if not ok_pin:
+        return jsonify({'error': 'PIN incorrecto'}), 401
+    return None
+
+
+_HEADER_PIN_FAILS = {}
+_HEADER_PIN_LOCK = threading.Lock()
+
+
+def _check_header_master_pin(candidate_pin):
+    """
+    Valida el PIN que TVs y reproductores adjuntan en cada petición.
+    Cuenta solo PIN malos distintos: una TV con el PIN viejo guardado no bloquea su IP,
+    pero quien prueba combinaciones sí queda bloqueado. Usa un contador aparte del de login.
+    """
+    import hashlib as _hashlib
+    import hmac as _hmac
+    pin_str = str(candidate_pin or '').strip()
+    if not pin_str:
+        return False
+    bucket = f"pinhdr:{_get_client_ip()}"
+    with _HEADER_PIN_LOCK:
+        if _check_rate_limit(bucket).get('locked'):
+            return False
+        expected = str(get_master_pin() or '').strip()
+        if expected and _hmac.compare_digest(pin_str.encode('utf-8'), expected.encode('utf-8')):
+            return True
+        now = time.time()
+        if len(_HEADER_PIN_FAILS) > 2000:
+            for old_key in [k for k, v in _HEADER_PIN_FAILS.items() if now - max(v.values(), default=0) > 3600]:
+                _HEADER_PIN_FAILS.pop(old_key, None)
+        seen = _HEADER_PIN_FAILS.setdefault(bucket, {})
+        digest = _hashlib.sha256(pin_str.encode('utf-8')).hexdigest()[:16]
+        if digest not in seen or now - seen[digest] > 3600:
+            _record_failed_attempt(bucket)
+        seen[digest] = now
+        return False
 
 
 _KEEPAWAKE_STARTED = False
@@ -493,6 +539,61 @@ def clear_error_logs():
     return jsonify({"ok": True})
 
 import hashlib
+def _forget_download_history(rel_paths=None, ids=None):
+    """Quita del historial de descargas los archivos borrados (o las entradas pedidas por id)."""
+    ids = {str(i) for i in (ids or [])}
+    targets = {str(p or '').replace('\\', '/').strip('/').lower() for p in (rel_paths or [])}
+    names = {}
+    for t in targets:
+        names.setdefault(os.path.basename(t), []).append(t)
+    with _HISTORY_LOCK:
+        h = load_json(HISTORY_FILE)
+        doomed = []
+        for uid, entry in h.items():
+            entry = entry if isinstance(entry, dict) else {}
+            fname = str(entry.get('filename') or '').lower()
+            if uid in ids:
+                doomed.append(uid)
+            elif fname and fname in names:
+                folder = str(entry.get('folder') or '').replace('\\', '/').strip('/').lower()
+                # Las entradas antiguas no guardaban carpeta
+                if 'folder' not in entry or (f"{folder}/{fname}" if folder else fname) in names[fname]:
+                    doomed.append(uid)
+        for uid in doomed:
+            del h[uid]
+        if doomed:
+            save_json(HISTORY_FILE, h)
+    return len(doomed)
+
+
+def _like_children(folder):
+    """Patrón LIKE (con ESCAPE '!') de lo que hay dentro de una carpeta: '_' y '%' son letras, no comodines."""
+    return str(folder).replace('!', '!!').replace('%', '!%').replace('_', '!_') + '/%'
+
+
+def _previous_download(history, uid, url, folder_rel, ext):
+    """Archivo que ya se bajó de este mismo origen a esta misma carpeta y sigue existiendo."""
+    entries = [history.get(uid)] if uid in history else []
+    if url:
+        entries += [e for e in history.values() if isinstance(e, dict) and e.get('url') == url]
+    want_folder = str(folder_rel or '').replace('\\', '/').strip('/')
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        fname = str(entry.get('filename') or '')
+        if not fname.lower().endswith(f'.{ext}'):
+            continue
+        if str(entry.get('folder') or '').replace('\\', '/').strip('/') != want_folder:
+            continue
+        full = os.path.join(config.DOWNLOAD_FOLDER, want_folder, fname)
+        if os.path.isfile(full):
+            return full
+    return None
+
+
+_HISTORY_LOCK = threading.RLock()
+
+
 def make_uid(info):
     base = f"{info.get('extractor','')}|{info.get('webpage_url','')}|{info.get('title','')}"
     return hashlib.sha1(base.encode('utf-8')).hexdigest()
@@ -989,8 +1090,8 @@ def delete_folder_batch():
                 conn = get_db()
                 c = conn.cursor()
                 c.execute(
-                    "DELETE FROM media WHERE full_folder = ? OR full_folder LIKE ? OR rel_path LIKE ?",
-                    (norm_folder, f"{norm_folder}/%", f"{norm_folder}/%"),
+                    "DELETE FROM media WHERE full_folder = ? OR full_folder LIKE ? ESCAPE '!' OR rel_path LIKE ? ESCAPE '!'",
+                    (norm_folder, _like_children(norm_folder), _like_children(norm_folder)),
                 )
                 conn.commit()
                 conn.close()
@@ -1520,10 +1621,27 @@ def manifest():
 
 @api_bp.route('/historial')
 def historial():
-    limit = int(request.args.get('limit', 200))
+    ok, err = _require_authenticated_or_local()
+    if not ok:
+        return err
+    try:
+        limit = max(1, min(5000, int(request.args.get('limit', 200))))
+    except (TypeError, ValueError):
+        return jsonify({'error': 'limit inválido'}), 400
     h = load_json(HISTORY_FILE)
     items = list(h.items())[-limit:]
     return jsonify(dict(items))
+
+
+@api_bp.route('/borrar_historial', methods=['POST'])
+def borrar_historial():
+    data = request.get_json(silent=True) or {}
+    ok, err = _require_admin_or_local(data)
+    if not ok:
+        return err
+    if not data.get('id'):
+        return jsonify({'error': 'id requerido'}), 400
+    return jsonify({'ok': True, 'removed': _forget_download_history(ids=[data['id']])})
 
 @api_bp.route('/playlist/remove_item', methods=['POST'])
 def remove_playlist_item():
@@ -1677,6 +1795,9 @@ def log_play():
 
 @api_bp.route('/api/stats')
 def get_stats():
+    ok, err = _require_authenticated_or_local()
+    if not ok:
+        return err
     conn = None
     try:
         conn = get_db()
@@ -1873,8 +1994,8 @@ def borrar_masivo():
     if not ok_pin:
         return jsonify({'error': 'PIN incorrecto'}), 401
     deleted_count = 0
-    history_modified = False
-    
+    deleted_paths = []
+
     conn = None
     try:
         conn = get_db()
@@ -1891,14 +2012,17 @@ def borrar_masivo():
             base = os.path.splitext(os.path.basename(norm_rel))[0]
             if os.path.exists(full_path):
                 os.remove(full_path); deleted_count += 1
-                for ext in ['.jpg', '.webp', '.png']:
-                    thumb = os.path.join(THUMBNAILS_FOLDER, base + ext)
-                    if os.path.exists(thumb): os.remove(thumb)
-                
-                fname = os.path.basename(norm_rel)
-                c.execute("DELETE FROM downloads_history WHERE filename = ?", (fname,))
-                if c.rowcount > 0: history_modified = True
-                
+                deleted_paths.append(norm_rel)
+                if _flat_thumb_belongs_to(norm_rel, conn):
+                    for ext in ['.jpg', '.webp', '.png']:
+                        thumb = os.path.join(THUMBNAILS_FOLDER, base + ext)
+                        if os.path.exists(thumb): os.remove(thumb)
+
+                try:
+                    c.execute("DELETE FROM downloads_history WHERE filename = ?", (os.path.basename(norm_rel),))
+                except Exception:
+                    pass
+
                 c.execute("DELETE FROM media WHERE rel_path = ? OR rel_path = ?", (norm_rel, norm_rel.replace('/', '\\')))
                 try:
                     c.execute(f"DELETE FROM playlist_items WHERE {pi_col} = ? OR {pi_col} = ?", (norm_rel, norm_rel.replace('/', '\\')))
@@ -1908,11 +2032,17 @@ def borrar_masivo():
                     c.execute("DELETE FROM play_history WHERE media_path = ? OR track_path = ?", (norm_rel, norm_rel))
                 except Exception:
                     pass
+                try:
+                    c.execute("DELETE FROM user_favorites WHERE media_path = ?", (norm_rel,))
+                except Exception:
+                    pass
 
         conn.commit()
     finally:
         if conn:
             conn.close()
+    if deleted_paths:
+        _forget_download_history(rel_paths=deleted_paths)
     try:
         import services.library as _lib_mod
         _lib_mod.BIB_CACHE = None
@@ -1951,6 +2081,12 @@ def mover_archivo():
 
         dst = validar_path(rel_dst, base=base_root)
 
+        if src.exists() and dst.exists():
+            # rename() reemplaza en silencio: nunca destruir un archivo que ya está en el destino
+            if os.path.samefile(src, dst):
+                return jsonify({'error': 'El archivo ya está en esa carpeta'}), 409
+            return jsonify({'error': f'Ya existe "{filename}" en la carpeta destino. No se movió nada.'}), 409
+
         # Crear carpeta destino si no existe
         dst.parent.mkdir(parents=True, exist_ok=True)
 
@@ -1983,6 +2119,13 @@ def mover_archivo():
                         (new_rel, new_rel, norm_src, norm_src),
                     )
                 except Exception:
+                    pass
+                try:
+                    c.execute(
+                        "UPDATE OR REPLACE user_favorites SET media_path = ? WHERE media_path = ? OR media_path = ?",
+                        (new_rel, norm_src, norm_src.replace('/', '\\')),
+                    )
+                except sqlite3.OperationalError:
                     pass
 
                 conn.commit()
@@ -2061,38 +2204,51 @@ def update_cover():
         thumbs_root = Path(THUMBNAILS_FOLDER).resolve()
         thumbs_root.mkdir(parents=True, exist_ok=True)
         media_root = Path(config.DOWNLOAD_FOLDER).resolve()
-        square_jpeg = None
         try:
             with Image.open(io.BytesIO(img_data)) as img:
-                square_jpeg = _normalize_square_cover_jpeg(img, max_size=500)
+                img.load()
+                square_jpeg = _normalize_square_cover_jpeg(img, max_size=1080)
+                buf_full = io.BytesIO()
+                full_img = img.convert('RGB')
+                full_img.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+                full_img.save(buf_full, format='JPEG', quality=88, optimize=True)
+                full_jpeg = buf_full.getvalue()
         except Exception:
-            square_jpeg = None
+            return jsonify({"error": "Lo descargado no es una imagen válida"}), 400
         count = 0
+        failed = []
         for rel_path in paths:
             norm_rel = str(rel_path or '').replace('\\', '/').lstrip('/')
             base = os.path.splitext(os.path.basename(norm_rel))[0]
             if not base:
                 continue
             ext = os.path.splitext(norm_rel)[1].lower()
-            if ext in {'.mp3', '.m4a', '.flac', '.aac'}:
-                audio_bytes = square_jpeg or img_data
-                try:
-                    full_audio = str(validar_path(norm_rel, base=media_root))
-                    if os.path.isfile(full_audio):
-                        _embed_cover_jpeg_into_audio(full_audio, audio_bytes)
-                except Exception:
-                    pass
+            try:
+                full_media = str(validar_path(norm_rel, base=media_root))
+            except ValueError:
+                failed.append({'path': norm_rel, 'error': 'Ruta inválida'})
+                continue
+            if not os.path.isfile(full_media):
+                failed.append({'path': norm_rel, 'error': 'El archivo no existe'})
+                continue
+            if ext in {'.mp3', '.m4a', '.flac', '.aac', '.wav', '.ogg', '.opus'}:
+                audio_bytes = square_jpeg or full_jpeg
+                embedded = _embed_cover_jpeg_into_audio(full_media, audio_bytes)
                 _write_cached_audio_cover(norm_rel, audio_bytes)
+                if not embedded and ext in {'.mp3', '.m4a', '.flac', '.aac'}:
+                    failed.append({'path': norm_rel, 'error': 'Se guardó en Kraken, pero no dentro del archivo (¿solo lectura?)'})
                 count += 1
                 continue
-            try:
-                thumb_path = str(validar_path(base + '.jpg', base=thumbs_root))
-            except ValueError:
-                continue
-            with open(thumb_path, 'wb') as f:
-                f.write(img_data)
+            # Video: una imagen por ruta, no por nombre (S01E01 se repite en muchas series)
+            frame_dir = thumbs_root / 'video_frames'
+            frame_dir.mkdir(parents=True, exist_ok=True)
+            frame_hash = hashlib.md5(norm_rel.lower().encode('utf-8', errors='ignore')).hexdigest()
+            with open(frame_dir / f"{frame_hash}.jpg", 'wb') as f:
+                f.write(full_jpeg)
             count += 1
-        return jsonify({"ok": True, "count": count})
+        if not count:
+            return jsonify({"error": failed[0]['error'] if failed else "No se cambió ninguna carátula", "count": 0, "failed": failed}), 400
+        return jsonify({"ok": True, "count": count, "failed": failed})
     except Exception as e:
         return jsonify({"error": str(e)})
 
@@ -2116,6 +2272,8 @@ def update_tags():
         # 1. ACTUALIZAR ARCHIVOS FÃSICOS (Tu cÃ³digo original)
         base_root = Path(config.DOWNLOAD_FOLDER).resolve()
         valid_rel_paths = []
+        saved_in_file = set()
+        failed = []
         for raw_rel in rel_paths:
             rel_path = str(raw_rel or '').strip().replace('\\', '/').lstrip('/')
             if not rel_path:
@@ -2123,9 +2281,12 @@ def update_tags():
             try:
                 full_path = str(validar_path(rel_path, base=base_root))
             except ValueError:
+                failed.append({'path': rel_path, 'error': 'Ruta inválida'})
+                continue
+            if not os.path.exists(full_path):
+                failed.append({'path': rel_path, 'error': 'El archivo no existe'})
                 continue
             valid_rel_paths.append(rel_path)
-            if not os.path.exists(full_path): continue
             
             try:
                 if rel_path.lower().endswith('.mp3'):
@@ -2135,6 +2296,7 @@ def update_tags():
                     if 'album' in data: audio['album'] = data['album']
                     if 'genre' in data: audio['genre'] = data['genre']
                     audio.save()
+                    saved_in_file.add(rel_path)
                 elif rel_path.lower().endswith(('.m4a', '.mp4')):
                     audio = MP4(full_path)
                     if 'title' in data: audio['\xa9nam'] = data['title']
@@ -2142,8 +2304,10 @@ def update_tags():
                     if 'album' in data: audio['\xa9alb'] = data['album']
                     if 'genre' in data: audio['\xa9gen'] = data['genre']
                     audio.save()
+                    saved_in_file.add(rel_path)
             except Exception as e:
                 print(f"Error editando {rel_path}: {e}")
+                failed.append({'path': rel_path, 'error': 'Se guardó en Kraken, pero no dentro del archivo (¿solo lectura?)'})
 
         conn = None
         try:
@@ -2160,6 +2324,9 @@ def update_tags():
                 if 'genre' in data: updates.append("genre = ?"); params.append(data['genre'])
                 
                 if updates:
+                    if rel_path not in saved_in_file and rel_path.lower().endswith(('.wav', '.mp3', '.m4a')):
+                        # El archivo no guarda la edición (WAV, solo lectura): sin candado el próximo escaneo la borraría
+                        updates.append("metadata_locked = 1")
                     params.extend([rel_path, rel_path.replace('/', '\\')])
                     query = f"UPDATE media SET {', '.join(updates)} WHERE rel_path = ? OR rel_path = ?"
                     c.execute(query, params)
@@ -2172,7 +2339,9 @@ def update_tags():
             if conn:
                 conn.close()
 
-        return jsonify({"ok": True})
+        if not updated_count and not saved_in_file:
+            return jsonify({"error": failed[0]['error'] if failed else 'Ese archivo no está en la biblioteca', "failed": failed}), 400
+        return jsonify({"ok": True, "count": updated_count, "failed": failed})
     except Exception as e: 
         print(f"Error fatal: {e}")
         return jsonify({"error": str(e)})
@@ -2388,6 +2557,61 @@ def delete_playlist():
 
 # Caché en memoria de rutas sin carátula para no reabrir el archivo de audio en cada scroll
 _NO_COVER_CACHE = set()
+# Videos de los que FFmpeg no pudo sacar imagen: {ruta: (tamaño, mtime, reintentar_desde)}
+_FAILED_FRAME_CACHE = {}
+_FAILED_FRAME_TTL = 900
+
+
+def _flat_thumb_belongs_to(rel_path, conn=None):
+    """
+    Las miniaturas antiguas se guardan como <nombre>.jpg, sin carpeta. Solo valen para `rel_path`
+    si ningún otro archivo de la biblioteca se llama igual (S01E01.mkv se repite en muchas series).
+    """
+    base = os.path.splitext(os.path.basename(str(rel_path or '').replace('\\', '/')))[0]
+    own = conn is None
+    try:
+        if own:
+            conn = get_db()
+        like = base.replace('!', '!!').replace('%', '!%').replace('_', '!_') + '.%'
+        rows = conn.execute("SELECT rel_path FROM media WHERE filename LIKE ? ESCAPE '!'", (like,)).fetchall()
+        same = {
+            str(r[0] or '').replace('\\', '/').lower() for r in rows
+            if os.path.splitext(os.path.basename(str(r[0] or '').replace('\\', '/')))[0].lower() == base.lower()
+        }
+        same.discard(str(rel_path or '').replace('\\', '/').strip('/').lower())
+        return not same
+    except Exception:
+        return True
+    finally:
+        if own and conn:
+            conn.close()
+
+
+def _poster_for_folder_name(folder_name):
+    """Póster guardado de la carpeta (serie/película) que se llama exactamente así, o None."""
+    name = str(folder_name or '').strip()
+    if len(name) < 2:
+        return None
+    conn = None
+    try:
+        conn = get_db()
+        like = '%/' + name.replace('!', '!!').replace('%', '!%').replace('_', '!_') + '/%'
+        row = conn.execute(
+            """SELECT tmdb_poster FROM media
+               WHERE media_type = 'video' AND COALESCE(tmdb_poster, '') != '' AND ('/' || rel_path) LIKE ? ESCAPE '!'
+               GROUP BY tmdb_poster ORDER BY COUNT(*) DESC LIMIT 1""",
+            (like,),
+        ).fetchone()
+    except Exception:
+        return None
+    finally:
+        if conn:
+            conn.close()
+    fname = os.path.basename(str(row[0])) if row else ''
+    full = os.path.join(THUMBNAILS_FOLDER, fname) if fname else ''
+    return full if full and os.path.isfile(full) else None
+
+
 _FFMPEG_THUMB_SEM = threading.BoundedSemaphore(4)
 
 @api_bp.route('/static/default_cover.jpg')
@@ -2430,6 +2654,7 @@ def caratula(filename):
 
     decoded = unquote(filename).lstrip('/\\')
     want_frame = request.args.get('frame') == '1'
+    want_large = request.args.get('size') == 'lg'  # portada de audio a 1080 px (tarjetas y pantalla completa)
     decoded_slash = decoded.replace('\\', '/')
     norm_rel = decoded_slash.lstrip('/').lower()
     basename = os.path.basename(decoded_slash)
@@ -2457,45 +2682,57 @@ def caratula(filename):
         audio_cache_dir = os.path.join(THUMBNAILS_FOLDER, 'audio_cache')
         path_hash = hashlib.md5(norm_rel.encode('utf-8', errors='ignore')).hexdigest()
         cached_audio_thumb = os.path.join(audio_cache_dir, f"{path_hash}.jpg")
-        if os.path.isfile(cached_audio_thumb):
+        cached_audio_large = os.path.join(audio_cache_dir, f"{path_hash}_lg.jpg")
+        if want_large and os.path.isfile(cached_audio_large):
+            return _serve_cached_img(cached_audio_large)
+        if not want_large and os.path.isfile(cached_audio_thumb):
             return _serve_cached_img(cached_audio_thumb)
 
         # Fallback: intentar con variaciones del nombre ((tmdb-ID) / [tmdb-ID] / {tmdb-ID} vs _ID)
         tmdb_match = re.search(r'[\(\[\{]tmdb[-_]?(\d+)[\)\]\}]', name_no_ext, re.IGNORECASE)
         if tmdb_match and os.path.isdir(THUMBNAILS_FOLDER):
-            tmdb_id = tmdb_match.group(1)
+            # ID completo: 'tmdb-12' no debe aceptar 'Otra_1234.jpg'
+            id_re = re.compile(rf"(?<!\d){int(tmdb_match.group(1))}(?!\d)")
             for f in os.listdir(THUMBNAILS_FOLDER):
                 if utils.is_ignored_os_entry(f):
                     continue
-                if tmdb_id in f and f.lower().endswith(('.jpg', '.jpeg', '.png', '.webp')):
+                if id_re.search(f) and f.lower().endswith(('.jpg', '.jpeg', '.png', '.webp')):
                     fallback_path = os.path.join(THUMBNAILS_FOLDER, f)
                     if os.path.isfile(fallback_path):
                         return _serve_cached_img(fallback_path)
 
         # Fallback para pósters de series sin "(tmdb-ID)" en la carpeta (<Serie>.jpg -> <Serie>_<id>.jpg)
         if basename.lower().endswith(('.jpg', '.jpeg', '.png', '.webp')) and name_no_ext and os.path.isdir(THUMBNAILS_FOLDER):
+            folder_poster = _poster_for_folder_name(name_no_ext)
+            if folder_poster:
+                return _serve_cached_img(folder_poster)
             clean_prefix = re.sub(r'\s*[\(\[\{]?tmdb[-_]?\d+[\)\]\}]?', '', name_no_ext, flags=re.IGNORECASE).strip()
-            clean_no_year = re.sub(r'\s*[\(\[](?:19|20)\d{2}[\)\]]$', '', clean_prefix).strip()
             prefix_candidates = []
-            for cand in (clean_prefix, clean_no_year, utils.sanitize_name(clean_prefix), utils.sanitize_name(clean_no_year)):
+            for cand in (clean_prefix, utils.sanitize_name(clean_prefix)):
                 c_low = (cand or '').strip().lower()
                 if c_low and len(c_low) >= 2 and c_low not in prefix_candidates:
                     prefix_candidates.append(c_low)
             if prefix_candidates:
+                matches = []
                 for f in os.listdir(THUMBNAILS_FOLDER):
                     if utils.is_ignored_os_entry(f):
                         continue
                     fl = f.lower()
                     if not fl.endswith(('.jpg', '.jpeg', '.png', '.webp')):
                         continue
-                    if any(fl.startswith(f"{cp}_") or fl == f"{cp}.jpg" or fl == f"{cp}.jpeg" or fl == f"{cp}.png" or fl == f"{cp}.webp" for cp in prefix_candidates):
+                    stem = os.path.splitext(fl)[0]
+                    if any(stem == cp or re.fullmatch(re.escape(cp) + r'_\d+', stem) for cp in prefix_candidates):
                         fallback_path = os.path.join(THUMBNAILS_FOLDER, f)
                         if os.path.isfile(fallback_path):
-                            return _serve_cached_img(fallback_path)
+                            matches.append(fallback_path)
+                # Si dos títulos se llaman igual no se puede saber cuál es: mejor ninguno que uno equivocado
+                if len(matches) == 1:
+                    return _serve_cached_img(matches[0])
     else:
         audio_cache_dir = os.path.join(THUMBNAILS_FOLDER, 'audio_cache')
         path_hash = hashlib.md5(norm_rel.encode('utf-8', errors='ignore')).hexdigest()
         cached_audio_thumb = os.path.join(audio_cache_dir, f"{path_hash}.jpg")
+        cached_audio_large = os.path.join(audio_cache_dir, f"{path_hash}_lg.jpg")
 
     try:
         path = validar_path(decoded)
@@ -2513,18 +2750,19 @@ def caratula(filename):
     if not want_frame:
         for ext in ['.jpg', '.webp', '.png']:
             thumb = os.path.join(THUMBNAILS_FOLDER, base + ext)
-            if os.path.isfile(thumb):
+            if os.path.isfile(thumb) and _flat_thumb_belongs_to(norm_rel):
                 return _serve_cached_img(thumb)
 
     # Helper para redimensionar y guardar carátula de audio en audio_cache
     def _cache_and_serve_audio_cover(raw_bytes, mime_fallback='image/jpeg'):
         try:
             os.makedirs(audio_cache_dir, exist_ok=True)
+            target, side = (cached_audio_large, 1080) if want_large else (cached_audio_thumb, 360)
             with Image.open(io.BytesIO(raw_bytes)) as img:
                 img = img.convert('RGB')
-                img.thumbnail((360, 360), Image.Resampling.LANCZOS)
-                img.save(cached_audio_thumb, format='JPEG', quality=82, optimize=True)
-            return _serve_cached_img(cached_audio_thumb)
+                img.thumbnail((side, side), Image.Resampling.LANCZOS)
+                img.save(target, format='JPEG', quality=85 if want_large else 82, optimize=True)
+            return _serve_cached_img(target)
         except Exception:
             resp = Response(raw_bytes, mimetype=mime_fallback)
             resp.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
@@ -2569,6 +2807,10 @@ def caratula(filename):
         except Exception as e:
             print(f"Error leyendo carátula embebida: {e}")
 
+        # Portada puesta a mano que no cabe en el archivo (WAV, solo lectura): solo existe la de 360
+        if want_large and os.path.isfile(cached_audio_thumb):
+            return _serve_cached_img(cached_audio_thumb)
+
         # No envenenar _NO_COVER_CACHE cuando hubo error de E/S o disco dormido
         if not disk_io_failed and len(_NO_COVER_CACHE) < 25000:
             _NO_COVER_CACHE.add(norm_rel)
@@ -2578,7 +2820,19 @@ def caratula(filename):
 
     # 3️⃣ Fallback para VIDEO: generar frame thumbnail único con FFmpeg en video_frames/
     VIDEO_EXTS = ('.mp4', '.mkv', '.avi', '.webm', '.mov', '.flv', '.wmv', '.m4v')
+    def _no_frame(retry_soon=False):
+        resp = Response(b'No image', status=404, mimetype='text/plain')
+        resp.headers['Cache-Control'] = 'no-store, max-age=0' if retry_soon else 'public, max-age=300'
+        return resp
+
     if decoded.lower().endswith(VIDEO_EXTS):
+        try:
+            st = os.stat(str(path))
+        except OSError:
+            return _no_frame(retry_soon=True)  # borrado o disco dormido: no lanzar FFmpeg
+        failed = _FAILED_FRAME_CACHE.get(norm_rel)
+        if failed and failed[:2] == (st.st_size, st.st_mtime) and time.time() < failed[2]:
+            return _no_frame()
         tmp_frame_path = os.path.join(
             frame_dir,
             f"{hashlib.md5(norm_rel.encode('utf-8', errors='ignore')).hexdigest()}.tmp.{os.getpid()}.{threading.get_ident()}.jpg"
@@ -2599,6 +2853,12 @@ def caratula(filename):
             ]
             kwargs = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {}
             with _FFMPEG_THUMB_SEM:
+                # Otra petición pudo generarla (o fallar) mientras esta esperaba turno
+                if os.path.isfile(video_frame_path):
+                    return _serve_cached_img(video_frame_path)
+                failed = _FAILED_FRAME_CACHE.get(norm_rel)
+                if failed and failed[:2] == (st.st_size, st.st_mtime) and time.time() < failed[2]:
+                    return _no_frame()
                 subprocess.run(cmd_ffmpeg, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20, **kwargs)
 
                 # 2. Fallback: si falló (video < 45s o error), usar segundo 2
@@ -2613,6 +2873,10 @@ def caratula(filename):
                         tmp_frame_path
                     ]
                     subprocess.run(cmd_ffmpeg_fallback, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15, **kwargs)
+                if not os.path.exists(tmp_frame_path) or os.path.getsize(tmp_frame_path) == 0:
+                    if len(_FAILED_FRAME_CACHE) > 5000:
+                        _FAILED_FRAME_CACHE.clear()
+                    _FAILED_FRAME_CACHE[norm_rel] = (st.st_size, st.st_mtime, time.time() + _FAILED_FRAME_TTL)
 
             if os.path.isfile(tmp_frame_path) and os.path.getsize(tmp_frame_path) > 0:
                 os.replace(tmp_frame_path, video_frame_path)
@@ -2627,6 +2891,7 @@ def caratula(filename):
                     os.remove(tmp_frame_path)
                 except OSError:
                     pass
+            _FAILED_FRAME_CACHE[norm_rel] = (st.st_size, st.st_mtime, time.time() + _FAILED_FRAME_TTL)
             print(f"Error generando thumbnail de video con FFmpeg: {e}")
 
     resp = Response(b'No image', status=404, mimetype='text/plain')
@@ -2864,8 +3129,12 @@ def _write_cached_audio_cover(rel_path: str, jpeg_bytes: bytes):
         pass
     with open(dst, 'wb') as f:
         f.write(out_bytes)
+    try:
+        os.remove(os.path.join(audio_cache_dir, f"{path_hash}_lg.jpg"))  # la grande se rehace con la nueva
+    except OSError:
+        pass
     base = os.path.splitext(os.path.basename(rel_path.replace('\\', '/')))[0]
-    if base:
+    if base and _flat_thumb_belongs_to(norm_rel):
         for ext in ('.jpg', '.jpeg', '.webp', '.png'):
             legacy_flat = os.path.join(THUMBNAILS_FOLDER, f"{base}{ext}")
             if os.path.isfile(legacy_flat):
@@ -3249,29 +3518,74 @@ def list_download_folders():
     return jsonify({"ok": True, "folders": folders, "root": config.DOWNLOAD_FOLDER})
 
 
+_DOWNLOAD_START_LOCK = threading.Lock()
+_DOWNLOAD_WORK_PREFIX = '.kraken_dl_'
+
+
+def _purge_stale_download_dirs(download_dir, max_age_sec=86400):
+    """Borra carpetas de trabajo que dejó una descarga interrumpida (cierre o corte de luz)."""
+    try:
+        names = [n for n in os.listdir(download_dir) if n.startswith(_DOWNLOAD_WORK_PREFIX)]
+    except OSError:
+        return
+    for name in names:
+        full = os.path.join(download_dir, name)
+        try:
+            if os.path.isdir(full) and time.time() - os.path.getmtime(full) > max_age_sec:
+                shutil.rmtree(full, ignore_errors=True)
+        except OSError:
+            pass
+
+
 @api_bp.route('/descargar', methods=['POST'])
 def descargar():
     global stop_download
-    stop_download = False
-    state.stop_download = False
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        data = {}
 
     if not _has_valid_master_pin(data):
         return jsonify({"ok": False, "error": "PIN Maestro incorrecto o requerido para descargar."}), 401
+    if not isinstance(data.get('items') or [], list):
+        return jsonify({"ok": False, "error": "Lista de descargas inválida."}), 400
 
-    progress_status.update({
-        "active": True,
-        "completed_indices": [],
-        "failed_indices": [],
-        "failed_items": {},
-        "failed": False,
-        "cancelled": False,
-        "completed_at": 0,
-        "filename": "Preparando descarga...",
-        "details": "",
-        "percent": "0%",
-        "current_index": -1,
-    })
+    with _DOWNLOAD_START_LOCK:
+        if progress_status.get("active"):
+            return jsonify({"ok": False, "error": "Ya hay una descarga en curso. Espera a que termine o cancélala."}), 409
+        # Solo un trabajo aceptado limpia la cancelación anterior
+        stop_download = False
+        state.stop_download = False
+        progress_status.update({
+            "active": True,
+            "completed_indices": [],
+            "failed_indices": [],
+            "failed_items": {},
+            "failed": False,
+            "cancelled": False,
+            "completed_at": 0,
+            "filename": "Preparando descarga...",
+            "details": "",
+            "percent": "0%",
+            "current_index": -1,
+        })
+
+    # Todo se descarga aquí y solo el archivo terminado pasa a la biblioteca
+    work = {"dir": None}
+
+    def run_job():
+        try:
+            job()
+        except Exception as job_err:
+            print(f"❌ Error inesperado en la descarga: {job_err}")
+            progress_status.update({
+                "active": False,
+                "failed": True,
+                "current_index": -1,
+                "details": f"La descarga se detuvo por un error: {_clean_ytdlp_error(job_err)}",
+            })
+        finally:
+            if work["dir"]:
+                shutil.rmtree(work["dir"], ignore_errors=True)
 
     def job():
         thumbs_dir = config.THUMBNAILS_FOLDER
@@ -3309,6 +3623,8 @@ def descargar():
 
         os.makedirs(thumbs_dir, exist_ok=True)
         os.makedirs(temp_dir, exist_ok=True)
+        _purge_stale_download_dirs(download_dir)
+        work["dir"] = tempfile.mkdtemp(prefix=_DOWNLOAD_WORK_PREFIX, dir=download_dir)
 
         items = data.get('items') or []
         tipo = str(data.get('type') or 'm4a_native').strip().lower()
@@ -3336,7 +3652,7 @@ def descargar():
             'progress_hooks': [progress_hook],
             'writethumbnail': True,
             'postprocessors': [{'key': 'FFmpegMetadata', 'add_metadata': True}],
-            'outtmpl': {'default': os.path.join(download_dir, '%(title)s.%(ext)s')},
+            'outtmpl': {'default': os.path.join(work["dir"], '%(title)s.%(ext)s')},
             'concurrent_fragment_downloads': speed,
         })
 
@@ -3367,22 +3683,9 @@ def descargar():
             print(f"⚠️ Pista {idx + 1}/{len(items)} omitida por error: {err_msg}")
             progress_status["details"] = f"Error en pista {idx + 1}/{len(items)}: {err_msg} (continuando...)"
 
-        def _cleanup_failed_partials(folder, base_name):
-            if not folder or not base_name or not os.path.isdir(folder):
-                return
-            prefix = f"{base_name}."
-            try:
-                for fn in os.listdir(folder):
-                    if not fn.startswith(prefix):
-                        continue
-                    low = fn.lower()
-                    if low.endswith(('.part', '.ytdl', '.webp', '.jpg', '.jpeg', '.png')) or '.part' in low:
-                        try:
-                            os.remove(os.path.join(folder, fn))
-                        except OSError:
-                            pass
-            except OSError:
-                pass
+        def _reset_item_dir(folder):
+            shutil.rmtree(folder, ignore_errors=True)
+            os.makedirs(folder, exist_ok=True)
 
         was_cancelled = False
         downloaded_paths = []
@@ -3393,15 +3696,21 @@ def descargar():
 
             progress_status["current_index"] = i
             progress_status["percent"] = "0%"
-            url = (item.get('url') or '').strip()
-            raw_title = (item.get('title') or '').strip()
-            is_spotify = _is_spotify_input(url, item)
-            sp_artist = (item.get('artist') or '').strip()
-            sp_title = (item.get('track_title') or '').strip()
-            sp_thumb = (item.get('thumbnail') or item.get('cover') or '').strip()
+            url = ''
             clean = None
+            item_dir = os.path.join(work["dir"], str(i))
 
             try:
+                if not isinstance(item, dict):
+                    raise ValueError("Elemento de la lista inválido")
+                url = str(item.get('url') or '').strip()
+                raw_title = str(item.get('title') or '').strip()
+                is_spotify = _is_spotify_input(url, item)
+                sp_artist = str(item.get('artist') or '').strip()
+                sp_title = str(item.get('track_title') or '').strip()
+                sp_thumb = str(item.get('thumbnail') or item.get('cover') or '').strip()
+                _reset_item_dir(item_dir)
+
                 orig_sp_default = f"{sp_artist} - {sp_title}".strip(' -')
                 if (
                     is_spotify
@@ -3449,28 +3758,40 @@ def descargar():
                     progress_status["filename"] = clean
                     progress_status["details"] = "Iniciando descarga..."
 
+                target_ext = 'm4a' if is_m4a_native else ('mp3' if is_audio_mode else 'mp4')
+                item_uid = item.get('uid') or item.get('id') or make_uid({'title': clean, 'url': url})
+                if _previous_download(load_json(history_file), item_uid, url, target_folder_rel, target_ext):
+                    progress_status["details"] = "Ya estaba descargado"
+                    progress_status["completed_indices"].append(i)
+                    continue
+
                 possible_mp3 = os.path.join(download_dir, f"{clean}.mp3")
                 possible_m4a = os.path.join(download_dir, f"{clean}.m4a")
                 possible_mp4 = os.path.join(download_dir, f"{clean}.mp4")
 
                 if os.path.exists(possible_mp3) or os.path.exists(possible_m4a) or os.path.exists(possible_mp4):
-                    raw_uploader = (item.get('uploader') or '').strip()
+                    raw_uploader = str(item.get('uploader') or '').strip()
                     if raw_uploader:
                         clean = f"{clean} - {sanitize_name(raw_uploader)}"
                     else:
                         fallback_id = item.get('source_id') or item.get('id') or item.get('uid') or str(int(time.time()))
                         clean = f"{clean} [{sanitize_name(str(fallback_id))}]"
 
-                target_ext = 'm4a' if is_m4a_native else ('mp3' if is_audio_mode else 'mp4')
-                expected_output = os.path.join(download_dir, f"{clean}.{target_ext}")
+                final_output = os.path.join(download_dir, f"{clean}.{target_ext}")
+                if os.path.exists(final_output):
+                    # Mismo título y mismo autor: ya está en la biblioteca, no se vuelve a bajar ni se toca
+                    progress_status["details"] = "Ya estaba descargado"
+                    progress_status["completed_indices"].append(i)
+                    continue
+                expected_output = os.path.join(item_dir, f"{clean}.{target_ext}")
                 cur_opts = copy.deepcopy(opts)
-                cur_opts['outtmpl']['default'] = os.path.join(download_dir, f'{clean}.%(ext)s')
+                cur_opts['outtmpl']['default'] = os.path.join(item_dir, f'{clean}.%(ext)s')
 
                 def _ensure_m4a_native_output():
                     if not is_m4a_native or os.path.isfile(expected_output):
                         return
                     for alt_ext in ('.webm', '.opus', '.ogg', '.mp4', '.aac'):
-                        alt_file = os.path.join(download_dir, f"{clean}{alt_ext}")
+                        alt_file = os.path.join(item_dir, f"{clean}{alt_ext}")
                         if os.path.isfile(alt_file) and os.path.getsize(alt_file) > 0:
                             if alt_ext == '.mp4':
                                 os.replace(alt_file, expected_output)
@@ -3505,10 +3826,9 @@ def descargar():
                                 break
                         except Exception as cand_err:
                             last_err = cand_err
-                            _cleanup_failed_partials(download_dir, clean)
+                            _reset_item_dir(item_dir)
 
                     if was_cancelled or stop_download or state.stop_download:
-                        _cleanup_failed_partials(download_dir, clean)
                         was_cancelled = True
                         break
 
@@ -3517,7 +3837,7 @@ def descargar():
                         kwargs = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {}
                         spotdl_cmd = [
                             "spotdl", "download", url,
-                            "--output", os.path.join(download_dir, f"{clean}.{{output-ext}}")
+                            "--output", os.path.join(item_dir, f"{clean}.{{output-ext}}")
                         ]
                         if is_m4a_native:
                             spotdl_cmd.extend(["--format", "m4a", "--bitrate", "disable"])
@@ -3543,11 +3863,12 @@ def descargar():
                 # Optimización de carátula cuadrada oficial (Spotify -> iTunes -> Deezer -> fallback yt-dlp recortado 1:1)
                 yt_thumb_src = None
                 for ext in ('.webp', '.jpg', '.jpeg', '.png'):
-                    cand_src = os.path.join(download_dir, f"{clean}{ext}")
+                    cand_src = os.path.join(item_dir, f"{clean}{ext}")
                     if os.path.exists(cand_src):
                         yt_thumb_src = cand_src
                         break
 
+                cover_bytes = None
                 if is_audio_mode:
                     pref_thumb = sp_thumb if is_spotify else ''
                     art_q = sp_artist or (clean.split(' - ', 1)[0].strip() if ' - ' in clean else '')
@@ -3556,17 +3877,12 @@ def descargar():
                     if not cover_bytes and yt_thumb_src:
                         try:
                             with Image.open(yt_thumb_src) as img:
-                                cover_bytes = _normalize_square_cover_jpeg(img, max_size=500)
+                                cover_bytes = _normalize_square_cover_jpeg(img, max_size=1080)
                         except Exception as img_err:
                             print("Error procesando thumbnail audio:", img_err)
                     if cover_bytes:
                         if os.path.isfile(expected_output):
                             _embed_cover_jpeg_into_audio(expected_output, cover_bytes)
-                            rel_out = os.path.join(target_folder_rel, f"{clean}.{target_ext}").replace('\\', '/').lstrip('/') if target_folder_rel else f"{clean}.{target_ext}"
-                            try:
-                                _write_cached_audio_cover(rel_out, cover_bytes)
-                            except Exception:
-                                pass
                     if yt_thumb_src and os.path.exists(yt_thumb_src):
                         try:
                             os.remove(yt_thumb_src)
@@ -3587,25 +3903,37 @@ def descargar():
                         print("Error procesando thumbnail:", img_err)
                         shutil.move(src, os.path.join(thumbs_dir, f"{clean}{ext}"))
 
-                h = load_json(history_file)
-                uid = item.get('uid') or item.get('id') or make_uid({'title': clean, 'url': url})
-                h[uid] = {
-                    'title': clean,
-                    'filename': f"{clean}.{target_ext}",
-                    'folder': target_folder_rel,
-                    'date': time.time()
-                }
-                save_json(history_file, h)
+                if os.path.exists(final_output):
+                    raise FileExistsError(f'Ya existe "{clean}.{target_ext}" en la carpeta destino')
+                os.rename(expected_output, final_output)
+                if is_audio_mode and cover_bytes:
+                    rel_out = os.path.join(target_folder_rel, f"{clean}.{target_ext}").replace('\\', '/').lstrip('/') if target_folder_rel else f"{clean}.{target_ext}"
+                    try:
+                        _write_cached_audio_cover(rel_out, cover_bytes)
+                    except Exception:
+                        pass
+
+                with _HISTORY_LOCK:
+                    h = load_json(history_file)
+                    h[item_uid] = {
+                        'title': clean,
+                        'filename': f"{clean}.{target_ext}",
+                        'folder': target_folder_rel,
+                        'url': url,
+                        'date': time.time()
+                    }
+                    save_json(history_file, h)
 
                 progress_status["completed_indices"].append(i)
-                if os.path.isfile(expected_output):
-                    downloaded_paths.append(expected_output)
+                if os.path.isfile(final_output):
+                    downloaded_paths.append(final_output)
 
             except Exception as e:
-                print(f"❌ Error descargando {url}: {e}")
-                _cleanup_failed_partials(download_dir, clean)
+                print(f"❌ Error descargando {url or i + 1}: {e}")
                 _mark_item_failed(i, _clean_ytdlp_error(e))
                 continue
+            finally:
+                shutil.rmtree(item_dir, ignore_errors=True)
 
         completed_count = len(progress_status["completed_indices"])
         failed_count = len(progress_status["failed_indices"])
@@ -3672,7 +4000,7 @@ def descargar():
                 "details": final_summary,
             })
 
-    threading.Thread(target=job, daemon=True).start()
+    threading.Thread(target=run_job, daemon=True).start()
     return jsonify({"ok": True})
 
 @api_bp.route('/estado')
@@ -4020,8 +4348,9 @@ def _clear_library_caches():
 @api_bp.route('/api/duplicates/scan', methods=['POST'])
 def scan_duplicates_api():
     data = request.get_json(silent=True) or {}
-    if data.get('pin') != get_master_pin():
-        return jsonify({'error': 'PIN incorrecto'}), 401
+    pin_err = _master_pin_error(data.get('pin'))
+    if pin_err:
+        return pin_err
     started = start_scan()
     return jsonify({'ok': True, 'started': started, 'status': get_scan_status()})
 
@@ -4104,8 +4433,9 @@ def duplicate_decision_api():
 @api_bp.route('/api/duplicates/hide', methods=['POST'])
 def duplicate_hide_api():
     data = request.get_json(silent=True) or {}
-    if data.get('pin') != get_master_pin():
-        return jsonify({'error': 'PIN incorrecto'}), 401
+    pin_err = _master_pin_error(data.get('pin'))
+    if pin_err:
+        return pin_err
     media_id = data.get('media_id')
     hidden = 1 if data.get('hidden', True) else 0
     if not media_id:
@@ -4238,6 +4568,9 @@ def search_similar_artists_radio(artist_name):
     """
     Crea una radio/playlist dinÃ¡mica basada en artistas similares.
     """
+    ok, err = _require_authenticated_or_local()
+    if not ok:
+        return err
     artist_name = unquote(artist_name)
     similar_artists = get_similar_artists(artist_name)
     
@@ -4252,7 +4585,7 @@ def search_similar_artists_radio(artist_name):
     query = f"""
         SELECT rel_path FROM media 
         WHERE artist IN ({placeholders}) 
-        AND media_type = 'audio'
+        AND media_type = 'audio' AND COALESCE(is_hidden, 0) = 0 AND COALESCE(is_adult, 0) = 0
         ORDER BY RANDOM() LIMIT 50
     """
     
@@ -5195,15 +5528,7 @@ def borrar():
             del r[rel_path]
             save_json(RATINGS_FILE, r)
         
-        h = load_json(HISTORY_FILE)
-        id_to_del = None
-        for uid, data in h.items():
-            if data.get('filename') == os.path.basename(rel_path):
-                id_to_del = uid
-                break
-        if id_to_del:
-            del h[id_to_del]
-            save_json(HISTORY_FILE, h)
+        _forget_download_history(rel_paths=[rel_path])
 
         # 4. Limpiar de la base de datos (SQLite)
         from services.database import get_db
@@ -6361,6 +6686,33 @@ def _is_direct_local_request():
     return host_name in ('127.0.0.1', 'localhost', '::1', '')
 
 
+def _is_trusted_setup_request():
+    """
+    Quién puede crear el primer administrador: el propio equipo o un dispositivo de la red local
+    que entra por la IP del servidor. Nunca quien llega por el túnel, un proxy o internet.
+    """
+    if _is_direct_local_request():
+        return True
+    for h in ('CF-Connecting-IP', 'X-Forwarded-For', 'CF-Ray', 'X-Real-IP', 'Forwarded', 'X-Forwarded-Proto', 'X-Forwarded-Host', 'CDN-Loop'):
+        if request.headers.get(h):
+            return False
+
+    def _is_lan_ip(value):
+        try:
+            ip = ipaddress.ip_address(str(value or '').split('%', 1)[0])
+        except ValueError:
+            return False
+        ip = getattr(ip, 'ipv4_mapped', None) or ip
+        return ip.is_private or ip.is_loopback or ip.is_link_local
+
+    try:
+        host_name = (urllib.parse.urlsplit(f"//{request.host or ''}").hostname or '').strip().lower()
+    except Exception:
+        return False
+    host_ok = host_name == 'localhost' or host_name.endswith('.local') or _is_lan_ip(host_name)
+    return host_ok and _is_lan_ip(request.remote_addr)
+
+
 @api_bp.route('/api/system/network', methods=['GET'])
 def system_network_info():
     """Devuelve IP local (LAN), puerto activo y URL pública para conectar otros dispositivos."""
@@ -6406,7 +6758,7 @@ def system_pick_folder():
         req_json = request.get_json(silent=True) or {}
         pin = request.headers.get('X-Master-Pin') or req_json.get('pin')
         user_email = get_user_from_request(request)
-        authorized = (pin and pin == get_master_pin())
+        authorized = _verify_master_pin_with_ratelimit(pin)[0]
         if not authorized and user_email:
             conn = get_db()
             c = conn.cursor()
@@ -6488,6 +6840,9 @@ def setup_firsttime():
     conn_check.close()
     if already_has_admin:
         return jsonify({'error': 'El servidor ya fue configurado'}), 403
+    if not _is_trusted_setup_request():
+        security_logger.warning(f'FIRST-TIME SETUP RECHAZADO desde {_get_client_ip()}')
+        return jsonify({'error': 'La primera configuración solo se puede hacer desde el equipo del servidor o desde su misma red local.'}), 403
 
     data = request.get_json(silent=True) or {}
     username = (data.get('username') or '').strip()
@@ -6636,7 +6991,9 @@ def start_analysis():
     data = request.json or {}
     pin = data.get('pin')
     import config
-    if pin != get_master_pin(): return jsonify({'error': 'PIN incorrecto'}), 401
+    pin_err = _master_pin_error(pin)
+    if pin_err:
+        return pin_err
     
     try:
         from services.audio_analyzer import start_library_analysis
@@ -6666,12 +7023,14 @@ def auto_tag_video_endpoint():
     path = data.get('path')
     
     import config
-    if pin != get_master_pin():
-        return jsonify({'error': 'PIN incorrecto'}), 401
+    pin_err = _master_pin_error(pin)
+    if pin_err:
+        return pin_err
     
     if not path:
         return jsonify({'error': 'Falta la ruta del video'}), 400
-    
+
+    conn = None
     try:
         from services.video_tagger import (
             auto_tag_video, 
@@ -6820,7 +7179,6 @@ def auto_tag_video_endpoint():
             ext.get('tmdb_tagline')
         ))
         conn.commit()
-        conn.close()
         BIB_CACHE_BY_OWNER.clear()
 
         return jsonify({
@@ -6837,6 +7195,9 @@ def auto_tag_video_endpoint():
     except Exception as e:
         print(f"Error en auto_tag_video: {e}")
         return jsonify({'error': str(e)}), 500
+    finally:
+        if conn:
+            conn.close()
 
 
 @api_bp.route('/api/auto_tag_library_videos', methods=['POST'])
@@ -6852,8 +7213,9 @@ def auto_tag_library_videos():
     pin = data.get('pin')
     
     import config
-    if pin != get_master_pin():
-        return jsonify({'error': 'PIN incorrecto'}), 401
+    pin_err = _master_pin_error(pin)
+    if pin_err:
+        return pin_err
 
     if state.RESCAN_STATUS.get("active"):
         return jsonify({'error': 'Ya hay un proceso de sincronización o auto-tag en curso'}), 409
@@ -6960,6 +7322,7 @@ def auto_tag_library_videos():
             SELECT DISTINCT tmdb_id, folder_type
             FROM media
             WHERE media_type = 'video'
+              AND COALESCE(metadata_locked, 0) = 0
               AND tmdb_id IS NOT NULL AND tmdb_id > 0
               AND (tmdb_director IS NULL OR tmdb_director = ''
                    OR tmdb_cast IS NULL OR tmdb_cast = ''
@@ -7098,7 +7461,7 @@ def auto_tag_library_videos():
                         tmdb_title_en = ?,
                         tmdb_alt_titles = ?,
                         tmdb_tagline = ?
-                        WHERE rel_path = ?
+                        WHERE rel_path = ? AND COALESCE(metadata_locked, 0) = 0
                     ''', (
                         video_folder_type,
                         result.get('id'),
@@ -7150,7 +7513,7 @@ def auto_tag_library_videos():
             for i, video in enumerate(rating_videos):
                 try:
                     import time as _time; _time.sleep(0.05)
-                    if video[2] == 'movie':
+                    if (video[2] or 'movie') == 'movie':
                         from services.video_tagger import get_movie_details; res = get_movie_details(video[1])
                     else:
                         from services.video_tagger import get_tv_details; res = get_tv_details(video[1])
@@ -7174,7 +7537,7 @@ def auto_tag_library_videos():
         # FASE 2.5: Enriquecer Sagas, Directores, Reparto, Estudio, Keywords y Puntuación (v5.0.2)
         enriched_extended_count = 0
         if pending_extended:
-            from services.video_tagger import get_movie_details, get_tv_details, extract_extended_tmdb_fields
+            from services.video_tagger import get_movie_details, get_tv_details, extract_extended_tmdb_fields, tmdb_group_filter
             total_ext = len(pending_extended)
             for idx_e, erow in enumerate(pending_extended, 1):
                 try:
@@ -7191,7 +7554,7 @@ def auto_tag_library_videos():
                             if not os.path.exists(os.path.join(config.THUMBNAILS_FOLDER, coll_file)):
                                 download_poster(ext['tmdb_collection_poster'], config.THUMBNAILS_FOLDER, f"collection_{ext['tmdb_collection_id']}")
                             coll_poster = coll_file
-                        c.execute('''
+                        c.execute(f'''
                             UPDATE media SET
                                 tmdb_collection_id = COALESCE(?, tmdb_collection_id),
                                 tmdb_collection_name = COALESCE(?, tmdb_collection_name),
@@ -7203,7 +7566,7 @@ def auto_tag_library_videos():
                                 tmdb_vote_average = COALESCE(?, tmdb_vote_average),
                                 tmdb_country = COALESCE(?, tmdb_country),
                                 tmdb_backdrop = COALESCE(?, tmdb_backdrop)
-                            WHERE tmdb_id = ? AND media_type = 'video'
+                            WHERE tmdb_id = ? AND media_type = 'video' {tmdb_group_filter(e_type)}
                         ''', (
                             ext.get('tmdb_collection_id'),
                             ext.get('tmdb_collection_name'),
@@ -7376,7 +7739,8 @@ def repair_kid_classifications():
             FROM media
             WHERE media_type = 'video'
               AND tmdb_id IS NOT NULL AND tmdb_id > 0
-              AND (tmdb_rating IS NULL OR tmdb_rating = '' OR tmdb_genres IS NULL OR tmdb_genres = ''{kw_cond})
+              AND (tmdb_rating IS NULL OR tmdb_rating = '' OR tmdb_rating = 'PG'
+                   OR tmdb_genres IS NULL OR tmdb_genres = ''{kw_cond})
             """
         ).fetchall()
 
@@ -7390,15 +7754,11 @@ def repair_kid_classifications():
 
         def _fetch_tmdb_group(gkey):
             kind, tid = gkey
+            # No probar el otro tipo: el mismo número en TMDB es otro título distinto
             details = get_tv_details(tid) if kind == 'tv' else get_movie_details(tid)
             if not details:
-                details = get_movie_details(tid) if kind == 'tv' else get_tv_details(tid)
-                alt_kind = 'movie' if kind == 'tv' else 'tv'
-            else:
-                alt_kind = kind
-            if not details:
                 return gkey, None
-            ext = extract_extended_tmdb_fields(details, alt_kind)
+            ext = extract_extended_tmdb_fields(details, kind)
             raw_genres = [g.get('name', '') for g in (details.get('genres') or []) if isinstance(g, dict) and g.get('name')]
             norm_rating = normalize_rating(details.get('content_rating'))
             return gkey, {
@@ -7423,6 +7783,9 @@ def repair_kid_classifications():
                         gkey, info = futures[fut], None
                     if info:
                         for mid, locked in unique_groups[gkey]:
+                            # Antes la 'B' mexicana (12+) se guardaba como 'PG': se vuelve a preguntar a TMDB
+                            if info['rating'] and not locked:
+                                conn.execute("UPDATE media SET tmdb_rating = ? WHERE id = ? AND tmdb_rating = 'PG'", (info['rating'], mid))
                             if has_kw:
                                 conn.execute(
                                     """
@@ -7493,8 +7856,9 @@ def update_video_ratings():
     pin = data.get('pin')
     
     import config
-    if pin != get_master_pin():
-        return jsonify({'error': 'PIN incorrecto'}), 401
+    pin_err = _master_pin_error(pin)
+    if pin_err:
+        return pin_err
     
     from services.database import get_db
     from services.video_tagger import get_movie_details, get_tv_details
@@ -7509,6 +7873,7 @@ def update_video_ratings():
         WHERE tmdb_id IS NOT NULL AND tmdb_id > 0
         AND (tmdb_rating IS NULL OR tmdb_rating = '')
         AND media_type = 'video'
+        AND COALESCE(metadata_locked, 0) = 0
         LIMIT 200
     ''')
     
@@ -7528,7 +7893,7 @@ def update_video_ratings():
             folder_type = video['folder_type']
             
             # Determinar si es película o serie
-            is_movie = folder_type == 'movie'
+            is_movie = (folder_type or 'movie') == 'movie'
             
             # Obtener detalles de TMDB
             if is_movie:
@@ -7542,16 +7907,16 @@ def update_video_ratings():
                 if rating:
                     # Actualizar rating y flag adulto
                     import config
-                    adult_ratings = getattr(config, 'ADULT_RATINGS', [])
+                    adult_ratings = config.expand_adult_ratings(config.ADULT_RATINGS)
                     is_adult = 1 if rating in adult_ratings else 0
                     c.execute('''
                         UPDATE media SET tmdb_rating = ?, is_adult = ? WHERE rel_path = ?
                     ''', (rating, is_adult, video_path))
                     conn.commit()
                     updated += 1
-                    print(f"✅ Rating actualizado: {video.get('tmdb_title', 'Unknown')} -> {rating} (Adult: {bool(is_adult)})")
+                    print(f"✅ Rating actualizado: {video['tmdb_title'] or 'Unknown'} -> {rating} (Adult: {bool(is_adult)})")
                 else:
-                    print(f"⚠️ No hay rating para: {video.get('tmdb_title', 'Unknown')}")
+                    print(f"⚠️ No hay rating para: {video['tmdb_title'] or 'Unknown'}")
             else:
                 errors.append(f"No se pudo obtener detalles de TMDB para {tmdb_id}")
                 
@@ -7579,12 +7944,13 @@ def enrich_video_metadata():
     """
     data = request.json or {}
     pin = data.get('pin')
-    if pin != get_master_pin():
-        return jsonify({'error': 'PIN incorrecto'}), 401
+    pin_err = _master_pin_error(pin)
+    if pin_err:
+        return pin_err
 
     def _worker():
         from services.database import get_db
-        from services.video_tagger import get_movie_details, get_tv_details, extract_extended_tmdb_fields, download_poster
+        from services.video_tagger import get_movie_details, get_tv_details, extract_extended_tmdb_fields, download_poster, tmdb_group_filter
         import config
 
         conn = get_db()
@@ -7595,6 +7961,7 @@ def enrich_video_metadata():
             WHERE tmdb_id IS NOT NULL AND tmdb_id > 0
               AND (tmdb_director IS NULL AND tmdb_cast IS NULL AND (tmdb_vote_average IS NULL OR tmdb_vote_average = 0))
               AND media_type = 'video'
+              AND COALESCE(metadata_locked, 0) = 0
         ''')
         unique_tmdb = c.fetchall()
         print(f"[Enrich] {len(unique_tmdb)} títulos TMDB únicos por enriquecer...")
@@ -7616,7 +7983,7 @@ def enrich_video_metadata():
                         download_poster(ext['tmdb_collection_poster'], config.THUMBNAILS_FOLDER, f"collection_{ext['tmdb_collection_id']}")
                     coll_poster = coll_file
 
-                c.execute('''
+                c.execute(f'''
                     UPDATE media SET
                     tmdb_collection_id = ?,
                     tmdb_collection_name = ?,
@@ -7628,7 +7995,7 @@ def enrich_video_metadata():
                     tmdb_vote_average = ?,
                     tmdb_country = ?,
                     tmdb_backdrop = ?
-                    WHERE tmdb_id = ?
+                    WHERE tmdb_id = ? AND media_type = 'video' {tmdb_group_filter(ftype)}
                 ''', (
                     ext.get('tmdb_collection_id'),
                     ext.get('tmdb_collection_name'),
@@ -7831,9 +8198,21 @@ def require_admin(f):
 # SISTEMA DE AUTENTICACIÓN LOCAL (Plex-Style)
 # ═══════════════════════════════════════════════════
 
+def _public_profile_id(email):
+    """Identificador de perfil para la pantalla de inicio: sirve para entrar, pero no revela el correo."""
+    from services.auth import JWT_SECRET
+    digest = hmac.new(str(JWT_SECRET).encode(), str(email or '').strip().lower().encode(), hashlib.sha256)
+    return f"perfil-{digest.hexdigest()[:20]}"
+
+
 @api_bp.route('/api/auth/users', methods=['GET'])
 def auth_list_users():
-    """Lista usuarios para la pantalla '¿Quién está viendo?'"""
+    """
+    Lista usuarios para la pantalla '¿Quién está viendo?'. Quien no ha iniciado sesión recibe solo
+    nombre y avatar; en `email` va un identificador que /api/auth/login acepta en su lugar.
+    """
+    full = _require_authenticated_or_local()[0]
+    has_admin = False
     conn = get_db()
     c = conn.cursor()
     c.execute("PRAGMA table_info(users)")
@@ -7848,6 +8227,16 @@ def auth_list_users():
     for row in c.fetchall():
         trial_exp = row['trial_expires_at'] if 'trial_expires_at' in cols else None
         role_val = row['role'] if 'role' in cols and row['role'] else ('admin' if row['is_superadmin'] else 'user')
+        has_admin = has_admin or bool(row['is_superadmin'])
+        if not full:
+            users.append({
+                'email': _public_profile_id(row['email']),
+                'username': row['username'] or 'Usuario',
+                'avatar_url': row['avatar_url'],
+                'theme_color': (row['theme_color'] if 'theme_color' in cols else None),
+                'is_expired': bool(trial_exp and now > trial_exp),
+            })
+            continue
         users.append({
             'email': row['email'],
             'username': row['username'] or 'Usuario',
@@ -7860,7 +8249,7 @@ def auth_list_users():
             'has_password': bool(row['pin_hash'])
         })
     conn.close()
-    return jsonify({'users': users, 'has_admin': any(u['is_superadmin'] for u in users)})
+    return jsonify({'users': users, 'has_admin': has_admin})
 
 @api_bp.route('/api/admin/users', methods=['GET'])
 @require_admin
@@ -8179,7 +8568,7 @@ def adult_apply_ratings():
         return jsonify({'error': 'PIN incorrecto'}), 401
         
     data = request.get_json() or {}
-    ratings = [str(r).strip() for r in (data.get('ratings') or []) if str(r).strip()]
+    ratings = config.expand_adult_ratings(data.get('ratings'))
     
     # Guardar ratings en runtime_config.json para no alterar el paquete firmado (.app / .exe)
     _save_runtime_config('adult_ratings', ratings)
@@ -8212,8 +8601,9 @@ def adult_apply_ratings():
 def adult_toggle_item():
     """Marca o desmarca un ítem individual como adulto."""
     import config
-    if request.headers.get('X-Master-Pin') != get_master_pin():
-        return jsonify({'error': 'PIN incorrecto'}), 401
+    pin_err = _master_pin_error(request.headers.get('X-Master-Pin'))
+    if pin_err:
+        return pin_err
         
     data = request.get_json() or {}
     path = data.get('path')
@@ -8240,8 +8630,9 @@ def adult_list_items():
     """Lista todos los ítems marcados como adultos."""
     import config
     pin = request.headers.get('X-Master-Pin') or request.args.get('pin')
-    if pin != get_master_pin():
-        return jsonify({'error': 'PIN incorrecto'}), 401
+    pin_err = _master_pin_error(pin)
+    if pin_err:
+        return pin_err
         
     conn = get_db()
     c = conn.cursor()
@@ -8471,21 +8862,23 @@ def auth_login():
         sel_cols = ['email', 'username', 'avatar_url', 'is_superadmin', 'pin_hash']
         if 'role' in cols: sel_cols.append('role')
         if 'trial_expires_at' in cols: sel_cols.append('trial_expires_at')
+        if email.startswith('perfil-'):
+            email = next(
+                (r[0] for r in c.execute("SELECT email FROM users").fetchall() if hmac.compare_digest(_public_profile_id(r[0]), email)),
+                email,
+            )
         c.execute(f"SELECT {', '.join(sel_cols)} FROM users WHERE email = ?", (email,))
         user = c.fetchone()
         conn.close()
-        
-        if not user:
-            return jsonify({"error": "Usuario no encontrado"}), 404
-        
-        # Verificar contraseña
-        stored = user['pin_hash'] or ''
-        if not verify_password(password, stored):
+
+        # Misma respuesta (y mismo trabajo) exista o no la cuenta: no revelar cuáles hay
+        stored = (user['pin_hash'] if user else '') or f"kraken:{'0' * 64}"
+        if not verify_password(password, stored) or not user:
             attempts = _record_failed_attempt(client_ip)
             remaining = MAX_LOGIN_ATTEMPTS - attempts
             security_logger.warning(f'LOGIN FALLIDO: email={email} IP={client_ip} intentos={attempts}')
             return jsonify({
-                "error": "Contraseña incorrecta",
+                "error": "Correo o contraseña incorrectos",
                 "remaining_attempts": max(0, remaining)
             }), 401
 
@@ -8771,8 +9164,10 @@ def generate_stream_token():
             base_fname = os.path.basename(norm_path)
             title_stem = os.path.splitext(base_fname)[0]
             row = conn.execute(
-                "SELECT id FROM media WHERE rel_path = ? OR rel_path = ? OR rel_path LIKE ? OR title = ? OR title LIKE ? LIMIT 1",
-                (norm_path, norm_path.replace('/', '\\'), f"%{base_fname}", title_stem, f"%{title_stem}%")
+                """SELECT id FROM media WHERE rel_path = ? OR rel_path = ? OR rel_path LIKE ? ESCAPE '!' OR title = ? OR title LIKE ? ESCAPE '!'
+                   ORDER BY (rel_path = ?) DESC, (filename = ?) DESC, (title = ?) DESC LIMIT 1""",
+                (norm_path, norm_path.replace('/', '\\'), f"%{_like_children(base_fname)[:-2]}", title_stem,
+                 f"%{_like_children(title_stem)[:-2]}%", norm_path, base_fname, title_stem)
             ).fetchone()
             if row:
                 media_id = row['id']
@@ -8780,7 +9175,7 @@ def generate_stream_token():
         if media_id is None:
             return jsonify({'error': 'Media ID requerido'}), 400
         media_row = conn.execute(
-            "SELECT is_adult, is_hidden, tmdb_rating, title, tmdb_title, rel_path FROM media WHERE id = ? AND media_type = 'video'",
+            "SELECT * FROM media WHERE id = ? AND media_type = 'video'",
             (media_id,)
         ).fetchone()
         if not media_row:
@@ -8792,14 +9187,10 @@ def generate_stream_token():
         ).fetchone() if user_email else None
         is_adult = bool(media_row['is_adult'])
         is_hidden = bool(media_row['is_hidden'])
-        blocked_ratings = {
-            'PG-13', 'R', 'NC-17', 'TV-14', 'TV-MA', '18', '16', '16+', '18+',
-            'MA15+', 'M', 'C', 'D', 'MA', 'R18+', 'R15+'
-        }
-        rating = str(media_row['tmdb_rating'] or '').upper().strip()
         is_kid_mode = bool(user_row and user_row['is_kid_mode'])
         is_admin = bool(user_row and user_row['is_superadmin'])
-        if is_kid_mode and (is_adult or is_hidden or rating in blocked_ratings):
+        from services.video_tagger import is_kid_safe_video
+        if is_kid_mode and (is_hidden or not is_kid_safe_video(media_row)):
             return jsonify({'error': 'Este contenido no está disponible en modo niños'}), 403
         pin_candidate = request.headers.get('X-Master-Pin') or data.get('pin') or ''
         adult_authorized = False
@@ -8937,7 +9328,7 @@ def _series_group_key(row):
 
 def _format_continue_row(row, is_next_episode=False, overrides=None):
     src = overrides or {}
-    dur = float(src.get('duration_seconds') if 'duration_seconds' in src else (row['duration_seconds'] or row['duration_sec'] or 0))
+    dur = float(src.get('duration_seconds') if 'duration_seconds' in src else (row['duration_sec'] or row['duration_seconds'] or 0))
     prog = float(src.get('progress_seconds') if 'progress_seconds' in src else (row['progress_seconds'] or 0))
     last_watched = float(src.get('last_watched') if 'last_watched' in src else (row['last_watched'] or 0))
     rel_path = (row['rel_path'] or '').replace('\\', '/')
@@ -9014,7 +9405,7 @@ def build_continue_watching_items(conn, user_email, limit=24, extra_where='', ex
         if media_id in seen_media:
             continue
 
-        dur = float(row['duration_seconds'] or row['duration_sec'] or 0)
+        dur = float(row['duration_sec'] or row['duration_seconds'] or 0)
         prog = float(row['progress_seconds'] or 0)
         ratio = (prog / dur) if dur > 0 else 0.0
         finished = bool(row['is_finished']) or (dur > 60 and ratio >= 0.93)
@@ -9113,7 +9504,7 @@ def build_continue_watching_items(conn, user_email, limit=24, extra_where='', ex
 
         next_ep = None
         for cand in sorted_eps[curr_idx + 1:]:
-            c_dur = float(cand['duration_seconds'] or cand['duration_sec'] or 0)
+            c_dur = float(cand['duration_sec'] or cand['duration_seconds'] or 0)
             c_prog = float(cand['progress_seconds'] or 0)
             c_ratio = (c_prog / c_dur) if c_dur > 0 else 0.0
             c_fin = bool(cand['is_finished']) or (c_dur > 60 and c_ratio >= 0.93)
@@ -9123,7 +9514,7 @@ def build_continue_watching_items(conn, user_email, limit=24, extra_where='', ex
 
         if next_ep is not None and next_ep['id'] not in seen_media:
             seen_media.add(next_ep['id'])
-            n_dur = float(next_ep['duration_seconds'] or next_ep['duration_sec'] or 0)
+            n_dur = float(next_ep['duration_sec'] or next_ep['duration_seconds'] or 0)
             n_prog = float(next_ep['progress_seconds'] or 0)
             fb_poster = next_ep['tmdb_poster'] or row['tmdb_poster'] or next((er['tmdb_poster'] for er in ep_rows if er['tmdb_poster']), None)
             fb_backdrop = next_ep['tmdb_backdrop'] or row['tmdb_backdrop'] or next((er['tmdb_backdrop'] for er in ep_rows if er['tmdb_backdrop']), None)
@@ -9161,10 +9552,11 @@ def save_progress():
 
         conn = get_db()
         c = conn.cursor()
-        if duration <= 0:
-            row_dur = c.execute("SELECT duration_sec FROM media WHERE id = ?", (media_id,)).fetchone()
-            if row_dur and row_dur['duration_sec']:
-                duration = float(row_dur['duration_sec'])
+        # La duración real la da el archivo: un reproductor puede informar una mayor mientras se convierte.
+        row_dur = c.execute("SELECT duration_sec FROM media WHERE id = ?", (media_id,)).fetchone()
+        file_duration = float(row_dur['duration_sec'] or 0) if row_dur else 0.0
+        if file_duration > 0:
+            duration = file_duration
 
         if force_finished and duration > 0 and progress < duration * 0.95:
             progress = duration
@@ -9176,10 +9568,10 @@ def save_progress():
             VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT(user_email, media_id) DO UPDATE SET
                 progress_seconds = excluded.progress_seconds,
-                duration_seconds = CASE WHEN excluded.duration_seconds > user_progress.duration_seconds THEN excluded.duration_seconds ELSE user_progress.duration_seconds END,
+                duration_seconds = CASE WHEN ? OR excluded.duration_seconds > user_progress.duration_seconds THEN excluded.duration_seconds ELSE user_progress.duration_seconds END,
                 is_finished = excluded.is_finished,
                 last_watched = excluded.last_watched
-        """, (user_email, media_id, progress, duration, is_finished, time.time()))
+        """, (user_email, media_id, progress, duration, is_finished, time.time(), 1 if file_duration > 0 else 0))
         if is_finished:
             row_m = c.execute("SELECT rel_path FROM media WHERE id = ?", (media_id,)).fetchone()
             if row_m and row_m['rel_path']:
@@ -9195,7 +9587,7 @@ def save_progress():
                 for item in cached_bib['files']:
                     if str(item.get('id')) == str(media_id):
                         item['progress_seconds'] = progress
-                        item['duration_seconds'] = max(float(item.get('duration_seconds') or 0), duration)
+                        item['duration_seconds'] = duration if file_duration > 0 else max(float(item.get('duration_seconds') or 0), duration)
                         item['is_finished'] = bool(is_finished)
                         break
         return jsonify({
@@ -9345,7 +9737,7 @@ def tmdb_extended_details():
         params = {
             'api_key': tmdb_key,
             'language': 'es-MX',
-            'append_to_response': 'credits,keywords,videos,images',
+            'append_to_response': 'credits,keywords,videos,images,' + ('content_ratings' if media_type == 'tv' else 'release_dates'),
             'include_image_language': 'es,en,null'
         }
 
@@ -9356,6 +9748,8 @@ def tmdb_extended_details():
             return jsonify({"error": "TMDB API error", "status": r.status_code}), 502
 
         data = r.json()
+        from services.video_tagger import extract_movie_rating, extract_tv_rating
+        content_rating = extract_tv_rating(data) if media_type == 'tv' else extract_movie_rating(data)
 
         # Extract cast (top 12)
         credits = data.get('credits', {})
@@ -9462,12 +9856,16 @@ def tmdb_extended_details():
             "collection": collection_info,
             "keywords": keywords,
             "studios": studios[:3],
-            "trailer_key": trailer_key
+            "trailer_key": trailer_key,
+            "tagline": data.get('tagline') or '',
+            "country": ', '.join((data.get('origin_country') or [])[:1]),
+            "content_rating": content_rating or ''
         })
 
     except Exception as e:
-        print(f"Error fetching TMDB details: {e}")
-        return jsonify({"error": str(e)}), 500
+        # El texto del error de red incluye la dirección completa, con la clave de TMDB
+        print(f"Error fetching TMDB details: {type(e).__name__}")
+        return jsonify({"error": "No se pudo consultar TMDB. Inténtalo de nuevo."}), 502
 
 
 @api_bp.route('/library/update_video_meta', methods=['POST'])
@@ -9484,171 +9882,102 @@ def update_video_meta():
         return jsonify({'error': 'Falta path'}), 400
 
     from services.database import get_db
-    conn = get_db()
-    c = conn.cursor()
 
-    tmdb_title = str(data.get('tmdb_title', '') or '').strip()
-    tmdb_title_original = str(data.get('tmdb_title_original', '') or '').strip() or None
-    tmdb_rating = data.get('tmdb_rating', '')
-    tmdb_year = str(data.get('tmdb_year', '') or '').strip()
-    tmdb_genres = str(data.get('tmdb_genres', '') or '').strip()
-    tmdb_overview = str(data.get('tmdb_overview', '') or '').strip()
-    tmdb_country = str(data.get('tmdb_country', '') or '').strip().upper() or None
-    tmdb_director = str(data.get('tmdb_director', '') or '').strip() or None
-    tmdb_cast = str(data.get('tmdb_cast', '') or '').strip() or None
-    tmdb_collection_name = str(data.get('tmdb_collection_name', '') or '').strip() or None
-    tmdb_tagline = str(data.get('tmdb_tagline', '') or '').strip() or None
-    tmdb_trailer = str(data.get('tmdb_trailer', '') or '').strip() or None
-    tmdb_poster = str(data.get('tmdb_poster', '') or '').strip() or None
-    tmdb_backdrop = str(data.get('tmdb_backdrop', '') or '').strip() or None
+    # Solo se toca lo que llega en la petición: un campo ausente conserva su valor
+    fields = {}
+    for name in ('tmdb_title', 'tmdb_year', 'tmdb_genres', 'tmdb_overview'):
+        if name in data:
+            fields[name] = str(data.get(name) or '').strip()
+    for name in (
+        'tmdb_title_original', 'tmdb_director', 'tmdb_cast', 'tmdb_collection_name',
+        'tmdb_tagline', 'tmdb_trailer', 'tmdb_keywords', 'tmdb_studio',
+    ):
+        if name in data:
+            fields[name] = str(data.get(name) or '').strip() or None
+    if 'tmdb_country' in data:
+        fields['tmdb_country'] = str(data.get('tmdb_country') or '').strip().upper() or None
+    if 'tmdb_vote_average' in data:
+        try:
+            fields['tmdb_vote_average'] = round(float(data.get('tmdb_vote_average') or 0.0), 1)
+        except (TypeError, ValueError):
+            fields['tmdb_vote_average'] = 0.0
+    for name in ('tmdb_poster', 'tmdb_backdrop'):
+        if str(data.get(name) or '').strip():
+            fields[name] = str(data[name]).strip()
     try:
         tmdb_id = int(data.get('tmdb_id') or 0)
     except (TypeError, ValueError):
         tmdb_id = 0
-    try:
-        tmdb_vote_average = round(float(data.get('tmdb_vote_average') or 0.0), 1)
-    except (TypeError, ValueError):
-        tmdb_vote_average = 0.0
+    if tmdb_id > 0:
+        fields['tmdb_id'] = tmdb_id
+    if paths_array:
+        # En lote, un campo en blanco significa "no cambiar"
+        fields = {k: v for k, v in fields.items() if v}
+
+    raw_rating = data.get('tmdb_rating')
+    if raw_rating == 'VACIO':
+        fields['tmdb_rating'] = None
+    elif raw_rating or (not paths_array and raw_rating is not None):
+        fields['tmdb_rating'] = raw_rating
+    if data.get('is_adult') is not None:
+        fields['is_adult'] = 1 if data.get('is_adult') else 0
+    elif 'tmdb_rating' in fields:
+        fields['is_adult'] = 1 if fields['tmdb_rating'] in config.expand_adult_ratings(config.ADULT_RATINGS) else 0
+
+    if not fields and 'metadata_locked' not in data:
+        return jsonify({'error': 'No hay ningún cambio que guardar'}), 400
     metadata_locked = 1 if data.get('metadata_locked', True) else 0
+    fields['metadata_locked'] = metadata_locked
 
+    conn = get_db()
     try:
-        if tmdb_rating == 'VACIO':
-            tmdb_rating = None
-
-        import config
-        adult_ratings = set(getattr(config, 'ADULT_RATINGS', ['18', '18+']) or ['18', '18+'])
-        explicit_adult = data.get('is_adult')
-        if explicit_adult is not None:
-            is_adult = 1 if bool(explicit_adult) else 0
-        else:
-            is_adult = 1 if (tmdb_rating in adult_ratings or tmdb_rating in ('18', '18+', 'R18+', 'NC-17')) else 0
-
-        if paths_array and len(paths_array) > 0:
-            # Modo BATCH Video
-            for p in paths_array:
-                clean_p = str(p or '').replace('\\', '/').rstrip('/')
-                if not clean_p:
-                    continue
-                fields_to_set = []
-                values = []
-                if tmdb_title:
-                    fields_to_set.append("tmdb_title = ?")
-                    values.append(tmdb_title)
-                if tmdb_rating is not None or data.get('tmdb_rating') == 'VACIO':
-                    fields_to_set.append("tmdb_rating = ?")
-                    values.append(tmdb_rating)
-                    fields_to_set.append("is_adult = ?")
-                    values.append(is_adult)
-                if tmdb_year:
-                    fields_to_set.append("tmdb_year = ?")
-                    values.append(tmdb_year)
-                if tmdb_genres:
-                    fields_to_set.append("tmdb_genres = ?")
-                    values.append(tmdb_genres)
-                if tmdb_overview:
-                    fields_to_set.append("tmdb_overview = ?")
-                    values.append(tmdb_overview)
-                if tmdb_country:
-                    fields_to_set.append("tmdb_country = ?")
-                    values.append(tmdb_country)
-                if tmdb_director:
-                    fields_to_set.append("tmdb_director = ?")
-                    values.append(tmdb_director)
-                if tmdb_collection_name:
-                    fields_to_set.append("tmdb_collection_name = ?")
-                    values.append(tmdb_collection_name)
-                if 'metadata_locked' in data:
-                    fields_to_set.append("metadata_locked = ?")
-                    values.append(metadata_locked)
-
-                if fields_to_set:
-                    values.extend([clean_p, f"{clean_p}/%"])
-                    query = f"UPDATE media SET {', '.join(fields_to_set)} WHERE rel_path = ? OR rel_path LIKE ?"
-                    c.execute(query, tuple(values))
-        elif path:
-            clean_path = str(path).replace('\\', '/').rstrip('/')
-            params = [
-                tmdb_title, tmdb_title_original, tmdb_rating, tmdb_year, tmdb_genres,
-                tmdb_overview, tmdb_country, tmdb_director, tmdb_cast, tmdb_collection_name,
-                tmdb_tagline, tmdb_trailer, tmdb_vote_average, is_adult, metadata_locked,
-            ]
-            set_clauses = [
-                "tmdb_title = ?",
-                "tmdb_title_original = ?",
-                "tmdb_rating = ?",
-                "tmdb_year = ?",
-                "tmdb_genres = ?",
-                "tmdb_overview = ?",
-                "tmdb_country = ?",
-                "tmdb_director = ?",
-                "tmdb_cast = ?",
-                "tmdb_collection_name = ?",
-                "tmdb_tagline = ?",
-                "tmdb_trailer = ?",
-                "tmdb_vote_average = ?",
-                "is_adult = ?",
-                "metadata_locked = ?",
-            ]
+        c = conn.cursor()
+        updated = 0
+        for target in (paths_array or [path]):
+            clean_path = str(target or '').replace('\\', '/').strip('/')
+            if not clean_path:
+                continue
+            where = "(rel_path = ? OR rel_path LIKE ? ESCAPE '!')"
+            where_args = (clean_path, _like_children(clean_path))
             if tmdb_id > 0:
-                set_clauses.append("tmdb_id = ?")
-                params.append(tmdb_id)
-            if tmdb_poster:
-                set_clauses.append("tmdb_poster = ?")
-                params.append(tmdb_poster)
-            if tmdb_backdrop:
-                set_clauses.append("tmdb_backdrop = ?")
-                params.append(tmdb_backdrop)
-            params.extend([clean_path, f"{clean_path}/%"])
+                # Es otro título: lo que el editor no muestra también era del anterior
+                c.execute(
+                    f"""UPDATE media SET tmdb_collection_id = NULL, tmdb_collection_poster = NULL, tmdb_keywords = NULL,
+                        tmdb_studio = NULL, tmdb_alt_titles = NULL, tmdb_title_en = NULL
+                        WHERE {where} AND COALESCE(tmdb_id, 0) != ?""",
+                    where_args + (tmdb_id,),
+                )
             c.execute(
-                f"UPDATE media SET {', '.join(set_clauses)} WHERE rel_path = ? OR rel_path LIKE ?",
-                tuple(params),
+                f"UPDATE media SET {', '.join(f'{k} = ?' for k in fields)} WHERE {where}",
+                tuple(fields.values()) + where_args,
             )
-            c.execute(
-                """
-                INSERT INTO video_metadata (
-                    path, tmdb_title, tmdb_year, tmdb_overview, tmdb_genres, tmdb_poster,
-                    tmdb_id, tmdb_type, tmdb_director, tmdb_cast, tmdb_collection_name,
-                    tmdb_vote_average, tmdb_country, tmdb_backdrop, tmdb_title_original, tmdb_tagline, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(path) DO UPDATE SET
-                    tmdb_title = excluded.tmdb_title,
-                    tmdb_year = excluded.tmdb_year,
-                    tmdb_overview = excluded.tmdb_overview,
-                    tmdb_genres = excluded.tmdb_genres,
-                    tmdb_poster = COALESCE(excluded.tmdb_poster, video_metadata.tmdb_poster),
-                    tmdb_id = CASE WHEN excluded.tmdb_id > 0 THEN excluded.tmdb_id ELSE video_metadata.tmdb_id END,
-                    tmdb_director = excluded.tmdb_director,
-                    tmdb_cast = excluded.tmdb_cast,
-                    tmdb_collection_name = excluded.tmdb_collection_name,
-                    tmdb_vote_average = excluded.tmdb_vote_average,
-                    tmdb_country = excluded.tmdb_country,
-                    tmdb_backdrop = COALESCE(excluded.tmdb_backdrop, video_metadata.tmdb_backdrop),
-                    tmdb_title_original = excluded.tmdb_title_original,
-                    tmdb_tagline = excluded.tmdb_tagline,
-                    updated_at = excluded.updated_at
-                """,
-                (
-                    clean_path, tmdb_title, tmdb_year, tmdb_overview, tmdb_genres, tmdb_poster,
-                    tmdb_id, 'tv' if is_virtual else 'movie', tmdb_director, tmdb_cast,
-                    tmdb_collection_name, tmdb_vote_average, tmdb_country, tmdb_backdrop,
-                    tmdb_title_original, tmdb_tagline, time.time(),
-                ),
-            )
+            updated += c.rowcount
 
+            if not paths_array:
+                meta = {k: v for k, v in fields.items() if k not in ('is_adult', 'metadata_locked', 'tmdb_trailer')}
+                meta['updated_at'] = time.time()
+                insert = {'path': clean_path, 'tmdb_type': 'tv' if is_virtual else 'movie', **meta}
+                c.execute(
+                    f"INSERT INTO video_metadata ({', '.join(insert)}) VALUES ({', '.join('?' * len(insert))}) "
+                    f"ON CONFLICT(path) DO UPDATE SET {', '.join(f'{k} = excluded.{k}' for k in meta)}",
+                    tuple(insert.values()),
+                )
+        if not updated:
+            conn.rollback()
+            return jsonify({'error': 'Ese video no está en la biblioteca'}), 404
         conn.commit()
 
         # Limpiar cache
         global BIB_CACHE_BY_OWNER
         BIB_CACHE_BY_OWNER.clear()
 
-        return jsonify({'success': True, 'metadata_locked': bool(metadata_locked)})
+        return jsonify({'success': True, 'updated': updated, 'metadata_locked': bool(metadata_locked)})
     except Exception as e:
         return jsonify({'error': str(e)}), 500
     finally:
         conn.close()
 
 
-# ============= BÚSQUEDA Y DESCARGA DE SUBTÍTULOS ONLINE =============
 @api_bp.route('/api/subtitles/search', methods=['GET'])
 def search_online_subtitles():
     """Search SubDL first and retain Podnapisi as a best-effort fallback."""
@@ -10664,7 +10993,7 @@ def _start_auto_enrich_worker():
         time.sleep(12)  # Esperar inicio del servidor
         try:
             from services.database import get_db
-            from services.video_tagger import get_movie_details, get_tv_details, extract_extended_tmdb_fields, download_poster
+            from services.video_tagger import get_movie_details, get_tv_details, extract_extended_tmdb_fields, download_poster, tmdb_group_filter
             import config
 
             conn = get_db()
@@ -10675,6 +11004,7 @@ def _start_auto_enrich_worker():
                 WHERE tmdb_id IS NOT NULL AND tmdb_id > 0
                   AND (tmdb_director IS NULL AND tmdb_cast IS NULL AND (tmdb_vote_average IS NULL OR tmdb_vote_average = 0))
                   AND media_type = 'video'
+                  AND COALESCE(metadata_locked, 0) = 0
                 LIMIT 250
             ''')
             rows = c.fetchall()
@@ -10700,7 +11030,7 @@ def _start_auto_enrich_worker():
                             download_poster(ext['tmdb_collection_poster'], config.THUMBNAILS_FOLDER, f"collection_{ext['tmdb_collection_id']}")
                         coll_poster = coll_file
 
-                    c.execute('''
+                    c.execute(f'''
                         UPDATE media SET
                         tmdb_collection_id = ?,
                         tmdb_collection_name = ?,
@@ -10712,7 +11042,7 @@ def _start_auto_enrich_worker():
                         tmdb_vote_average = ?,
                         tmdb_country = ?,
                         tmdb_backdrop = ?
-                        WHERE tmdb_id = ?
+                        WHERE tmdb_id = ? AND media_type = 'video' {tmdb_group_filter(ftype)}
                     ''', (
                         ext.get('tmdb_collection_id'),
                         ext.get('tmdb_collection_name'),
@@ -15120,8 +15450,8 @@ def _save_video_artwork_image(img, clean_path, kind, suffix_seed=''):
     conn = get_db()
     try:
         conn.execute(
-            f"UPDATE media SET {col_name} = ?, metadata_locked = 1 WHERE rel_path = ? OR rel_path LIKE ?",
-            (filename, clean_path, f"{clean_path}/%"),
+            f"UPDATE media SET {col_name} = ?, metadata_locked = 1 WHERE rel_path = ? OR rel_path LIKE ? ESCAPE '!'",
+            (filename, clean_path, _like_children(clean_path)),
         )
         conn.execute(
             f"""
@@ -15188,8 +15518,8 @@ def api_video_capture_frame():
     target_rel = raw_path
     try:
         row = conn.execute(
-            "SELECT rel_path FROM media WHERE media_type = 'video' AND (rel_path = ? OR rel_path LIKE ?) ORDER BY rel_path LIMIT 1",
-            (raw_path, f"{raw_path}/%"),
+            "SELECT rel_path FROM media WHERE media_type = 'video' AND (rel_path = ? OR rel_path LIKE ? ESCAPE '!') ORDER BY rel_path LIMIT 1",
+            (raw_path, _like_children(raw_path)),
         ).fetchone()
         if row and row['rel_path']:
             target_rel = str(row['rel_path']).replace('\\', '/')
@@ -15268,7 +15598,8 @@ def api_video_tmdb_candidates():
             })
         return jsonify({'ok': True, 'candidates': out})
     except Exception as exc:
-        return jsonify({'ok': False, 'error': str(exc), 'candidates': []}), 502
+        print(f"Error buscando candidatos TMDB: {type(exc).__name__}")
+        return jsonify({'ok': False, 'error': 'No se pudo consultar TMDB. Inténtalo de nuevo.', 'candidates': []}), 502
 
 
 @api_bp.route('/api/seasonal/rows', methods=['GET'])

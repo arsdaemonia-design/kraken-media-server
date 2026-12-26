@@ -420,12 +420,12 @@ def get_artist_profile(artist_name, spotify_token_fn=None, force_refresh=False):
     try:
         conn = get_db()
         _ensure_artist_cache_table(conn)
-        row = None if force_refresh else conn.execute(
+        row = conn.execute(
             "SELECT * FROM artist_cache WHERE artist_key = ?",
             (key,),
         ).fetchone()
 
-        if row and (now - float(row['updated_at'] or 0) < _ARTIST_TTL_SECONDS):
+        if row and not force_refresh and (now - float(row['updated_at'] or 0) < _ARTIST_TTL_SECONDS):
             img_file = str(row['image_file'] or '').strip()
             img_exists = bool(img_file and os.path.isfile(os.path.join(thumbs_dir, img_file)))
             image_out = f"/caratula/{img_file}" if img_exists else str(row['image_url'] or '')
@@ -492,6 +492,26 @@ def get_artist_profile(artist_name, spotify_token_fn=None, force_refresh=False):
             similar = _find_local_similar_artists(conn, clean_name, limit=8)
 
         source_str = '+'.join(sources) if sources else 'local'
+        saved_at = now
+        if not bio or not raw_img_url or not sources:
+            # Alguna fuente falló: no pisar lo que ya había y volver a intentarlo en unas horas
+            saved_at = now - _ARTIST_TTL_SECONDS + 6 * 3600
+            if row:
+                bio = bio or str(row['bio'] or '')
+                if not raw_img_url:
+                    raw_img_url = str(row['image_url'] or '')
+                    img_file = str(row['image_file'] or '')
+                    img_exists = bool(img_file and os.path.isfile(os.path.join(thumbs_dir, img_file)))
+                    image_out = f"/caratula/{img_file}" if img_exists else raw_img_url
+                spotify_id = spotify_id or str(row['spotify_id'] or '')
+                followers = followers or int(row['spotify_followers'] or 0)
+                sp_tags = sp_tags or _safe_json_list(row['spotify_tags'])
+                base_tags = base_tags or _safe_json_list(row['tags_json'])
+                if not dz:
+                    similar = _safe_json_list(row['similar_json']) or similar
+                if not sources:
+                    display_name = str(row['artist_name'] or display_name)
+                    source_str = str(row['source'] or source_str)
         conn.execute(
             '''
             INSERT OR REPLACE INTO artist_cache (
@@ -512,8 +532,8 @@ def get_artist_profile(artist_name, spotify_token_fn=None, force_refresh=False):
                 json.dumps(base_tags, ensure_ascii=False),
                 json.dumps(similar, ensure_ascii=False),
                 source_str,
-                now,
-                now,
+                saved_at,
+                saved_at,
             ),
         )
         if similar:

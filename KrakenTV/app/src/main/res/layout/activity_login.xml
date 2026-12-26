@@ -52,7 +52,7 @@
         android:layout_width="520dp"
         android:layout_height="52dp"
         android:background="@drawable/bg_pill_button"
-        android:text="📱 Continuar con Código QR / Perfiles Visuales"
+        android:text="Continuar con Código QR / Perfiles Visuales"
         android:textColor="#FFFFFF"
         android:textSize="15sp"
         android:textStyle="bold"

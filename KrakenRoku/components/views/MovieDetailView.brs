@@ -1,7 +1,6 @@
 sub init()
     m.focusAnchor = m.top.findNode("focusAnchor")
     m.backdrop = m.top.findNode("backdrop")
-    m.poster = m.top.findNode("poster")
     m.eyebrowLbl = m.top.findNode("eyebrowLbl")
     m.titleLbl = m.top.findNode("titleLbl")
     m.metaLbl = m.top.findNode("metaLbl")
@@ -10,26 +9,12 @@ sub init()
     m.btnPlayBg = m.top.findNode("btnPlayBg")
     m.btnPlayIcon = m.top.findNode("btnPlayIcon")
     m.btnPlayLbl = m.top.findNode("btnPlayLbl")
-    m.btnAudioBg = m.top.findNode("btnAudioBg")
-    m.btnAudioIcon = m.top.findNode("btnAudioIcon")
-    m.btnAudioLbl = m.top.findNode("btnAudioLbl")
-    m.btnWlBg = m.top.findNode("btnWlBg")
-    m.btnWlLbl = m.top.findNode("btnWlLbl")
-    m.btnRestartBg = m.top.findNode("btnRestartBg")
-    m.btnRestartLbl = m.top.findNode("btnRestartLbl")
-    m.btnCloseBg = m.top.findNode("btnCloseBg")
-    m.btnCloseLbl = m.top.findNode("btnCloseLbl")
+    m.btnAudio = m.top.findNode("btnAudio")
+    m.btnWl = m.top.findNode("btnWl")
+    m.btnRestart = m.top.findNode("btnRestart")
     m.simTitleLbl = m.top.findNode("simTitleLbl")
     m.simClip = m.top.findNode("simClip")
     m.simTrack = m.top.findNode("simTrack")
-    m.detPills = []
-    for i = 0 to 3
-        m.detPills.Push({
-            bg: m.top.findNode("detPill" + i.ToStr().Trim() + "Bg"),
-            lbl: m.top.findNode("detPill" + i.ToStr().Trim() + "Lbl")
-        })
-    end for
-
     m.btnIdx = 0
     m.hasResume = false
     m.audioTracks = []
@@ -73,13 +58,13 @@ end sub
 
 sub clearTextures()
     m.backdrop.uri = ""
-    m.poster.uri = ""
     clearSimShelf()
 end sub
 
 sub onVideoChanged()
     v = m.top.videoData
     if v = invalid then return
+    m.data = v
     print "[KrakenDetail] opened "; asStr(v.title)
     m.inSimGrid = false
     m.btnIdx = 0
@@ -87,77 +72,18 @@ sub onVideoChanged()
     m.audioTracks = []
     m.audioPos = -1
     m.selectedAudioIdx = -1
-    if m.btnAudioLbl <> invalid then m.btnAudioLbl.text = "Audio: Auto"
+    m.btnAudio.label = "Audio"
+    m.btnAudio.accented = false
 
     col = asStr(v.collection_name)
     if col <> ""
         m.eyebrowLbl.text = UCase(cleanText(col))
     else
-        m.eyebrowLbl.text = "PELÍCULA"
+        m.eyebrowLbl.text = ""
     end if
     m.titleLbl.text = cleanText(v.title)
 
-    pills = []
-    if numVal(v.vote_average) > 0
-        pills.Push({ txt: "★ " + Left(asStr(v.vote_average), 3), tone: "gold" })
-    end if
-    yr = asStr(v.year)
-    if yr <> "" then pills.Push({ txt: yr, tone: "cyan" })
-    resStr = asStr(v.resolution)
-    if resStr <> "" then pills.Push({ txt: UCase(resStr), tone: "emerald" })
-    durSec = intVal(v.duration_seconds)
-    if durSec > 60
-        mins = Int(durSec / 60)
-        if mins >= 60
-            pills.Push({ txt: Int(mins / 60).ToStr().Trim() + "h " + (mins mod 60).ToStr().Trim() + "m", tone: "slate" })
-        else
-            pills.Push({ txt: mins.ToStr().Trim() + "m", tone: "slate" })
-        end if
-    else if asStr(v.country) <> ""
-        pills.Push({ txt: asStr(v.country).Split(",")[0].Trim(), tone: "cyan" })
-    end if
-
-    for i = 0 to m.detPills.Count() - 1
-        slot = m.detPills[i]
-        if i < pills.Count()
-            slot.bg.visible = true
-            slot.lbl.visible = true
-            slot.lbl.text = pills[i].txt
-            tone = pills[i].tone
-            if tone = "gold"
-                slot.bg.blendColor = "0xF59E0B78"
-                slot.lbl.color = "0xFDE68AFF"
-            else if tone = "emerald"
-                slot.bg.blendColor = "0x10B98178"
-                slot.lbl.color = "0x6EE7B7FF"
-            else if tone = "cyan"
-                slot.bg.blendColor = "0x06B6D46E"
-                slot.lbl.color = "0x67E8F9FF"
-            else
-                slot.bg.blendColor = "0x1E293BD8"
-                slot.lbl.color = "0xF1F5F9FF"
-            end if
-        else
-            slot.bg.visible = false
-            slot.lbl.visible = false
-        end if
-    end for
-
-    parts = []
-    ctry = asStr(v.country)
-    if durSec > 60 and ctry <> ""
-        parts.Push(ctry.Split(",")[0].Trim())
-    end if
-    gCnt = arrCount(v.genres)
-    if gCnt > 0
-        gList = []
-        for i = 0 to gCnt - 1
-            if i >= 4 then exit for
-            gList.Push(cleanText(v.genres[i]))
-        end for
-        parts.Push(gList.Join(" · "))
-    end if
-    m.metaLbl.text = parts.Join("  •  ")
+    m.metaLbl.text = metaLineFor(v)
 
     ov = asStr(v.overview)
     if ov <> ""
@@ -171,9 +97,8 @@ sub onVideoChanged()
     if dirStr <> "" then cred.Push("Dirección: " + cleanText(dirStr))
     castStr = asStr(v.cast)
     if castStr <> "" then cred.Push("Reparto: " + cleanText(castStr))
-    m.creditsLbl.text = cred.Join("   |   ")
+    m.creditsLbl.text = cred.Join("   ·   ")
 
-    m.poster.uri = posterUrl(v)
     bdu = asStr(v.backdrop_url)
     if bdu <> ""
         m.backdrop.uri = bdu
@@ -182,25 +107,13 @@ sub onVideoChanged()
         if Left(bd, 4) = "http"
             m.backdrop.uri = buildSafeUrl(m.top.serverUrl, bd)
         else if Left(bd, 1) = "/"
-            m.backdrop.uri = "https://image.tmdb.org/t/p/w780" + bd
+            m.backdrop.uri = "https://image.tmdb.org/t/p/w1280" + bd
         else
             m.backdrop.uri = posterUrl(v)
         end if
     end if
 
-    if m.hasResume
-        m.btnPlayLbl.text = "Reanudar"
-        m.btnRestartBg.visible = true
-        m.btnRestartLbl.visible = true
-        m.btnCloseBg.translation = [1260, 312]
-        m.btnCloseLbl.translation = [1260, 312]
-    else
-        m.btnPlayLbl.text = "Reproducir"
-        m.btnRestartBg.visible = false
-        m.btnRestartLbl.visible = false
-        m.btnCloseBg.translation = [1024, 312]
-        m.btnCloseLbl.translation = [1024, 312]
-    end if
+    paintResume()
     onWatchlistStateChanged()
 
     clearSimShelf()
@@ -224,6 +137,8 @@ sub onVideoChanged()
 end sub
 
 sub onSimilarLoaded(event as object)
+    if m.simTask = invalid then return
+    if not m.simTask.isSameNode(event.getRoSGNode()) then return
     res = event.getData()
     if res = invalid then return
     if not boolVal(res.ok) then return
@@ -304,12 +219,29 @@ sub pickSimilarAt(idx as integer)
 end sub
 
 sub onWatchlistStateChanged()
-    if m.btnWlLbl = invalid then return
-    if boolVal(m.top.inWatchlist)
-        m.btnWlLbl.text = "En Por ver"
-    else
-        m.btnWlLbl.text = "+ Por ver"
-    end if
+    inList = boolVal(m.top.inWatchlist)
+    m.btnWl.accented = inList
+    if inList then m.btnWl.icon = "ic_check" else m.btnWl.icon = "ic_plus"
+    updateButtons()
+end sub
+
+sub paintResume()
+    m.hasResume = (intVal(m.data.progress_seconds) > 0)
+    m.btnRestart.visible = m.hasResume
+    if m.hasResume then m.btnPlayLbl.text = "Reanudar" else m.btnPlayLbl.text = "Reproducir"
+end sub
+
+' Al volver del reproductor se actualiza el avance sin mover el foco.
+sub refreshAfterPlayback(st as dynamic)
+    if st = invalid or m.data = invalid then return
+    if intVal(st.mediaId) <> intVal(m.data.id) then return
+    d = m.data
+    secs = intVal(st.pos)
+    dur = intVal(st.dur)
+    if dur > 0 and secs > dur * 0.95 then secs = 0
+    d.progress_seconds = secs
+    m.data = d
+    paintResume()
     updateButtons()
 end sub
 
@@ -323,7 +255,7 @@ sub triggerToggleWatchlist()
     if p = "" then return
     task = CreateObject("roSGNode", "KrakenApiTask")
     task.action = "toggleWatchlist"
-    task.payload = { itemKey: p, mediaPath: p }
+    task.payload = { itemKey: watchlistKeyFor(v), mediaPath: p }
     task.observeField("response", "onWatchlistToggled")
     m.wlTask = task
     task.control = "RUN"
@@ -350,22 +282,17 @@ sub onTracksLoaded(event as object)
 end sub
 
 sub updateAudioButtonText()
-    if m.btnAudioLbl = invalid then return
-    cnt = m.audioTracks.Count()
-    if m.audioPos < 0 or m.audioPos >= cnt
+    if m.audioPos < 0 or m.audioPos >= m.audioTracks.Count()
         m.selectedAudioIdx = -1
-        if cnt > 1
-            m.btnAudioLbl.text = "Audio: Auto (" + cnt.ToStr().Trim() + ")"
-        else
-            m.btnAudioLbl.text = "Audio: Auto"
-        end if
+        m.btnAudio.label = "Audio"
     else
         trk = m.audioTracks[m.audioPos]
-        m.selectedAudioIdx = intVal(trk.index)
-        lbl = cleanText(trk.title)
-        if Len(lbl) > 20 then lbl = Left(lbl, 19) + "…"
-        m.btnAudioLbl.text = lbl
+        m.selectedAudioIdx = m.audioPos
+        lbl = cleanText(trk.language)
+        if lbl = "" then lbl = cleanText(trk.title)
+        m.btnAudio.label = lbl
     end if
+    m.btnAudio.accented = (m.selectedAudioIdx >= 0)
 end sub
 
 sub cycleAudioSelection()
@@ -378,56 +305,12 @@ sub cycleAudioSelection()
 end sub
 
 sub updateButtons()
-    focusedPlay = (not m.inSimGrid and m.btnIdx = 0)
-    focusedAudio = (not m.inSimGrid and m.btnIdx = 1)
-    focusedWl = (not m.inSimGrid and m.btnIdx = 2)
-    focusedRestart = (not m.inSimGrid and m.hasResume and m.btnIdx = 3)
-    closeIdx = 3
-    if m.hasResume then closeIdx = 4
-    focusedClose = (not m.inSimGrid and m.btnIdx = closeIdx)
-
-    if focusedPlay
-        m.btnPlayBg.blendColor = "0x34D399FF"
-    else
-        m.btnPlayBg.blendColor = "0x10B981FF"
-    end if
-
-    if focusedAudio
-        m.btnAudioBg.blendColor = "0xFFFFFFFF"
-        m.btnAudioLbl.color = "0x05070BFF"
-        m.btnAudioIcon.blendColor = "0x05070BFF"
-    else
-        m.btnAudioBg.blendColor = "0x1E293BD8"
-        m.btnAudioLbl.color = "0xFFFFFFFF"
-        m.btnAudioIcon.blendColor = "0x34D399FF"
-    end if
-
-    if focusedWl
-        m.btnWlBg.blendColor = "0xFFFFFFFF"
-        m.btnWlLbl.color = "0x05070BFF"
-    else if boolVal(m.top.inWatchlist)
-        m.btnWlBg.blendColor = "0xF59E0B55"
-        m.btnWlLbl.color = "0xFDE68AFF"
-    else
-        m.btnWlBg.blendColor = "0x1E293BD8"
-        m.btnWlLbl.color = "0xFFFFFFFF"
-    end if
-
-    if focusedRestart
-        m.btnRestartBg.blendColor = "0xFFFFFFFF"
-        m.btnRestartLbl.color = "0x05070BFF"
-    else
-        m.btnRestartBg.blendColor = "0x1E293BD8"
-        m.btnRestartLbl.color = "0xFFFFFFFF"
-    end if
-
-    if focusedClose
-        m.btnCloseBg.blendColor = "0xFFFFFFFF"
-        m.btnCloseLbl.color = "0x05070BFF"
-    else
-        m.btnCloseBg.blendColor = "0x1E293BD8"
-        m.btnCloseLbl.color = "0xFFFFFFFF"
-    end if
+    f = m.btnIdx
+    if m.inSimGrid then f = -1
+    if f = 0 then m.btnPlayBg.blendColor = "0xFFFFFFFF" else m.btnPlayBg.blendColor = "0x34D399FF"
+    m.btnAudio.focused = (f = 1)
+    m.btnWl.focused = (f = 2)
+    m.btnRestart.focused = (f = 3)
 end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
@@ -474,8 +357,8 @@ function onKeyEvent(key as string, press as boolean) as boolean
         return true
     end if
 
-    maxBtn = 3
-    if m.hasResume then maxBtn = 4
+    maxBtn = 2
+    if m.hasResume then maxBtn = 3
 
     if key = "left"
         if m.btnIdx > 0 then m.btnIdx = m.btnIdx - 1
@@ -496,7 +379,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
         end if
         return true
     else if key = "play"
-        v = m.top.videoData
+        v = m.data
         if v <> invalid
             m.top.playRequest = { video: v, startSeconds: intVal(v.progress_seconds), audioIdx: m.selectedAudioIdx }
         end if
@@ -505,7 +388,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
         if m.simPickClock <> invalid
             if m.simPickClock.TotalMilliseconds() < 300 then return true
         end if
-        v = m.top.videoData
+        v = m.data
         if v = invalid then return true
         if m.btnIdx = 0
             startSec = intVal(v.progress_seconds)
@@ -514,14 +397,8 @@ function onKeyEvent(key as string, press as boolean) as boolean
             cycleAudioSelection()
         else if m.btnIdx = 2
             triggerToggleWatchlist()
-        else if m.hasResume
-            if m.btnIdx = 3
-                m.top.playRequest = { video: v, startSeconds: 0, audioIdx: m.selectedAudioIdx }
-            else
-                m.top.closeRequested = true
-            end if
         else
-            m.top.closeRequested = true
+            m.top.playRequest = { video: v, startSeconds: 0, audioIdx: m.selectedAudioIdx }
         end if
         return true
     end if
