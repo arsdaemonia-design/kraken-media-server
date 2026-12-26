@@ -50,10 +50,9 @@ Kraken detecta el puerto siguiendo esta prioridad:
 ### 1.4 Asistente Inicial (Primer Ingreso)
 La primera vez que entres verás la pantalla de **Configuración Inicial**:
 1. **Usuario Admin y Avatar:** elige un avatar de Kraken, tu nombre de usuario y una contraseña segura (**mínimo 8 caracteres**).
-2. **PIN Maestro:** clave numérica (**mínimo 4 dígitos**, por defecto `3041` hasta que la cambies). Protege:
-   * Acceso a las pestañas de administración (*Servidor*, *Usuarios*, *Invitaciones*, *Bóveda +18*).
-   * Desbloqueo de contenido `+18`.
-   * Descarga de archivos nuevos al servidor desde **Descargar**.
+2. **PIN para contenido +18:** de **4 a 8 números**. Solo sirve para mostrar el contenido `+18` en cada dispositivo.
+   * Administrar (*Servidor*, *Usuarios*, borrar, mover, editar, descargar al servidor) depende de tu **cuenta de administrador**, no del PIN.
+   * Si vienes de una versión anterior y nunca lo cambiaste, sigues con el de fábrica: cámbialo en *Ajustes → Servidor y Rutas*.
 3. **Ruta de Archivos (`media_path`):** selecciona tu disco o carpeta raíz (ej. `/Volumes/NAS EDER` en macOS o `D:\Mis Discos` en Windows). Kraken trabajará sobre la subcarpeta **`Kraken Media`** dentro de esa ruta (o directamente sobre esa carpeta si ya se llama `Kraken Media`).
 4. **Estructura recomendada dentro de `Kraken Media/`:**
    ```text
@@ -164,6 +163,7 @@ Si vas a migrar de computadora, respalda estas rutas:
 Al cambiar a **🎬 Video** tienes herramientas rápidas y limpias en la cabecera:
 1. **Categorías y Géneros:** alterna entre *Todo*, *Películas*, *Series*, *Favoritos*, carpetas, géneros y la fila dinámica de **Cine Mixes** verticales (`2:3`) por temáticas, subgéneros y directores.
 2. **🌍 Países (Estilo MUBI):** botón de mundo junto a `¿Qué veo?` para explorar tu cine por país de origen con bandera y contador.
+   * **Colecciones:** en la portada de Video hay filas de **Cine del mundo** (banderas), **Directores** y **Para ver según el tema**. Al abrir una ves su portada y todos tus títulos. En Android TV y Roku también hay **Sagas** y **Por época**.
 3. **Embudo de Filtros (`⚙️` junto al buscador):** despliega en un menú translúcido todas las opciones avanzadas:
    * **Tamaño de tarjetas (`S / M / L`)** y **Ordenar por** (*Recientes*, *Mejor nota*, *Más nuevas*, *Clásicas*, *A-Z*, *Más cortas*)
    * **Agrupar Sagas** (junta franquicias como *Harry Potter* o *Toy Story* en 1 tarjeta)

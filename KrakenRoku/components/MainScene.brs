@@ -53,7 +53,9 @@ sub init()
     m.musicNowPlaying = invalid
     m.playedIds = {}
 
-    m.radarSid = "roku_" + CreateObject("roDateTime").AsSeconds().ToStr().Trim() + "_" + Int(Rnd(0) * 899999 + 100000).ToStr().Trim()
+    ' Identificador fijo de Kraken en esta Roku: así conserva su sitio y su nombre en la lista de dispositivos.
+    chan = CreateObject("roDeviceInfo").GetChannelClientId()
+    m.radarSid = "rokutv_" + LCase(chan.Replace("-", ""))
     mdl = cleanText(CreateObject("roDeviceInfo").GetModelDisplayName())
     m.deviceName = "Roku TV"
     if mdl <> "" then m.deviceName = "Roku TV · " + mdl
@@ -88,6 +90,9 @@ sub init()
     m.room = invalid
 
     m.activeNav = "home"
+    m.collectionGroups = []
+    m.activeCollection = invalid
+    m.pendingCollection = invalid
     m.quickKidMode = false
     m.watchlistKeys = {}
     m.activeGenre = ""
@@ -256,7 +261,7 @@ sub activateNav(k as string)
         m.heroVideo = invalid
         loadCatalogFirstPage()
     else if k = "pin"
-        openTextDialog("pin", "Bóveda +18 (PIN maestro, vacío para bloquear)", "Aplicar", true)
+        openTextDialog("pin", "Bóveda +18 (PIN, vacío para bloquear)", "Aplicar", true)
     else if k = "account"
         openAccountDialog()
     else
@@ -478,7 +483,7 @@ sub playRemoteMedia(j as object, startSec as integer)
         openPicker("No se pudo abrir en la Roku", ["Entendido"], ["close"], "notice", "", "Solo se puede enviar contenido de tu biblioteca Kraken.")
         return
     end if
-    if startSec < 0 then startSec = 0
+    if startSec < 0 then startSec = intVal(j.start)
     ' Se cierra lo que esté sonando para que no queden dos cosas a la vez.
     if m.musicPlayerView.visible then m.musicPlayerView.remoteCmd = { act: "stop" }
     if isVideo
@@ -486,7 +491,13 @@ sub playRemoteMedia(j as object, startSec as integer)
     else
         if m.playerView.visible then m.playerView.remoteCmd = { act: "stop" }
         hideAllViews()
-        playMusicQueue([remoteTrack(j)], 0, "home")
+        songs = [remoteTrack(j)]
+        if arrCount(j.queue) > 0
+            for each t in j.queue
+                if intVal(t.id) > 0 then songs.Push(remoteTrack(t))
+            end for
+        end if
+        playMusicQueue(songs, 0, "home")
         if startSec > 0 then m.musicPlayerView.remoteCmd = { act: "seek", value: startSec }
     end if
     tuneRadar()
@@ -643,10 +654,27 @@ sub onApiResponse(event as object)
         end if
         m.radarTimer.control = "start"
         sendRadarPing()
+        runApi("loadCollections", { kidMode: m.quickKidMode })
         if res.next_offset <> invalid
             runApi("loadRemainingCatalog", { startOffset: intVal(res.next_offset), kidMode: m.quickKidMode })
         end if
         checkAutoLaunch()
+    else if act = "loadCollections"
+        if not boolVal(res.ok) then return
+        m.collectionGroups = res.groups
+        if m.activeNav = "home" then renderHomeRows()
+    else if act = "openCollection"
+        if m.pendingCollection = invalid or m.pendingCollection.id <> asStr(res.id) then return
+        col = m.pendingCollection
+        m.pendingCollection = invalid
+        m.heroMeta.text = asStr(col.meta_line)
+        if m.activeNav <> "home" or not m.homeGroup.visible then return
+        if not boolVal(res.ok) or arrCount(res.items) = 0
+            m.heroMeta.text = "No se pudo abrir. Inténtalo otra vez."
+            return
+        end if
+        m.activeCollection = { title: asStr(col.title), items: res.items }
+        openSection("collection")
     else if act = "loadRemainingCatalog"
         if not boolVal(res.ok) then return
         added = addCatalogItems(res.items)
@@ -790,6 +818,9 @@ sub loadCatalogFirstPage()
     cancelApi("loadRemainingCatalog")
     m.catalogFailed = false
     showBusy("Cargando tu biblioteca Kraken…")
+    m.collectionGroups = []
+    m.activeCollection = invalid
+    if m.activeNav = "collection" then m.activeNav = "home"
     runApi("loadCatalogPage", { offset: 0, kidMode: m.quickKidMode })
 end sub
 
@@ -839,7 +870,10 @@ sub updateHeroWithVideo(v as object)
         m.heroTitle.text = cleanText(v.title)
         m.heroMeta.text = metaLineFor(v)
         m.heroOverview.text = cleanText(v.overview)
-        if LCase(asStr(v.kind)) = "series"
+        if asStr(v.kind) = "collection"
+            m.heroMeta.text = asStr(v.meta_line)
+            m.heroPlayLbl.text = "Ver títulos"
+        else if LCase(asStr(v.kind)) = "series"
             m.heroPlayLbl.text = "Ver episodios"
         else if intVal(v.progress_seconds) > 0
             m.heroPlayLbl.text = "Reanudar"
@@ -885,6 +919,10 @@ end sub
 sub activateHeroButton()
     v = m.heroVideo
     if v = invalid then return
+    if asStr(v.kind) = "collection" and m.heroBtnIdx < 3
+        openCollection(v)
+        return
+    end if
     if m.heroBtnIdx = 0
         if LCase(asStr(v.kind)) = "series"
             openItem(v, "home")
@@ -964,6 +1002,11 @@ sub renderHomeRows()
     pushHomeRow(rows, "watchlist", "Por ver", wl)
     pushHomeRow(rows, "movies", "Películas recientes", movies)
     pushHomeRow(rows, "series", "Series recientes", shows)
+    if arrCount(m.collectionGroups) > 0
+        for each grp in m.collectionGroups
+            pushHomeRow(rows, grp.id, grp.title, grp.items)
+        end for
+    end if
     pushHomeRow(rows, "top", "Mejor calificadas", rated)
     ranked = []
     for each gn in counts
@@ -990,14 +1033,25 @@ sub renderHomeRows()
     root = CreateObject("roSGNode", "ContentNode")
     newR = -1
     newC = 0
+    sizes = []
+    heights = []
     for r = 0 to rows.Count() - 1
         rowNode = root.createChild("ContentNode")
         rowNode.title = rows[r].title
+        shape = "row"
+        if Left(rows[r].id, 4) = "col:" then shape = "wide"
+        if shape = "wide"
+            sizes.Push([338, 254])
+            heights.Push(254)
+        else
+            sizes.Push([246, 412])
+            heights.Push(412)
+        end if
         for c = 0 to rows[r].items.Count() - 1
             v = rows[r].items[c]
             node = rowNode.createChild("ContentNode")
             populatePosterNode(node, v)
-            node.description = "row"
+            node.description = shape
             if rows[r].id = keepRow
                 newR = r
                 if videoDedupeKey(v) = keepItem then newC = c
@@ -1005,6 +1059,10 @@ sub renderHomeRows()
         end for
     end for
     m.homeRowData = rows
+    if sizes.Count() > 0
+        m.homeRows.rowItemSize = sizes
+        m.homeRows.rowHeights = heights
+    end if
     m.homeRows.content = root
     if newR >= 0 then m.homeRows.jumpToRowItem = [newR, newC]
 
@@ -1046,12 +1104,37 @@ sub onHomeRowSelected(event as object)
     cell = event.getData()
     v = homeRowItem(cell)
     if v = invalid then return
-    if m.homeRowData[cell[0]].id = "continue"
+    if asStr(v.kind) = "collection"
+        openCollection(v)
+    else if m.homeRowData[cell[0]].id = "continue"
         startVideoPlayback({ video: v, startSeconds: intVal(v.progress_seconds) }, "home")
     else
         openItem(v, "home")
     end if
 end sub
+
+sub openCollection(col as object)
+    if col = invalid then return
+    m.pendingCollection = col
+    if m.heroVideo = invalid or asStr(m.heroVideo.id) <> asStr(col.id) then updateHeroWithVideo(col)
+    m.heroMeta.text = "Abriendo…"
+    runApi("openCollection", { id: asStr(col.id), kidMode: m.quickKidMode })
+end sub
+
+' Los títulos en el orden del servidor, con el avance que ya conoce la app.
+function collectionVideos() as object
+    out = []
+    if m.activeCollection = invalid then return out
+    known = {}
+    for each v in m.allVideos
+        known[videoDedupeKey(v)] = v
+    end for
+    for each v in m.activeCollection.items
+        k = videoDedupeKey(v)
+        if known.DoesExist(k) then out.Push(known[k]) else out.Push(v)
+    end for
+    return out
+end function
 
 ' ---------------------------------------------------------------- cuadrículas
 sub renderCatalogGrid()
@@ -1061,7 +1144,11 @@ sub renderCatalogGrid()
     for each v in m.allVideos
         if itemMatchesFilters(v) then list.Push(v)
     end for
-    m.filteredVideos = sortVideosBy(list, m.activeSort)
+    if m.activeNav = "collection"
+        m.filteredVideos = collectionVideos()
+    else
+        m.filteredVideos = sortVideosBy(list, m.activeSort)
+    end if
     updateGridHeaderText()
     root = CreateObject("roSGNode", "ContentNode")
     for each v in m.filteredVideos
@@ -1079,13 +1166,14 @@ end sub
 sub updateGridHeaderText()
     names = { watchlist: "Por ver", movies: "Películas", series: "Series" }
     t = asStr(names[m.activeNav])
+    if m.activeNav = "collection" and m.activeCollection <> invalid then t = m.activeCollection.title
     if m.activeGenre <> "" then t = t + " · " + m.activeGenre
     if m.activeCountry <> "" then t = t + " · " + m.activeCountry
     m.gridTitleLbl.text = t + "  (" + m.filteredVideos.Count().ToStr().Trim() + ")"
 end sub
 
 sub appendNewFilteredItems(newItems as object)
-    if arrCount(newItems) = 0 then return
+    if arrCount(newItems) = 0 or m.activeNav = "collection" then return
     root = m.catalogGrid.content
     if root = invalid or m.activeSort <> "title"
         ' El nuevo orden mezclaría títulos: se rehace conservando el enfocado.
@@ -1887,6 +1975,9 @@ function onKeyEvent(key as string, press as boolean) as boolean
     if key = "back" and m.focusArea <> "nav"
         if m.activeNav = "playlists" and m.activePlaylistName <> ""
             closePlaylist()
+        else if m.activeNav = "collection"
+            ' Inicio conserva la fila: se vuelve a la misma tarjeta.
+            openSection("home")
         else
             focusNav()
         end if
@@ -1969,6 +2060,10 @@ function onKeyEvent(key as string, press as boolean) as boolean
         if Int(cur / 6) < Int((cnt - 1) / 6) then g.jumpToItem = cnt - 1
     else if key = "play" and m.activeNav = "home"
         v = homeRowItem(m.homeRows.rowItemFocused)
+        if v <> invalid and asStr(v.kind) = "collection"
+            openCollection(v)
+            return true
+        end if
         if v <> invalid and asStr(v.kind) <> "series" then startVideoPlayback({ video: v, startSeconds: intVal(v.progress_seconds) }, "home")
     end if
     return true

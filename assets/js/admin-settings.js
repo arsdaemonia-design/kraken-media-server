@@ -35,7 +35,7 @@ async function checkSetupStatus() {
 }
 /**
  * `showSetupWizard()`
- * Despliega el modal interactivo de configuración inicial (ruta de biblioteca y PIN Maestro).
+ * Despliega el modal interactivo de configuración inicial (ruta de biblioteca y PIN +18).
  */
 function showSetupWizard() {
     if (document.getElementById('kraken-setup-modal')) return;
@@ -62,7 +62,7 @@ function showSetupWizard() {
                 
                 <div>
                     <label class="block text-xs font-bold text-emerald-400 uppercase tracking-widest mb-2 ml-1">
-                        <i class="fa-solid fa-lock mr-1"></i> PIN de Seguridad
+                        <i class="fa-solid fa-lock mr-1"></i> PIN para contenido +18
                     </label>
                     <input type="password" id="setup-pin" placeholder="Minimo 4 digitos" 
                            class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition"
@@ -88,7 +88,7 @@ function showSetupWizard() {
             
             <div class="mt-6 text-center">
                 <p class="text-xs text-zinc-500">
-                    Este email y PIN se usarán para administrar el servidor.<br>
+                    Con esta cuenta administras el servidor. El PIN solo abre el contenido +18.<br>
                     Guárdalos en un lugar seguro.
                 </p>
             </div>
@@ -114,8 +114,8 @@ async function submitSetupWizard() {
         showToast('Solo se permiten emails de Gmail', 'error');
         return;
     }
-    if (pin.length < 4) {
-        showToast('PIN debe tener al menos 4 digitos', 'error');
+    if (!/^\d{4,8}$/.test(pin)) {
+        showToast('El PIN debe tener de 4 a 8 números', 'error');
         return;
     }
 
@@ -383,7 +383,7 @@ function showFirstTimeSetup(d) {
                 
                 <div>
                     <label class="block text-xs font-bold text-emerald-400 uppercase tracking-widest mb-2 ml-1">
-                        <i class="fa-solid fa-key mr-1"></i> PIN Maquin
+                        <i class="fa-solid fa-key mr-1"></i> PIN para contenido +18
                     </label>
                     <input type="password" id="setup-master-pin" placeholder="Mínimo 4 dígitos" minlength="4"
                            class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition">
@@ -451,8 +451,8 @@ async function submitFirstTimeSetup() {
         showToast('Contraseña mínimo 4 caracteres', 'error');
         return;
     }
-    if (!masterPin || masterPin.length < 4) {
-        showToast('PIN mínimo 4 dígitos', 'error');
+    if (!/^\d{4,8}$/.test(masterPin)) {
+        showToast('El PIN debe tener de 4 a 8 números', 'error');
         return;
     }
 
@@ -490,11 +490,10 @@ async function submitFirstTimeSetup() {
 }
 
 /**
- * `showAdminPanel(pin)`
+ * `showAdminPanel()`
  * Construye y abre el panel de administración (pestañas de Ajustes, Usuarios, Contenido +18 y Subtítulos).
  */
-async function pickAdminSettingsFolder(pin) {
-    const activePin = pin || window._currentAdminModalPin || sessionStorage.getItem('kraken_master_pin') || '';
+async function pickAdminSettingsFolder() {
     const btn = document.getElementById('btn-pick-settings-folder');
     const input = document.getElementById('settings-media-path');
     if (btn) {
@@ -505,10 +504,9 @@ async function pickAdminSettingsFolder(pin) {
         const res = await fetch('/api/system/pick_folder', {
             method: 'POST',
             headers: {
-                'Content-Type': 'application/json',
-                'X-Master-Pin': activePin
+                'Content-Type': 'application/json'
             },
-            body: JSON.stringify({ pin: activePin })
+            body: JSON.stringify({})
         });
         const data = await res.json();
         if (data.ok && data.path && input) {
@@ -600,27 +598,25 @@ function _buildNetworkCardHtml(net) {
         </div>`;
 }
 
-async function loadSettingsNetworkCard(pin) {
+async function loadSettingsNetworkCard() {
     const host = document.getElementById('settings-network-card-host');
     if (!host) return;
     try {
-        const res = await fetch('/api/system/network', {
-            headers: { 'X-Master-Pin': pin || window._currentAdminModalPin || sessionStorage.getItem('kraken_master_pin') || '' }
-        });
+        const res = await fetch('/api/system/network');
         if (!res.ok) return;
         const net = await res.json();
         host.innerHTML = _buildNetworkCardHtml(net);
     } catch (_) {}
 }
 
-function showAdminPanel(pin) {
+function showAdminPanel() {
     if (document.getElementById('kraken-settings-modal')) {
         closeKrakenSettingsModal();
     }
     fetch('/api/setup/status')
         .then(r => r.json())
         .then(d => {
-            showUnifiedSettingsModal(d, 'general', pin || '');
+            showUnifiedSettingsModal(d, 'general');
         })
         .catch(() => showToast('Error cargando configuración', 'error'));
 }
@@ -754,8 +750,6 @@ function _getAdminDashHeaders() {
         { 'Content-Type': 'application/json' },
         (window.krakenAuth && typeof window.krakenAuth.headers === 'function') ? window.krakenAuth.headers() : {}
     );
-    const pin = window._currentAdminModalPin || sessionStorage.getItem('kraken_master_pin') || '';
-    if (pin) headers['X-Master-Pin'] = pin;
     return headers;
 }
 
@@ -1121,7 +1115,7 @@ async function loadAdminDashboard(opts = {}) {
 }
 window.loadAdminDashboard = loadAdminDashboard;
 
-function showUnifiedSettingsModal(d, initialTab = null, prefilledPin = '') {
+function showUnifiedSettingsModal(d, initialTab = null) {
     if (document.getElementById('kraken-settings-modal')) {
         closeKrakenSettingsModal();
     }
@@ -1135,8 +1129,6 @@ function showUnifiedSettingsModal(d, initialTab = null, prefilledPin = '') {
     window._krkSettingsMobileDetailOpen = isMobileViewport && jumpDirectMobile;
 
     window._settingsModalStatusData = d || {};
-    window._currentAdminModalPin = prefilledPin || '';
-    window._adminPinVerified = prefilledPin ? prefilledPin : '';
     window._currentSettingsTab = safeInitialTab;
     window._spotifyMatchData = null;
     window._spotifyFilterMode = 'all';
@@ -1595,8 +1587,9 @@ function showUnifiedSettingsModal(d, initialTab = null, prefilledPin = '') {
                                 </div>
                                 
                                 <div>
-                                    <label class="block text-xs font-bold text-zinc-400 uppercase tracking-widest mb-2">Nuevo PIN Maestro</label>
-                                    <input type="password" id="settings-new-pin" placeholder="Mínimo 4 dígitos" minlength="4"
+                                    <label class="block text-xs font-bold text-zinc-400 uppercase tracking-widest mb-2">Nuevo PIN para contenido +18</label>
+                                    ${d.pin_is_default ? '<p class="text-xs text-amber-300 mb-2"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Sigues con el PIN de fábrica, que aparece en la guía. Cámbialo.</p>' : ''}
+                                    <input type="password" id="settings-new-pin" placeholder="4 a 8 números" minlength="4" maxlength="8" inputmode="numeric" autocomplete="new-password"
                                            class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 transition">
                                 </div>
                                 
@@ -1861,8 +1854,8 @@ async function loadAdultList() {
             if(list) {
                 list.innerHTML = d.items.map(i => `
                     <div class="flex justify-between items-center bg-white/5 p-2 rounded">
-                        <div class="truncate text-sm text-zinc-300 w-3/4">${i.title} <span class="text-xs text-zinc-500">(${i.tmdb_rating||'Sin rating'})</span></div>
-                        <button onclick="toggleAdultItem('${i.rel_path}', false)" class="text-xs bg-emerald-600 px-2 py-1 rounded">Restaurar</button>
+                        <div class="truncate text-sm text-zinc-300 w-3/4">${escapeHtml(i.title || i.rel_path)} <span class="text-xs text-zinc-500">(${i.tmdb_rating||'Sin rating'})</span></div>
+                        <button data-path="${escapeHtml(i.rel_path)}" onclick="toggleAdultItem(this.dataset.path, false)" class="text-xs bg-emerald-600 px-2 py-1 rounded">Restaurar</button>
                     </div>
                 `).join('');
             }
@@ -1892,12 +1885,11 @@ async function toggleAdultItem(path, is_adult) {
 
 /**
  * `showSettingsTab(tab)`
- * Cambia la pestaña activa dentro del modal unificado (exige PIN Maestro en pestañas de Administración).
+ * Cambia la pestaña activa dentro del modal unificado (las de administración, solo para administradores; la de +18 pide además el PIN).
  */
 async function showSettingsTab(tab, opts = {}) {
     const isAdmin = typeof window.isCurrentUserSuperAdmin === 'function' && window.isCurrentUserSuperAdmin();
     const adminTabs = ['dashboard', 'general', 'users', 'invites', 'adult'];
-    const pinProtectedTabs = ['general', 'users', 'invites', 'adult'];
 
     if (adminTabs.includes(tab) && !isAdmin) {
         showToast('Sección exclusiva de administración', 'warning');
@@ -1908,32 +1900,20 @@ async function showSettingsTab(tab, opts = {}) {
         _stopAdminDashboardLoop();
     }
 
-    if (pinProtectedTabs.includes(tab)) {
-        let pin = window._currentAdminModalPin || sessionStorage.getItem('kraken_master_pin') || '';
-        if (!pin) {
-            pin = getMasterPin('PIN Maestro requerido para acceder a Administración:');
-        }
-        if (!pin) return false;
-
-        if (window._adminPinVerified !== pin) {
-            try {
-                const checkRes = await fetch('/api/admin/adult/list', {
-                    headers: { 'X-Master-Pin': pin }
-                });
-                if (!checkRes.ok) {
-                    sessionStorage.removeItem('kraken_master_pin');
-                    window._currentAdminModalPin = '';
-                    window._adminPinVerified = '';
-                    showToast('PIN Maestro incorrecto', 'error');
-                    return false;
-                }
-                window._adminPinVerified = pin;
-            } catch (_) {
-                showToast('No se pudo validar el PIN Maestro', 'error');
+    if (tab === 'adult') {
+        if (!getMasterPin('PIN para ver contenido +18:')) return false;
+        try {
+            const res = await fetch('/api/admin/adult/list');
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                sessionStorage.removeItem('kraken_master_pin');
+                showToast(err.error || 'PIN incorrecto', 'error');
                 return false;
             }
+        } catch (_) {
+            showToast('No se pudo comprobar el PIN', 'error');
+            return false;
         }
-        window._currentAdminModalPin = pin;
     }
 
     const userTabs = ['profile', 'playback', 'subtitles', 'spotify', 'about'];
@@ -1995,7 +1975,7 @@ async function showSettingsTab(tab, opts = {}) {
             window.startDashboardConsole();
         }
     } else if (tab === 'general') {
-        loadSettingsNetworkCard(window._currentAdminModalPin);
+        loadSettingsNetworkCard();
     } else if (tab === 'users') {
         loadAdminUsers();
     } else if (tab === 'adult') {
@@ -2082,8 +2062,7 @@ function loadAdminUsers() {
 
     fetch('/api/admin/users', {
         headers: {
-            'Authorization': 'Bearer ' + token,
-            'X-Master-Pin': sessionStorage.getItem('kraken_master_pin') || ''
+            'Authorization': 'Bearer ' + token
         }
     })
         .then(r => {
@@ -2700,11 +2679,10 @@ function buildSubtitleStyle() {
 }
 
 /**
- * `saveSettings(currentPin)`
- * Guarda la ruta de medios, PIN Maestro y opciones del servidor en `/api/settings`.
+ * `saveSettings()`
+ * Guarda la ruta de medios, el PIN +18 y opciones del servidor en `/api/settings`.
  */
 async function connectSpotifyOAuth() {
-    const activePin = window._currentAdminModalPin || sessionStorage.getItem('kraken_master_pin') || '';
     const cidVal = document.getElementById('settings-spotify-client-id')?.value.trim() || '';
     const csecVal = document.getElementById('settings-spotify-client-secret')?.value.trim() || '';
     const btn = document.getElementById('btn-spotify-oauth-connect');
@@ -2718,7 +2696,7 @@ async function connectSpotifyOAuth() {
     try {
         // Si el usuario acaba de pegar Client ID/Secret sin pulsar Guardar, guardarlos antes
         if (cidVal || csecVal) {
-            const savePayload = { pin: activePin };
+            const savePayload = {};
             if (cidVal) savePayload.spotify_client_id = cidVal;
             if (csecVal) savePayload.spotify_client_secret = csecVal;
             const saveRes = await fetch('/api/settings', {
@@ -2735,8 +2713,8 @@ async function connectSpotifyOAuth() {
 
         const res = await fetch('/api/spotify/oauth/init', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-Master-Pin': activePin },
-            body: JSON.stringify({ pin: activePin })
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({})
         });
         const d = await res.json();
         if (!res.ok || !d.ok || !d.auth_url) {
@@ -2771,7 +2749,7 @@ async function connectSpotifyOAuth() {
             try {
                 const stRes = await fetch('/api/setup/status', { cache: 'no-store' });
                 const stData = await stRes.json();
-                showUnifiedSettingsModal(stData, 'general', activePin);
+                showUnifiedSettingsModal(stData, 'general');
             } catch (_) {}
         };
         const onMsg = (ev) => {
@@ -2808,18 +2786,17 @@ async function connectSpotifyOAuth() {
 }
 
 async function disconnectSpotifyOAuth() {
-    const activePin = window._currentAdminModalPin || sessionStorage.getItem('kraken_master_pin') || '';
     try {
         const res = await fetch('/api/spotify/oauth/disconnect', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-Master-Pin': activePin },
-            body: JSON.stringify({ pin: activePin })
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({})
         });
         if (res.ok) {
             showToast('Spotify OAuth desconectado', 'info');
             const stRes = await fetch('/api/setup/status', { cache: 'no-store' });
             const stData = await stRes.json();
-            showUnifiedSettingsModal(stData, 'general', activePin);
+            showUnifiedSettingsModal(stData, 'general');
         }
     } catch (_) {
         showToast('Error desconectando Spotify OAuth', 'error');
@@ -2829,8 +2806,7 @@ async function disconnectSpotifyOAuth() {
 window.connectSpotifyOAuth = connectSpotifyOAuth;
 window.disconnectSpotifyOAuth = disconnectSpotifyOAuth;
 
-async function saveSettings(currentPin) {
-    const activePin = currentPin || window._currentAdminModalPin || sessionStorage.getItem('kraken_master_pin') || '';
+async function saveSettings() {
     const newPin = document.getElementById('settings-new-pin').value;
     const newMediaPath = document.getElementById('settings-media-path')?.value.trim();
     const subdlApiKey = document.getElementById('settings-subdl-api-key')?.value.trim();
@@ -2845,8 +2821,8 @@ async function saveSettings(currentPin) {
     const keepDiskVal = keepDiskInput ? Boolean(keepDiskInput.checked) : false;
     const btn = document.getElementById('settings-save-btn');
 
-    if (newPin && newPin.length < 4) {
-        showToast('PIN debe tener al menos 4 digitos', 'error');
+    if (newPin && !/^\d{4,8}$/.test(newPin)) {
+        showToast('El PIN debe tener de 4 a 8 números', 'error');
         return;
     }
     if (!newPin && !newMediaPath && !subdlApiKey && !spotifyClientId && !spotifyClientSecret && !tmdbApiKey && !lastfmApiKey && publicUrlVal === null && !hasKeepDiskToggle) {
@@ -2858,7 +2834,7 @@ async function saveSettings(currentPin) {
     btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Guardando...';
 
     try {
-        const payload = { pin: activePin };
+        const payload = {};
         if (newPin) payload.new_pin = newPin;
         if (newMediaPath) payload.media_path = newMediaPath;
         if (subdlApiKey) payload.subdl_api_key = subdlApiKey;
@@ -2877,11 +2853,8 @@ async function saveSettings(currentPin) {
         const d = await res.json();
 
         if (d.ok) {
-            if (newPin) {
-                window._currentAdminModalPin = newPin;
-                window._adminPinVerified = newPin;
-                try { sessionStorage.setItem('kraken_master_pin', newPin); } catch (_) {}
-            }
+            // Quien ya tenía abierto el +18 sigue dentro con el PIN nuevo; si estaba cerrado, no se abre solo.
+            if (newPin && sessionStorage.getItem('kraken_master_pin')) sessionStorage.setItem('kraken_master_pin', newPin);
             document.getElementById('kraken-settings-modal').remove();
             showToast('Configuración actualizada', 'success');
             if (newMediaPath && typeof window.ensureRescanPolling === 'function') {
@@ -2909,8 +2882,7 @@ async function saveSettings(currentPin) {
  */
 async function startLibrosaScan() {
     const btn = document.getElementById('btn-librosa-scan');
-    const pin = getMasterPin('PIN para iniciar el escaneo Profundo (Librosa) de Energía/BPM:');
-    if (!pin) return;
+    if (!ensureAdmin()) return;
 
     if (btn) {
         btn.disabled = true;
@@ -2921,7 +2893,7 @@ async function startLibrosaScan() {
         const res = await fetch('/api/analyze/start', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ pin })
+            body: JSON.stringify({})
         });
         const d = await res.json();
         if (d.ok && d.started) {

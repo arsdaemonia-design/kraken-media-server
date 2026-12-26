@@ -125,6 +125,28 @@ function parseSubtitleCues(rawText as string) as object
     return cues
 end function
 
+' Tarjeta de una colección con los mismos campos que un título, para usar las mismas filas.
+function collectionCard(col as object, server as string) as object
+    n = intVal(col.count)
+    meta = n.ToStr().Trim() + " títulos"
+    if n = 1 then meta = "1 título"
+    base = slimVideoItem({ poster: col.poster, backdrop: col.backdrop, path: "", kind: "collection" }, server)
+    art = base.backdrop_url
+    if Left(art, 32) = "https://image.tmdb.org/t/p/w780/" then art = "https://image.tmdb.org/t/p/w300/" + Mid(art, 33)
+    if asStr(col.flag) <> "" then art = buildSafeUrl(server, asStr(col.flag))
+    return {
+        id: asStr(col.id),
+        path: "",
+        kind: "collection",
+        title: asStr(col.title),
+        poster_url: art,
+        backdrop_url: base.backdrop_url,
+        overview: "",
+        badge_line: "",
+        meta_line: meta
+    }
+end function
+
 function slimVideoItem(v as object, server as string) as object
     p = asStr(v.poster)
     if p = "" then p = asStr(v.path)
@@ -637,6 +659,44 @@ sub execute()
         else
             m.top.response = { ok: false, action: act }
         end if
+        return
+    else if act = "loadCollections" or act = "openCollection"
+        ' Un servidor anterior a la .22 responde 404: Inicio queda sin estas filas.
+        colQ = ""
+        if boolVal(p.kidMode) then colQ = "kid=1"
+        if act = "openCollection"
+            if colQ <> "" then colQ = colQ + "&"
+            colQ = colQ + "id=" + urlEncode(p.id)
+        end if
+        if colQ <> "" then colQ = "?" + colQ
+        res = httpCall("GET", sess.server + "/api/tv/collections" + colQ, "", sess, 15000)
+        if not res.ok or res.json = invalid
+            m.top.response = { ok: false, action: act, id: asStr(p.id), error: asStr(res.error) }
+            return
+        end if
+        if act = "openCollection"
+            slimCol = []
+            if res.json.collection <> invalid and arrCount(res.json.collection.items) > 0
+                for each cItem in res.json.collection.items
+                    slimCol.Push(slimVideoItem(cItem, sess.server))
+                end for
+            end if
+            m.top.response = { ok: true, action: act, id: asStr(p.id), items: slimCol }
+            return
+        end if
+        colGroups = []
+        if arrCount(res.json.groups) > 0
+            for each grp in res.json.groups
+                cards = []
+                if arrCount(grp.items) > 0
+                    for each col in grp.items
+                        cards.Push(collectionCard(col, sess.server))
+                    end for
+                end if
+                colGroups.Push({ id: "col:" + asStr(grp.id), title: asStr(grp.title), items: cards })
+            end for
+        end if
+        m.top.response = { ok: true, action: act, groups: colGroups }
         return
     else if act = "similar"
         simSuffix = ""

@@ -13,13 +13,6 @@ function _getConsoleHeaders() {
     const headers = (window.krakenAuth && typeof window.krakenAuth.headers === 'function')
         ? { ...window.krakenAuth.headers() }
         : {};
-    const pin = (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('kraken_master_pin'))
-        || window._currentAdminModalPin
-        || window._adminPinVerified
-        || '';
-    if (pin && !headers['X-Master-Pin']) {
-        headers['X-Master-Pin'] = String(pin);
-    }
     return headers;
 }
 

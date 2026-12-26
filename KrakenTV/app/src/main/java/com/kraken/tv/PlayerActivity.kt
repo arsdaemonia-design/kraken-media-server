@@ -452,6 +452,7 @@ class PlayerActivity : AppCompatActivity(), RadarCommandListener {
     override fun onStop() {
         stopped = true
         TvRadarManager.clearListener(this)
+        TvRadarManager.updatePlaybackState(TvPlaybackState())
         handler.removeCallbacks(progressSaver)
         handler.removeCallbacks(tickerRunnable)
         resumePositionMs = player?.let { currentRealVideoPositionMs(it) } ?: resumePositionMs
@@ -642,6 +643,9 @@ class PlayerActivity : AppCompatActivity(), RadarCommandListener {
                     }
 
                     override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        // Una TV lenta tarda en soltar el decodificador y ExoPlayer lo avisa como error al
+                        // cerrarse: no es un fallo del video, así que no se quitan subtítulos ni se convierte.
+                        if (p !== player) return
                         android.util.Log.e("PlayerActivity", "ExoPlayer playback error: ${error.errorCodeName}", error)
 
                         // PASO 1: Si la película tenía subtítulos externos (.srt) y falló MergingMediaSource,
@@ -800,7 +804,7 @@ class PlayerActivity : AppCompatActivity(), RadarCommandListener {
         }
     }
 
-    private fun playTrack(track: MusicTrack) {
+    private fun playTrack(track: MusicTrack, startMs: Long = 0L) {
         releasePlayer()
         val streamUrl = if (track.id > 0) {
             KrakenApi(this).musicStreamUrl(track.id)
@@ -829,7 +833,7 @@ class PlayerActivity : AppCompatActivity(), RadarCommandListener {
         intent.putExtra("audio_path", track.path)
         intent.putExtra("mime_type", track.mimeType)
         intent.putExtra("audio_mode", true)
-        resumePositionMs = 0L
+        resumePositionMs = startMs
 
         loadCurrentTrackUi()
         loadLyrics(track.id)
@@ -846,8 +850,17 @@ class PlayerActivity : AppCompatActivity(), RadarCommandListener {
             finish()
         }
     }
-    override fun onRemoteNext() { runOnUiThread { playNextTrack() } }
-    override fun onRemotePrevious() { runOnUiThread { playPreviousTrack() } }
+    override fun onRemoteNext() {
+        if (intent.getBooleanExtra("audio_mode", false)) playNextTrack()
+        else if (nextEpisode() != null) playNextEpisode()
+        else ToastMessage.show(this, "No hay más capítulos")
+    }
+    override fun onRemotePrevious() {
+        if (intent.getBooleanExtra("audio_mode", false)) return playPreviousTrack()
+        if (!canChangeStream()) return
+        val previous = previousEpisode()
+        if (previous != null) loadVideo(previous.id, previous.title, previous.path, 0L) else seekToReal(0L)
+    }
     override fun onRemoteSeek(seconds: Int) {
         runOnUiThread {
             val p = player ?: return@runOnUiThread
@@ -877,98 +890,49 @@ class PlayerActivity : AppCompatActivity(), RadarCommandListener {
             ToastMessage.show(this, "Vol: ${(p.volume * 100).toInt()}%")
         }
     }
-    override fun onRemotePlayMedia(path: String, title: String, artist: String, type: String, id: Int) {
-        runOnUiThread {
-            val isVideo = type == "video" || path.matches(Regex(".*\\.(mp4|mkv|avi|webm|m4v)$", RegexOption.IGNORE_CASE))
-            if (isVideo) {
-                ToastMessage.show(this, "Preparando: $title")
-                if (!intent.getBooleanExtra("audio_mode", false)) {
-                    if (currentRoom() == null || isRoomHost()) loadVideo(id, title, path, 0L)
-                    return@runOnUiThread
-                }
-                worker.execute {
-                    try {
-                        val playback = if (id > 0) {
-                            val video = TvVideo(id = id, title = title, path = path, poster = null, category = "", year = null, adult = false)
-                            KrakenApi(this@PlayerActivity).startPlayback(video, quality = activeQuality, forceHls = activeQuality != "original")
-                        } else {
-                            KrakenApi(this@PlayerActivity).startPlaybackByPath(path, title, quality = activeQuality, forceHls = activeQuality != "original")
-                        }
-                        runOnUiThread {
-                            val newIntent = Intent(this@PlayerActivity, PlayerActivity::class.java)
-                                .putExtra("url", playback.url)
-                                .putExtra("direct", playback.direct)
-                                .putExtra("virtual_vod", playback.virtualVod)
-                                .putExtra("quality", playback.quality)
-                                .putExtra("title", playback.title)
-                                .putExtra("media_id", playback.mediaId)
-                                .putExtra("path", path)
-                                .putExtra("sid", playback.sessionId)
-                                .putExtra("token", playback.token)
-                                .putExtra("duration_seconds", playback.durationSeconds)
-                                .putExtra("start_offset_seconds", playback.startOffsetSeconds)
-                                .putExtra("audio_mode", false)
-                            finish()
-                            startActivity(newIntent)
-                        }
-                    } catch (e: Exception) {
-                        runOnUiThread {
-                            val token = SessionStore.token(this@PlayerActivity).orEmpty()
-                            val base = SessionStore.server(this@PlayerActivity).trimEnd('/')
-                            val encodedPath = java.net.URLEncoder.encode(path.trimStart('/'), "UTF-8").replace("+", "%20")
-                            val streamUrl = "$base/descargas/$encodedPath?token=$token"
-                            val newIntent = Intent(this@PlayerActivity, PlayerActivity::class.java)
-                                .putExtra("url", streamUrl)
-                                .putExtra("direct", true)
-                                .putExtra("title", title.ifBlank { path.substringAfterLast('/') })
-                                .putExtra("media_id", id)
-                                .putExtra("path", path)
-                                .putExtra("audio_mode", false)
-                                .putExtra("token", token)
-                            finish()
-                            startActivity(newIntent)
-                        }
-                    }
-                }
-            } else {
-                ToastMessage.show(this, "Desde tu celular: $title")
-                val base = SessionStore.server(this).trimEnd('/')
-                val token = SessionStore.token(this).orEmpty()
-                val cleanPath = path.trimStart('/')
-                val coverUrl = "$base/caratula/${java.net.URLEncoder.encode(cleanPath, "UTF-8").replace("+", "%20")}?token=$token"
-                val track = MusicTrack(
-                    id = id,
-                    title = title.ifBlank { path.substringAfterLast('/') },
-                    artist = artist,
-                    album = "Remoto",
-                    genre = "",
-                    durationSeconds = 0,
-                    cover = coverUrl,
-                    libraryCategory = "Música",
-                    mimeType = "audio/mpeg",
-                    path = path
-                )
-                val isCurrentlyAudio = intent.getBooleanExtra("audio_mode", false)
-                if (!isCurrentlyAudio) {
-                    val streamUrl = if (id > 0) KrakenApi(this).musicStreamUrl(id) else "$base/descargas/${java.net.URLEncoder.encode(cleanPath, "UTF-8").replace("+", "%20")}?token=$token"
-                    val newIntent = Intent(this, PlayerActivity::class.java)
-                        .putExtra("url", streamUrl)
-                        .putExtra("title", track.title)
-                        .putExtra("media_id", track.id)
-                        .putExtra("audio_mode", true)
-                        .putExtra("mime_type", track.mimeType)
-                        .putExtra("audio_artist", track.artist)
-                        .putExtra("audio_album", track.album)
-                        .putExtra("audio_cover", coverUrl)
-                        .putExtra("audio_path", track.path)
-                        .putExtra("token", token)
-                    finish()
-                    startActivity(newIntent)
-                } else {
-                    playTrack(track)
-                }
-            }
+    override fun onRemotePlayMedia(order: RemotePlayOrder): Boolean {
+        val audioMode = intent.getBooleanExtra("audio_mode", false)
+        if (order.video != null && !audioMode) {
+            if (canChangeStream()) loadVideo(order.video.id, order.video.title, order.video.path, order.startSeconds * 1000L)
+            return true
         }
+        if (order.track != null && audioMode) {
+            PlayerQueue.setQueue(order.queue, order.track)
+            playTrack(order.track, order.startSeconds * 1000L)
+            return true
+        }
+        return false
+    }
+    override fun onRemoteAudio(index: Int) {
+        val p = player ?: return
+        if (!intent.getBooleanExtra("audio_mode", false) && canChangeStream()) switchAudio(p, index)
+    }
+    override fun onRemoteSubtitle(index: Int?) {
+        val p = player ?: return
+        if (!intent.getBooleanExtra("audio_mode", false)) selectKrakenSubtitle(p, index)
+    }
+    override fun onRemoteMute() {
+        val p = player ?: return
+        if (p.volume > 0f) { volumeBeforeMute = p.volume; p.volume = 0f } else p.volume = volumeBeforeMute
+        ToastMessage.show(this, if (p.volume > 0f) "Sonido activado" else "Silencio")
+    }
+    override fun onRemoteShuffle() {
+        if (!intent.getBooleanExtra("audio_mode", false)) return
+        PlayerQueue.toggleShuffle()
+        refreshQueueUi()
+        ToastMessage.show(this, if (PlayerQueue.shuffled) "Aleatorio activado" else "Aleatorio apagado")
+    }
+    override fun onRemoteLoop() {
+        if (!intent.getBooleanExtra("audio_mode", false)) return
+        PlayerQueue.repeat = !PlayerQueue.repeat
+        refreshQueueUi()
+        ToastMessage.show(this, if (PlayerQueue.repeat) "Repetir activado" else "Repetir apagado")
+    }
+    override fun onRemoteEnqueue(track: MusicTrack) {
+        if (!intent.getBooleanExtra("audio_mode", false)) return
+        PlayerQueue.tracks = PlayerQueue.tracks + track
+        refreshQueueUi()
+        ToastMessage.show(this, "En la cola: ${track.title}")
     }
     override fun onRemoteMessage(sender: String, message: String) {
         runOnUiThread { ToastMessage.show(this, "$sender: $message") }
@@ -991,6 +955,7 @@ class PlayerActivity : AppCompatActivity(), RadarCommandListener {
     private lateinit var btnRoom: RoundIconButton
     private lateinit var nextCard: View
     private var activeSubtitleIndex: Int? = null
+    private var volumeBeforeMute = 1f
     private var pendingNativeAudio: Int? = null
     private var needsTranscode = false
     private var scrubbing = false
@@ -1192,11 +1157,14 @@ class PlayerActivity : AppCompatActivity(), RadarCommandListener {
         }
     }
 
-    private fun nextEpisode(): TvEpisode? {
+    private fun nextEpisode(): TvEpisode? = neighbourEpisode(1)
+    private fun previousEpisode(): TvEpisode? = neighbourEpisode(-1)
+
+    private fun neighbourEpisode(step: Int): TvEpisode? {
         val id = intent.getIntExtra("media_id", -1)
         val path = intent.getStringExtra("path").orEmpty().trim('/')
         val index = episodeQueue.indexOfFirst { (id > 0 && it.id == id) || it.path.trim('/') == path }
-        return if (index >= 0) episodeQueue.getOrNull(index + 1) else null
+        return if (index >= 0) episodeQueue.getOrNull(index + step) else null
     }
 
     private fun playNextEpisode() {
@@ -1664,6 +1632,20 @@ class PlayerActivity : AppCompatActivity(), RadarCommandListener {
             .build()
     }
 
+    private fun switchAudio(p: ExoPlayer, index: Int) {
+        val tracks = parseAudioTracks()
+        val native = currentAudioTrackGroups(p)
+        val position = if (tracks.isNotEmpty()) tracks.indexOfFirst { it.index == index } else index
+        if (index == activeAudioIndex || position < 0) return
+        if (intent.getBooleanExtra("direct", false) && position < native.size) {
+            activeAudioIndex = index
+            selectNativeAudio(p, native[position])
+        } else {
+            ToastMessage.show(this, "Cambiando audio…")
+            restartStream(currentRealVideoPositionMs(p), audioIndex = index, forceHls = true)
+        }
+    }
+
     private fun showAudioTracks() {
         val p = player ?: return
         if (!canChangeStream()) return
@@ -1679,17 +1661,10 @@ class PlayerActivity : AppCompatActivity(), RadarCommandListener {
         }
         panel("Audio") {
             if (labels.isEmpty()) note("Las pistas de audio todavía se están cargando.")
-            labels.forEachIndexed { position, (index, label) ->
+            labels.forEach { (index, label) ->
                 option(label, selected = index == activeAudioIndex) {
                     dismiss()
-                    if (index == activeAudioIndex) return@option
-                    if (intent.getBooleanExtra("direct", false) && position < native.size) {
-                        activeAudioIndex = index
-                        selectNativeAudio(p, native[position])
-                    } else {
-                        ToastMessage.show(this@PlayerActivity, "Cambiando audio…")
-                        restartStream(currentRealVideoPositionMs(p), audioIndex = index, forceHls = true)
-                    }
+                    switchAudio(p, index)
                 }
             }
         }
@@ -1708,8 +1683,9 @@ class PlayerActivity : AppCompatActivity(), RadarCommandListener {
 
     private fun releasePlayer() {
         playerView.player = null
-        player?.release()
+        val old = player
         player = null
+        old?.release()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

@@ -39,6 +39,7 @@ sub init()
     m.plainLines = []
     m.plainStart = -1
 
+    m.pendingSeek = 0
     m.audio.observeField("state", "onAudioState")
     m.coverImg.observeField("loadStatus", "onCoverLoadStatus")
     m.tickTimer.observeField("fire", "onTick")
@@ -84,6 +85,7 @@ sub playIndex(idx as integer)
     if idx < 0 then idx = m.tracks.Count() - 1
     if idx >= m.tracks.Count() then idx = 0
     m.curIdx = idx
+    m.pendingSeek = 0
     tr = m.tracks[idx]
 
     m.titleLbl.text = cleanText(tr.title)
@@ -295,6 +297,8 @@ sub onAudioState(event as object)
     print "[KrakenMusic] state="; st; " errCode="; intVal(m.audio.errorCode); " errMsg="; asStr(m.audio.errorMsg)
     if st = "playing"
         m.failures = 0
+        if m.pendingSeek > 0 then m.audio.seek = m.pendingSeek
+        m.pendingSeek = 0
         emitMusicNowPlaying(true)
     else if st = "paused"
         emitMusicNowPlaying(false)
@@ -406,7 +410,12 @@ sub onRemoteCmd()
     else if act = "prev"
         if intVal(m.audio.position) > 3 then playIndex(m.curIdx) else playIndex(m.curIdx - 1)
     else if act = "seek"
-        m.audio.seek = intVal(c.value)
+        ' Antes de que suene, el salto se perdería: se guarda para cuando arranque.
+        if m.audio.state = "playing" or m.audio.state = "paused"
+            m.audio.seek = intVal(c.value)
+        else
+            m.pendingSeek = intVal(c.value)
+        end if
     else if act = "shuffle"
         toggleShuffle()
         updateUpNext()

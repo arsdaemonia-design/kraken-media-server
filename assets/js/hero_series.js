@@ -786,7 +786,7 @@ ${(tmdbData?.studios || []).length ? `<div class="mt-1 text-xs text-zinc-400">Es
         }
     }
 
-    window.filterCatalogByPerson = function (role, name) {
+    window.filterCatalogByPerson = function (role, name, key = '') {
         if (!name) return;
         const cleanName = String(name).trim();
         window.closeHeroInfoModal?.();
@@ -795,6 +795,7 @@ ${(tmdbData?.studios || []).length ? `<div class="mt-1 text-xs text-zinc-400">Es
 
         if (!window.netflixActivePersonFilter) {
             window._prevVideoPersonState = {
+                scroll: document.getElementById('main-scroll')?.scrollTop || 0,
                 path: (typeof currentPath !== 'undefined' && currentPath) ? currentPath : '',
                 folderView: (typeof currentFolderView !== 'undefined') ? currentFolderView : null,
                 category: window.netflixActiveCategory || 'Todo',
@@ -818,17 +819,14 @@ ${(tmdbData?.studios || []).length ? `<div class="mt-1 text-xs text-zinc-400">Es
         if (mobileInput) mobileInput.value = '';
         if (desktopInput) desktopInput.value = '';
 
-        window.netflixActivePersonFilter = { role: role || 'Persona', name: cleanName };
+        window.netflixActivePersonFilter = { role: role || 'Persona', name: cleanName, key };
         window.netflixGridRenderLimit = 84;
-        if (typeof showToast === 'function') {
-            showToast(`🎬 Filtrando por ${role || 'Persona'}: ${cleanName}`, 'info');
-        }
         if (typeof renderLib === 'function') {
             renderLib();
             setTimeout(() => {
                 if (typeof window.scrollKrakenMainTo === 'function') {
-                    const grid = document.getElementById('netflix-catalog-grid') || document.getElementById('lib-container');
-                    window.scrollKrakenMainTo(grid || 0, 'smooth');
+                    // Arriba del todo: la portada de la persona, país o tema ya dice qué se está viendo.
+                    window.scrollKrakenMainTo(0, 'auto');
                 }
             }, 280);
         }
@@ -846,7 +844,9 @@ ${(tmdbData?.studios || []).length ? `<div class="mt-1 text-xs text-zinc-400">Es
             if (prev.category) window.netflixActiveCategory = prev.category;
             if (typeof currentView !== 'undefined' && prev.view) currentView = prev.view;
         }
-        if (typeof renderLib === 'function') renderLib();
+        if (typeof renderLib === 'function') renderLib(0);
+        // Se vuelve a la fila desde la que se abrió, no al principio de Inicio.
+        if (prev && prev.scroll) setTimeout(() => window.scrollKrakenMainTo?.(prev.scroll, 'auto'), 120);
     };
 
     function buildSimilarsHtml(heroItem) {

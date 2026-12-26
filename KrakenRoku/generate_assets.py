@@ -391,6 +391,8 @@ def main():
     make_corner_mask("corner_mask_230x230.png", 230, 230, 14)
     make_corner_mask("corner_mask_236x350.png", 236, 350, 14)
     make_corner_mask("corner_mask_236x236.png", 236, 236, 14)
+    make_corner_mask("corner_mask_330x190.png", 330, 190, 14)
+    make_rounded_rect("focus_ring_338x198.png", 338, 198, 16, stroke_only=True, stroke_width=4)
     make_rounded_rect("focus_ring_238x238.png", 238, 238, 16, stroke_only=True, stroke_width=4)
     make_rounded_rect("focus_ring_244x244.png", 244, 244, 16, stroke_only=True, stroke_width=4)
     make_rounded_rect("focus_ring_244x358.png", 244, 358, 16, stroke_only=True, stroke_width=4)

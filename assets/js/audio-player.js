@@ -543,6 +543,37 @@ function playContext() {
     }
     window.addEventListener('resize', () => { clearTimeout(window._krkRailTimer); window._krkRailTimer = setTimeout(refreshMixRailArrows, 150); });
     // --- LOGICA DE VIDEO ---
+    /** Canciones entre las que está `file` según lo que se ve en pantalla (playlist, artista, carpeta o búsqueda). */
+    function _audioContextQueue(file) {
+        // Una cola de una sola canción activaría la Radio aleatoria al terminar.
+        let contextTracks = [];
+        try {
+            if (typeof currentView !== 'undefined' && currentView === 'artist' && Array.isArray(currentArtistTracks) && currentArtistTracks.length > 1) {
+                contextTracks = currentArtistTracks.filter(f => f && f.type === 'audio');
+            } else if (typeof currentView !== 'undefined' && currentView === 'folders' && typeof currentExplorerPath !== 'undefined' && currentExplorerPath) {
+                contextTracks = (libData.files || [])
+                    .filter(f => f.type === 'audio' && f.path.startsWith(currentExplorerPath + '/'))
+                    .sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' }));
+            } else if (typeof getFilteredTracks === 'function') {
+                const filtered = getFilteredTracks().filter(f => f && f.type === 'audio');
+                const idxInFiltered = filtered.findIndex(f => f.path === file.path);
+                if (idxInFiltered !== -1 && filtered.length > 1) {
+                    const startSlice = Math.max(0, idxInFiltered - 25);
+                    contextTracks = filtered.slice(startSlice, startSlice + 100);
+                }
+            }
+        } catch (_) {}
+
+        if (contextTracks.length <= 1 && file.full_folder) {
+            const sameFolder = (libData.files || [])
+                .filter(f => f.type === 'audio' && f.full_folder === file.full_folder)
+                .sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' }));
+            if (sameFolder.length > 1) contextTracks = sameFolder.slice(0, 100);
+        }
+
+        return contextTracks.length > 1 && contextTracks.some(f => f.path === file.path) ? contextTracks : [file];
+    }
+
     /**
      * `playNow(path, resumeSeconds)`
      * Encola y reproduce inmediatamente un archivo de audio o abre el reproductor si es video.
@@ -612,14 +643,14 @@ function playContext() {
                 return;
             }
 
-            // SI ES AUDIO:
+            // SI ES AUDIO: viaja con las que le siguen, para que el otro aparato continúe solo.
+            playerQueue = _audioContextQueue(payloadFile);
+            currentTrackIndex = playerQueue.findIndex(f => f.path === payloadFile.path);
             if (typeof sendFileToControlledDevice === 'function') {
                 sendFileToControlledDevice(payloadFile, remoteTarget);
             }
 
             // MODO ESPEJO: Reflejar de inmediato en la barra local de música
-            playerQueue = [payloadFile];
-            currentTrackIndex = 0;
             if (audioElement) {
                 audioElement.pause();
                 audioElement.removeAttribute('src');
@@ -700,42 +731,8 @@ function playContext() {
                 playVideoMode(file);
             }
         } else {
-            // Construir una cola real basada en el contexto actual (álbum, artista, carpeta o vista filtrada)
-            // para evitar que una cola de 1 sola canción active inmediatamente la Radio aleatoria al terminar
-            // o que el botón "Anterior" salte a una pista aleatoria.
-            let contextTracks = [];
-            try {
-                if (typeof currentView !== 'undefined' && currentView === 'artist' && Array.isArray(currentArtistTracks) && currentArtistTracks.length > 1) {
-                    contextTracks = currentArtistTracks.filter(f => f && f.type === 'audio');
-                } else if (typeof currentView !== 'undefined' && currentView === 'folders' && typeof currentExplorerPath !== 'undefined' && currentExplorerPath) {
-                    contextTracks = (libData.files || [])
-                        .filter(f => f.type === 'audio' && f.path.startsWith(currentExplorerPath + '/'))
-                        .sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' }));
-                } else if (typeof getFilteredTracks === 'function') {
-                    const filtered = getFilteredTracks().filter(f => f && f.type === 'audio');
-                    const idxInFiltered = filtered.findIndex(f => f.path === file.path);
-                    if (idxInFiltered !== -1 && filtered.length > 1) {
-                        const startSlice = Math.max(0, idxInFiltered - 25);
-                        contextTracks = filtered.slice(startSlice, startSlice + 100);
-                    }
-                }
-            } catch (_) {}
-
-            if (contextTracks.length <= 1 && file.full_folder) {
-                const sameFolder = (libData.files || [])
-                    .filter(f => f.type === 'audio' && f.full_folder === file.full_folder)
-                    .sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' }));
-                if (sameFolder.length > 1) contextTracks = sameFolder.slice(0, 100);
-            }
-
-            const foundIdx = contextTracks.findIndex(f => f.path === file.path);
-            if (foundIdx !== -1 && contextTracks.length > 1) {
-                playerQueue = contextTracks;
-                currentTrackIndex = foundIdx;
-            } else {
-                playerQueue = [file];
-                currentTrackIndex = 0;
-            }
+            playerQueue = _audioContextQueue(file);
+            currentTrackIndex = playerQueue.findIndex(f => f.path === file.path);
             playTrack(file);
         }
     }

@@ -5,19 +5,12 @@
  * ============================================================================
  */
 
-function _resolveTagEditorAuth(promptLabel) {
-    const isSuper = typeof window.isCurrentUserSuperAdmin === 'function' && window.isCurrentUserSuperAdmin();
-    const hdrs = {};
+function _resolveTagEditorAuth() {
+    const headers = {};
     if (window.krakenAuth && typeof window.krakenAuth.headers === 'function') {
-        Object.assign(hdrs, window.krakenAuth.headers());
+        Object.assign(headers, window.krakenAuth.headers());
     }
-    if (isSuper) {
-        return { ok: true, isSuper: true, pin: '', headers: hdrs };
-    }
-    const pin = getMasterPin(promptLabel || 'PIN Maestro requerido:');
-    if (!pin) return { ok: false, isSuper: false, pin: '', headers: hdrs };
-    hdrs['X-Master-Pin'] = pin;
-    return { ok: true, isSuper: false, pin, headers: hdrs };
+    return { ok: ensureAdmin(), headers };
 }
 
 function _resolveEditorImgSrc(rawVal, fallbackPath) {
@@ -67,14 +60,13 @@ window.triggerVideoArtworkUpload = function (kind) {
     inp.onchange = async () => {
         const file = inp.files && inp.files[0];
         if (!file) return;
-        const auth = _resolveTagEditorAuth('PIN Maestro requerido para subir imagen:');
+        const auth = _resolveTagEditorAuth();
         if (!auth.ok) return;
         const targetPath = document.getElementById('edit-path')?.value || '';
         const fd = new FormData();
         fd.append('file', file);
         fd.append('path', targetPath);
         fd.append('kind', kind);
-        if (auth.pin) fd.append('pin', auth.pin);
         try {
             showToast(`Subiendo ${kind === 'backdrop' ? 'backdrop' : 'póster'}...`, 'info');
             const res = await fetch('/api/video/upload_artwork', {
@@ -100,7 +92,7 @@ window.triggerVideoArtworkUpload = function (kind) {
 window.captureVideoFrameForEditor = async function (kind) {
     const samplePath = document.getElementById('edit-vid-sample-path')?.value || document.getElementById('edit-path')?.value || '';
     if (!samplePath) return;
-    const auth = _resolveTagEditorAuth('PIN Maestro requerido para extraer fotograma:');
+    const auth = _resolveTagEditorAuth();
     if (!auth.ok) return;
     const tsSec = _parseFrameTimestampSec(document.getElementById('edit-vid-frame-ts')?.value || '01:00');
     const hdrs = { ...auth.headers, 'Content-Type': 'application/json' };
@@ -109,7 +101,7 @@ window.captureVideoFrameForEditor = async function (kind) {
         const res = await fetch('/api/video/capture_frame', {
             method: 'POST',
             headers: hdrs,
-            body: JSON.stringify({ path: samplePath, timestamp_sec: tsSec, kind, pin: auth.pin })
+            body: JSON.stringify({ path: samplePath, timestamp_sec: tsSec, kind })
         });
         const data = await res.json();
         if (!res.ok || !data.ok) {
@@ -132,7 +124,7 @@ window.searchTmdbCandidatesForEditor = async function () {
     const mtype = document.getElementById('edit-vid-is-series')?.value === 'true' ? 'tv' : 'movie';
     const box = document.getElementById('edit-tmdb-candidates-list');
     if (!q || !box) return;
-    const auth = _resolveTagEditorAuth('PIN Maestro requerido para consultar TMDB:');
+    const auth = _resolveTagEditorAuth();
     if (!auth.ok) return;
     box.classList.remove('hidden');
     box.innerHTML = '<div class="text-[11px] text-zinc-400 py-2">Buscando candidatos en TMDB...</div>';
@@ -738,9 +730,8 @@ function abrirEditorMasivo(pathOverride) {
         const mode = document.getElementById('edit-mode')?.value;
         if (!mode) return;
 
-        const auth = _resolveTagEditorAuth("PIN Maestro requerido para modificar metadatos:");
+        const auth = _resolveTagEditorAuth();
         if (!auth.ok) return;
-        const pin = auth.pin || '';
         const jsonHdrs = { ...auth.headers, 'Content-Type': 'application/json' };
 
         const coverEl = document.getElementById('edit-cover');
@@ -787,8 +778,7 @@ function abrirEditorMasivo(pathOverride) {
                 tmdb_rating: rToSend,
                 tmdb_year: document.getElementById('edit-tmdb-year')?.value || "",
                 tmdb_genres: document.getElementById('edit-tmdb-genres')?.value || "",
-                tmdb_overview: document.getElementById('edit-tmdb-overview')?.value || "",
-                pin: pin
+                tmdb_overview: document.getElementById('edit-tmdb-overview')?.value || ""
             };
             if (mode === 'single') {
                 videoTags.tmdb_title_original = document.getElementById('edit-tmdb-title-original')?.value || "";
@@ -822,7 +812,6 @@ function abrirEditorMasivo(pathOverride) {
                 return;
             }
         } else if (!isVideo && (mode === 'single' || genre || artist)) {
-            dataTags.pin = pin; // 🔐 inyectar el PIN si aplica
             const r = await fetch('/update_tags', {
                 method: 'POST',
                 headers: jsonHdrs,
@@ -841,7 +830,7 @@ function abrirEditorMasivo(pathOverride) {
             const r2 = await fetch('/update_cover', {
                 method: 'POST',
                 headers: jsonHdrs,
-                body: JSON.stringify({ paths, url: coverUrl, pin })
+                body: JSON.stringify({ paths, url: coverUrl })
             });
             const d2 = await r2.json();
             if (d2.error) {
@@ -864,7 +853,7 @@ function abrirEditorMasivo(pathOverride) {
     }
     /**
      * `confirmarBorradoMasivo()`
-     * Solicita el PIN Maestro y elimina del disco todos los archivos seleccionados en lote.
+     * Pide confirmación y elimina del disco todos los archivos seleccionados en lote.
      */
     async function confirmarBorradoMasivo() {
         if (!(typeof window.isCurrentUserSuperAdmin === 'function' && window.isCurrentUserSuperAdmin())) {
@@ -872,9 +861,8 @@ function abrirEditorMasivo(pathOverride) {
             return;
         }
         if (!confirm(`⚠️ PELIGRO ⚠️\n\n¿Estás seguro de que quieres BORRAR FÍSICAMENTE ${selectedFiles.size} archivos?\n\nEsta acción NO se puede deshacer.`)) return;
-        const pin = getMasterPin("PIN Maestro requerido para borrar contenido masivo del disco:");
-        if (!pin) return;
-        const res = await fetch('/borrar_masivo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paths: Array.from(selectedFiles), pin: pin }) });
+        if (!ensureAdmin()) return;
+        const res = await fetch('/borrar_masivo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paths: Array.from(selectedFiles) }) });
         const d = await res.json();
         if (d.error) {
             clearPinIfInvalid(d.error);
@@ -912,12 +900,11 @@ function abrirEditorMasivo(pathOverride) {
     }
     /**
      * `moverA(d)`
-     * Mueve el archivo seleccionado a la carpeta destino utilizando el PIN Maestro.
+     * Mueve el archivo seleccionado a la carpeta destino (solo administrador).
      */
     async function moverA(d) {
-        const pin = getMasterPin("PIN Maestro requerido para mover archivos del disco:");
-        if (!pin) return;
-        await fetch('/mover_archivo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file: fileToMove, target: d, pin: pin }) }).then(async r => {
+        if (!ensureAdmin()) return;
+        await fetch('/mover_archivo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file: fileToMove, target: d }) }).then(async r => {
             const data = await r.json();
             if (data.error) {
                 clearPinIfInvalid(data.error);
@@ -929,20 +916,20 @@ function abrirEditorMasivo(pathOverride) {
     }
     /**
      * `borrar(path)`
-     * Elimina un archivo individual del disco tras validar el PIN Maestro.
+     * Elimina un archivo individual del disco tras pedir confirmación.
      */
-    async function borrar(path) {
+    async function borrar(path, opts = {}) {
         if (!(typeof window.isCurrentUserSuperAdmin === 'function' && window.isCurrentUserSuperAdmin())) {
             if (typeof showToast === 'function') showToast('Solo el administrador puede eliminar archivos', 'warning');
             return;
         }
         const safePath = typeof safeDecodePath === 'function' ? safeDecodePath(path) : path;
-        const pin = getMasterPin("Por seguridad, introduce el PIN Maestro para eliminar: " + safePath);
-        if (pin) {
+        if (!opts.confirmed && !confirm(`¿Eliminar definitivamente este archivo del disco?\n\n${safePath}\n\nNo se puede deshacer.`)) return;
+        if (ensureAdmin()) {
             await fetch('/borrar', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ file: safePath, pin: pin })
+                body: JSON.stringify({ file: safePath })
             }).then(async r => {
                 const data = await r.json();
                 if (data.error) {
@@ -961,8 +948,7 @@ function abrirEditorMasivo(pathOverride) {
  * Inicia el autotagging de géneros en segundo plano (MusicBrainz + iTunes + Deezer + Last.fm).
  */
 async function autoCompletarGeneros() {
-    const pin = getMasterPin("PIN Maestro requerido para ejecutar el Auto-Tagger del Servidor:");
-    if (!pin) return;
+    if (!ensureAdmin()) return;
 
     const existingModal = document.getElementById('genre-autotag-modal');
     if (existingModal) existingModal.remove();
@@ -1128,7 +1114,6 @@ async function autoCompletarGeneros() {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    pin,
                     mode: $('genre-mode').value,
                     write_files: $('genre-write-files').checked,
                     dry_run,
@@ -1157,7 +1142,7 @@ async function autoCompletarGeneros() {
             const res = await fetch('/api/autotag_library/stop', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ pin }),
+                body: JSON.stringify({}),
             });
             const data = await res.json().catch(() => ({}));
             if (!res.ok) {
@@ -1193,8 +1178,7 @@ async function autoCompletarGeneros() {
 async function autoCompletarVideos() {
     if (!confirm("Esto buscará metadata de TMDB para tus videos y descargará carátulas automáticamente. ¿Deseas continuar?")) return;
 
-    const pin = getMasterPin("PIN Maestro requerido para ejecutar el Auto-Tagger de Videos:");
-    if (!pin) return;
+    if (!ensureAdmin()) return;
 
     // Mostrar barra de progreso
     const progressContainer = document.getElementById('rescan-progress-container');
@@ -1241,7 +1225,7 @@ async function autoCompletarVideos() {
         const res = await fetch('/api/auto_tag_library_videos', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ pin: pin })
+            body: JSON.stringify({})
         });
         const data = await res.json();
 
@@ -1276,12 +1260,7 @@ async function autoCompletarVideos() {
 }
 
 window.repararClasificacionesNinos = async function () {
-    const isAdmin = typeof window.isCurrentUserSuperAdmin === 'function' && window.isCurrentUserSuperAdmin();
-    let pin = null;
-    if (!isAdmin) {
-        pin = typeof getMasterPin === 'function' ? getMasterPin("PIN Maestro requerido para reparar clasificaciones de Modo Niños:") : null;
-        if (!pin) return;
-    }
+    if (!ensureAdmin()) return;
 
     const progressContainer = document.getElementById('rescan-progress-container');
     const progressBar = document.getElementById('rescan-progress-bar');
@@ -1321,7 +1300,7 @@ window.repararClasificacionesNinos = async function () {
         const res = await fetch('/api/admin/repair_kid_classifications', {
             method: 'POST',
             headers: hdrs,
-            body: JSON.stringify(pin ? { pin } : {})
+            body: JSON.stringify({})
         });
         const data = await res.json();
         if (pollInterval) clearInterval(pollInterval);

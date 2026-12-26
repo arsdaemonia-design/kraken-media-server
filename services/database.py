@@ -766,6 +766,7 @@ def _init_db_unlocked(sync_vault=True, source_db_paths=None):
         _migrate_json_to_sqlite(conn)
     
     # Create performance indexes for faster queries
+    _create_media_path_counter(c)
     _create_performance_indexes(c)
 
     # Purgar registros fantasma AppleDouble (._*) o basura oculta del SO ya indexados
@@ -860,6 +861,16 @@ def _normalize_subtitle_tracks_migration(conn, force=False):
     if updates:
         print(f"🧹 Subtítulos normalizados en {len(updates)} videos (migración única).")
     return len(updates)
+
+
+def _create_media_path_counter(cursor):
+    """Contador que cambia solo cuando se agrega, quita o renombra un archivo: invalida el índice de rutas en memoria."""
+    cursor.execute("CREATE TABLE IF NOT EXISTS media_path_version (id INTEGER PRIMARY KEY CHECK (id = 1), v INTEGER NOT NULL)")
+    # Arranca al azar para que otra base en la misma ruta no se confunda con la anterior.
+    cursor.execute("INSERT OR IGNORE INTO media_path_version (id, v) VALUES (1, abs(random() % 1000000000000))")
+    for name, event in (('ins', 'INSERT'), ('del', 'DELETE'), ('upd', 'UPDATE OF rel_path')):
+        cursor.execute(f"CREATE TRIGGER IF NOT EXISTS trg_media_path_{name} AFTER {event} ON media "
+                       "BEGIN UPDATE media_path_version SET v = v + 1 WHERE id = 1; END")
 
 
 def _create_performance_indexes(cursor):

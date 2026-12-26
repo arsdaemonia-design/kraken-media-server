@@ -22,6 +22,7 @@ import state
 from state import *
 import utils
 from utils import *
+from services import devices
 from services.lastfm import *
 from services.auth import (
     get_user_from_request, create_token, hash_password, verify_password,
@@ -223,6 +224,15 @@ def _save_runtime_config(key, value):
     finally:
         if lock:
             lock.release()
+
+
+def _new_pin_error(pin):
+    """Mensaje de error si un PIN +18 nuevo no sirve; None si es válido. Solo números: en las TVs se escribe con teclado numérico."""
+    if not re.fullmatch(r'[0-9]{4,8}', str(pin or '')):
+        return 'El PIN debe tener de 4 a 8 números'
+    if str(pin) == _DEFAULT_RUNTIME['pin']:
+        return 'Ese es el PIN de fábrica y lo conoce cualquiera: elige otro'
+    return None
 
 
 def _verify_master_pin_with_ratelimit(candidate_pin):
@@ -1114,15 +1124,11 @@ def lyrics(filename, skip_access_check=False):
 def delete_folder_batch():
     data = request.json
     folder_rel_path = data.get('folder')
-    pin = data.get('pin')
     
-    # Validar PIN Maestro con rate limit
     import config
-    ok_pin, locked_sec = _verify_master_pin_with_ratelimit(pin)
-    if locked_sec:
-        return jsonify({'error': f'Demasiados intentos de PIN. Espera {locked_sec}s', 'retry_after': locked_sec}), 429
-    if not ok_pin:
-        return jsonify({'error': 'PIN incorrecto. Operación denegada.'}), 401
+    admin_err = _admin_error(data)
+    if admin_err:
+        return admin_err
     
     if not folder_rel_path or '..' in folder_rel_path:
         return jsonify({'error': 'Ruta invÃ¡lida'}), 400
@@ -1246,15 +1252,17 @@ def _get_token_expiry_status(req):
 
 
 def _is_request_superadmin(data=None):
-    """True si la petición trae PIN maestro válido o JWT de superadmin no expirado/revocado."""
-    if _has_valid_master_pin(data):
-        return True
+    """
+    True si la sesión es de un administrador. El PIN no da poderes de administración: solo abre el +18.
+    Única excepción, para no quedarse fuera del servidor: en el propio equipo, sin sesión iniciada y con el PIN.
+    """
     is_exp, _ = _get_token_expiry_status(request)
     if is_exp:
         return False
     user_email = get_user_from_request(request)
     if not user_email:
-        return False
+        has_auth_hdr = bool(request.headers.get('Authorization', '').strip())
+        return not has_auth_hdr and _is_direct_local_request() and _has_valid_master_pin(data)
     conn = None
     try:
         conn = get_db()
@@ -1270,8 +1278,22 @@ def _is_request_superadmin(data=None):
             conn.close()
 
 
+def _admin_error(data=None):
+    """None si quien pide es administrador; si no, la respuesta de error lista para devolver."""
+    is_exp, exp_msg = _get_token_expiry_status(request)
+    if is_exp:
+        return jsonify({'ok': False, 'auth_expired': True, 'expired': True, 'error': exp_msg}), 403
+    if _is_request_superadmin(data):
+        return None
+    if get_user_from_request(request):
+        return jsonify({'ok': False, 'error': 'Solo el administrador puede hacer esto'}), 403
+    if _is_direct_local_request():
+        return jsonify({'ok': False, 'error': 'Inicia sesión como administrador o escribe el PIN'}), 401
+    return jsonify({'ok': False, 'error': 'Inicia sesión como administrador'}), 401
+
+
 def _require_admin_or_local(data=None):
-    """Permite acciones administrativas a SuperAdmin / PIN maestro / CLI local sin sesión externa."""
+    """Permite acciones administrativas al administrador o al propio equipo sin sesión externa."""
     is_exp, exp_msg = _get_token_expiry_status(request)
     if is_exp:
         return (False, (jsonify({'ok': False, 'auth_expired': True, 'expired': True, 'error': exp_msg}), 403))
@@ -1284,7 +1306,7 @@ def _require_admin_or_local(data=None):
 
 
 def _require_authenticated_or_local(data=None):
-    """Exige usuario autenticado no expirado, PIN maestro, o acceso directo en loopback sin token."""
+    """Exige usuario autenticado no expirado, o acceso directo en loopback sin token."""
     is_exp, exp_msg = _get_token_expiry_status(request)
     if is_exp:
         return (False, (jsonify({'ok': False, 'auth_expired': True, 'expired': True, 'error': exp_msg}), 403))
@@ -1462,7 +1484,7 @@ def remote_control():
         is_social_action = action.startswith(_SOCIAL_ACTION_PREFIXES)
         auth_hdr = request.headers.get('Authorization', '')
         jwt_payload = verify_token(auth_hdr[7:]) if auth_hdr.startswith('Bearer ') else None
-        is_pin_admin = _has_valid_master_pin()
+        is_pin_admin = _is_request_superadmin(data)
 
         recipient_sids = []
         with USERS_LOCK:
@@ -1479,6 +1501,9 @@ def remote_control():
 
                 if not is_admin and (not s_email or (t_email and s_email != t_email)):
                     return jsonify({'status': 'error', 'msg': 'No tienes permisos para controlar este dispositivo'}), 403
+
+            if not target_data and not is_social_action:
+                return jsonify({'status': 'error', 'offline': True, 'msg': 'Ese dispositivo está apagado o sin conexión'}), 409
 
             safe_from_email = (jwt_payload.get('email') if jwt_payload else '') or from_email
             command = {
@@ -1512,15 +1537,93 @@ def remote_control():
                     elif c_sid == target_sid and t_sid != from_sid and t_sid not in recipient_sids:
                         recipient_sids.append(t_sid)
 
+        state.track_command(command['id'])
         queue_size = 0
         for rec_sid in recipient_sids:
             q_sz = state.enqueue_session_command(rec_sid, command)
             if rec_sid == target_sid:
                 queue_size = q_sz
 
-        return jsonify({'status': 'sent', 'target': target_sid, 'delivered_to': len(recipient_sids), 'action': action, 'queued': queue_size})
+        return jsonify({'status': 'sent', 'target': target_sid, 'delivered_to': len(recipient_sids), 'action': action, 'queued': queue_size, 'id': command['id']})
     
     return jsonify({'status': 'error', 'msg': 'Faltan datos'})
+
+@api_bp.route('/api/control/receipt')
+def remote_control_receipt():
+    """¿El aparato ya recogió la orden? El identificador es aleatorio y solo lo conoce quien la envió."""
+    ok, err = _require_authenticated_or_local()
+    if not ok:
+        return err
+    return jsonify({'ok': True, 'received': state.command_received(request.args.get('id', ''))})
+
+
+@api_bp.route('/api/devices')
+def list_devices():
+    """Dispositivos propios (también apagados) y, solo para el administrador, los conectados de otras personas."""
+    email = (get_user_from_request(request) or '').strip().lower()
+    if not email:
+        return jsonify({'ok': False, 'error': 'Inicia sesión para ver tus dispositivos'}), 401
+    this_sid = request.args.get('sid', '')
+    now = time.time()
+    with USERS_LOCK:
+        live = {sid: dict(d) for sid, d in ACTIVE_USERS.items() if now - d.get('last_ping', 0) <= 25}
+
+    def _now(data):
+        return {k: data.get(k) for k in ('song', 'artist', 'path', 'time', 'duration', 'is_playing', 'volume', 'media_type')}
+
+    mine = devices.list_for(email)
+    for dev in mine:
+        data = live.get(dev['id'])
+        if data and (data.get('email') or '').strip().lower() != email:
+            data = None
+        dev['online'] = bool(data)
+        dev['is_this'] = dev['id'] == this_sid
+        dev['now'] = _now(data) if data else None
+    # En el teléfono, `tv_…` es su reproductor nativo: solo existe mientras hay un video abierto.
+    mine = [d for d in mine if d['online'] or d['type'] != 'mobile' or not d['id'].startswith('tv_')]
+    mine.sort(key=lambda d: (not d['is_this'], not d['online'], -d['last_seen']))
+    payload = {'ok': True, 'devices': mine, 'now': now, 'is_admin': False}
+
+    if _is_request_superadmin():
+        people = {}
+        for sid, data in live.items():
+            other = (data.get('email') or '').strip().lower()
+            if not other or other == email:
+                continue
+            person = people.setdefault(other, {'email': other, 'name': data.get('name') or other, 'devices': []})
+            person['devices'].append({
+                'id': sid, 'name': devices.custom_name(other, sid) or data.get('device_name') or 'Dispositivo',
+                'type': data.get('device_type', ''), 'online': True, 'is_this': False, 'now': _now(data)})
+        payload['is_admin'] = True
+        payload['people'] = sorted(people.values(), key=lambda p: p['name'].lower())
+    return jsonify(payload)
+
+
+@api_bp.route('/api/devices/rename', methods=['POST'])
+def rename_device():
+    email = get_user_from_request(request)
+    if not email:
+        return jsonify({'ok': False, 'error': 'Inicia sesión'}), 401
+    data = request.get_json(silent=True) or {}
+    if not devices.rename(email, str(data.get('id') or ''), data.get('name')):
+        return jsonify({'ok': False, 'error': 'Ese dispositivo no está en tu cuenta'}), 404
+    return jsonify({'ok': True})
+
+
+@api_bp.route('/api/devices/forget', methods=['POST'])
+def forget_device():
+    email = (get_user_from_request(request) or '').strip().lower()
+    if not email:
+        return jsonify({'ok': False, 'error': 'Inicia sesión'}), 401
+    device_id = str((request.get_json(silent=True) or {}).get('id') or '')
+    with USERS_LOCK:
+        data = ACTIVE_USERS.get(device_id) or {}
+    if (data.get('email') or '').strip().lower() == email and time.time() - data.get('last_ping', 0) <= 25:
+        return jsonify({'ok': False, 'error': 'Está encendido: ciérralo o cierra sesión en él antes de quitarlo'}), 409
+    if not devices.forget(email, device_id):
+        return jsonify({'ok': False, 'error': 'Ese dispositivo no está en tu cuenta'}), 404
+    return jsonify({'ok': True})
+
 
 @api_bp.route('/device/control/link', methods=['POST'])
 def link_remote_controller():
@@ -1540,7 +1643,7 @@ def link_remote_controller():
 
     auth_hdr = request.headers.get('Authorization', '')
     jwt_payload = verify_token(auth_hdr[7:]) if auth_hdr.startswith('Bearer ') else None
-    is_pin_admin = _has_valid_master_pin()
+    is_pin_admin = _is_request_superadmin(data)
 
     if not jwt_payload and not is_pin_admin:
         return jsonify({'ok': False, 'error': 'No tienes permisos para controlar este dispositivo'}), 403
@@ -2035,12 +2138,9 @@ def get_stats():
 def borrar_masivo():
     data = request.json or {}
     paths = data.get('paths', [])
-    pin = data.get('pin') or request.headers.get('X-Master-Pin')
-    ok_pin, locked_sec = _verify_master_pin_with_ratelimit(pin)
-    if locked_sec:
-        return jsonify({'error': f'Demasiados intentos de PIN. Espera {locked_sec}s', 'retry_after': locked_sec}), 429
-    if not ok_pin:
-        return jsonify({'error': 'PIN incorrecto'}), 401
+    admin_err = _admin_error(data)
+    if admin_err:
+        return admin_err
     deleted_count = 0
     deleted_paths = []
 
@@ -2106,14 +2206,11 @@ def mover_archivo():
         data = request.json or {}
         rel_src = data.get('file')
         target = data.get('target')
-        pin = data.get('pin')
 
         import config
-        ok_pin, locked_sec = _verify_master_pin_with_ratelimit(pin)
-        if locked_sec:
-            return jsonify({'error': f'Demasiados intentos de PIN. Espera {locked_sec}s', 'retry_after': locked_sec}), 429
-        if not ok_pin:
-            return jsonify({'error': 'PIN incorrecto'}), 401
+        admin_err = _admin_error(data)
+        if admin_err:
+            return admin_err
 
         # ðŸ” Validar origen
         base_root = Path(config.DOWNLOAD_FOLDER).resolve()
@@ -2206,8 +2303,9 @@ def mover_archivo():
 def update_cover():
     try:
         data = request.get_json(silent=True) or {}
-        if not _has_valid_master_pin(data):
-            return jsonify({"error": "PIN incorrecto"}), 401
+        admin_err = _admin_error(data)
+        if admin_err:
+            return admin_err
         paths = data.get('paths', [])
         url = data.get('url')
         if not url or not paths:
@@ -2304,13 +2402,10 @@ def update_cover():
 def update_tags():
     try:
         data = request.json or {}
-        pin = data.get('pin') or request.headers.get('X-Master-Pin')
         import config
-        ok_pin, locked_sec = _verify_master_pin_with_ratelimit(pin)
-        if locked_sec:
-            return jsonify({'error': f'Demasiados intentos de PIN. Espera {locked_sec}s', 'retry_after': locked_sec}), 429
-        if not ok_pin:
-            return jsonify({'error': 'PIN incorrecto'}), 401
+        admin_err = _admin_error(data)
+        if admin_err:
+            return admin_err
 
         # Soporta tanto ediciÃ³n individual ('path') como masiva ('paths')
         rel_paths = data.get('paths', [])
@@ -3376,6 +3471,7 @@ _YT_SEARCH_STOPWORDS = frozenset({
 
 
 def _has_valid_master_pin(data=None):
+    """PIN del contenido +18. Un PIN viejo guardado en una TV no bloquea su IP (ver _check_header_master_pin)."""
     payload = data if isinstance(data, dict) else {}
     pin = (
         payload.get('pin')
@@ -3383,8 +3479,7 @@ def _has_valid_master_pin(data=None):
         or request.headers.get('X-Master-Pin')
         or ''
     )
-    ok_pin, _ = _verify_master_pin_with_ratelimit(pin)
-    return ok_pin
+    return _check_header_master_pin(pin)
 
 
 def _normalize_search_tokens(text, drop_stopwords=True):
@@ -3592,8 +3687,9 @@ def descargar():
     if not isinstance(data, dict):
         data = {}
 
-    if not _has_valid_master_pin(data):
-        return jsonify({"ok": False, "error": "PIN Maestro incorrecto o requerido para descargar."}), 401
+    admin_err = _admin_error(data)
+    if admin_err:
+        return admin_err
     if not isinstance(data.get('items') or [], list):
         return jsonify({"ok": False, "error": "Lista de descargas inválida."}), 400
 
@@ -4396,9 +4492,9 @@ def _clear_library_caches():
 @api_bp.route('/api/duplicates/scan', methods=['POST'])
 def scan_duplicates_api():
     data = request.get_json(silent=True) or {}
-    pin_err = _master_pin_error(data.get('pin'))
-    if pin_err:
-        return pin_err
+    admin_err = _admin_error(data)
+    if admin_err:
+        return admin_err
     started = start_scan()
     return jsonify({'ok': True, 'started': started, 'status': get_scan_status()})
 
@@ -4481,9 +4577,9 @@ def duplicate_decision_api():
 @api_bp.route('/api/duplicates/hide', methods=['POST'])
 def duplicate_hide_api():
     data = request.get_json(silent=True) or {}
-    pin_err = _master_pin_error(data.get('pin'))
-    if pin_err:
-        return pin_err
+    admin_err = _admin_error(data)
+    if admin_err:
+        return admin_err
     media_id = data.get('media_id')
     hidden = 1 if data.get('hidden', True) else 0
     if not media_id:
@@ -4534,7 +4630,7 @@ def biblioteca():
         owner_email = user_email
     elif user_email and _is_request_superadmin() and not raw_owner:
         owner_email = user_email
-    elif not user_email and not _is_direct_local_request() and not _has_valid_master_pin():
+    elif not user_email and not _is_direct_local_request():
         owner_email = 'public'
     account_kid_locked = False
     kid_emails = [e for e in (user_email, owner_email if owner_email != 'public' else None) if e]
@@ -5286,8 +5382,9 @@ def updater_status():
 @api_bp.route('/update_ytdlp', methods=['POST'])
 def update_ytdlp():
     req_data = request.get_json(silent=True) or {}
-    if not _has_valid_master_pin(req_data):
-        return jsonify({"ok": False, "error": "PIN incorrecto", "message": "PIN Maestro incorrecto o requerido."}), 401
+    admin_err = _admin_error(req_data)
+    if admin_err:
+        return admin_err
     versions = _get_downloader_tool_versions()
     is_frozen = getattr(sys, 'frozen', False)
 
@@ -5474,12 +5571,9 @@ def _finish_rescan_status():
 
 @api_bp.route('/actualizar_cache')
 def actualizar_cache():
-    pin = request.args.get('pin') or request.headers.get('X-Master-Pin')
-    ok_pin, locked_sec = _verify_master_pin_with_ratelimit(pin)
-    if locked_sec:
-        return jsonify({'error': f'Demasiados intentos de PIN. Espera {locked_sec}s', 'retry_after': locked_sec}), 429
-    if not ok_pin:
-        return jsonify({'error': 'PIN incorrecto'}), 401
+    admin_err = _admin_error()
+    if admin_err:
+        return admin_err
     if state.RESCAN_STATUS.get("active"):
         return jsonify({
             "ok": True,
@@ -5521,8 +5615,9 @@ def actualizar_cache():
 def crear_carpeta():
     try:
         data = request.get_json(silent=True) or {}
-        if not _has_valid_master_pin(data):
-            return jsonify({"ok": False, "error": "PIN incorrecto"}), 401
+        admin_err = _admin_error(data)
+        if admin_err:
+            return admin_err
         name = (data.get('name') or '').strip()
         target_abs, norm_rel = _resolve_download_target_dir(name)
         if not norm_rel:
@@ -5536,19 +5631,15 @@ def crear_carpeta():
 @api_bp.route('/borrar', methods=['POST'])
 def borrar():
     try:
-        data = request.json
+        data = request.get_json(silent=True) or {}
+        admin_err = _admin_error(data)
+        if admin_err:
+            return admin_err
         rel_path = data.get('file')
-        pin = data.get('pin')
         
-        # ðŸ” Validar PIN Maestro
         norm_rel = str(rel_path or '').replace('\\', '/').strip()
         if not norm_rel:
             return jsonify({'error': 'Archivo no especificado.'}), 400
-        pin_ok, retry_after = _verify_master_pin_with_ratelimit(pin)
-        if not pin_ok:
-            if retry_after is not None:
-                return jsonify({'error': 'Demasiados intentos de PIN.', 'locked': True, 'remaining': retry_after}), 429
-            return jsonify({'error': 'PIN incorrecto. Operación de borrado denegada.'}), 401
         rel_path = norm_rel
 
         # ðŸ” Ruta segura del archivo principal
@@ -5842,6 +5933,11 @@ def status():
                     'media_type': current_media_type,
                     'ip': client_ip_now,
                 }
+            if auth_email:
+                try:
+                    devices.touch(auth_email, session_id, device_name, device_type)
+                except Exception as dev_err:
+                    print(f"⚠️ No se pudo anotar el dispositivo: {dev_err}")
         if should_log_tv_audio:
             dev_n, dev_t = _infer_device_from_ua(request.headers.get('User-Agent', ''), device_name, device_type)
             record_user_activity(
@@ -5883,7 +5979,7 @@ def status():
                     'queue_length': data.get('queue_length', '0'),
                     'current_index': data.get('current_index', '0'),
                     'library_mode': data.get('library_mode', ''),
-                    'device_name': data.get('device_name', ''),
+                    'device_name': devices.custom_name(data.get('email'), sid) or data.get('device_name', ''),
                     'device_type': data.get('device_type', ''),
                     'media_type': data.get('media_type', '')
                 })
@@ -5895,7 +5991,7 @@ def status():
                     linked_target = {
                         'session_id': target_sid,
                         'name': target_data.get('name', ''),
-                        'device_name': target_data.get('device_name', ''),
+                        'device_name': devices.custom_name(target_data.get('email'), target_sid) or target_data.get('device_name', ''),
                         'device_type': target_data.get('device_type', ''),
                         'song': target_data.get('song', ''),
                         'artist': target_data.get('artist', ''),
@@ -5920,7 +6016,7 @@ def status():
 
         # Sincronizar progreso de salas activas del anfitrión y exponer Salas Públicas en el Radar
         public_wp_rooms = []
-        can_see_adult_rooms = bool(is_superadmin or _has_valid_master_pin())
+        can_see_adult_rooms = _has_valid_master_pin()
         with state.WATCH_PARTY_LOCK:
             for r_id, room in list(state.WATCH_PARTY_ROOMS.items()):
                 if session_id and room.get('host_sid') == session_id and current_media_type == 'video':
@@ -5959,6 +6055,7 @@ def status():
                     if time.time() - cmd.get('time', 0) < 30
                 ]
                 if fresh_commands:
+                    state.mark_commands_received(fresh_commands)
                     response['remote_commands'] = fresh_commands
                     first_command = fresh_commands[0]
                     response['remote_command'] = first_command.get('action')
@@ -6152,8 +6249,9 @@ def import_playlist():
 def stop():
     global stop_download
     data = request.get_json(silent=True) or {}
-    if not _has_valid_master_pin(data):
-        return jsonify({"ok": False, "error": "PIN incorrecto"}), 401
+    admin_err = _admin_error(data)
+    if admin_err:
+        return admin_err
     stop_download = True
     state.stop_download = True
     return jsonify({"ok": True})
@@ -6194,6 +6292,12 @@ def get_video_metadata():
         
         streams = get_video_streams(full_path)
         streams['subtitles'] = streams.get('subtitles', []) + _find_external_subtitles(full_path)
+        # El control remoto elige por posición: esta es la misma lista, y en el mismo orden, que reciben los reproductores.
+        from routes.hls import _build_combined_subtitles
+        streams['player_subtitles'] = [
+            {'index': i, 'title': s.get('title'), 'language': s.get('language'), 'external': bool(s.get('external'))}
+            for i, s in enumerate(_build_combined_subtitles(full_path, video_rel_path=rel_path))
+        ]
         
         return jsonify({
             'ok': True,
@@ -6534,8 +6638,9 @@ def _run_genre_tag_worker(mode, write_files, dry_run):
 @api_bp.route('/api/autotag_library', methods=['POST'])
 def autotag_library():
     data = request.get_json(silent=True) or {}
-    if not _has_valid_master_pin(data):
-        return jsonify({'error': 'PIN incorrecto'}), 401
+    admin_err = _admin_error(data)
+    if admin_err:
+        return admin_err
     if state.GENRE_TAG_STATUS.get('active'):
         return jsonify({'error': 'Ya hay un proceso activo'}), 409
     mode = data.get('mode', 'missing_and_junk')
@@ -6575,8 +6680,9 @@ def autotag_library_status():
 @api_bp.route('/api/autotag_library/stop', methods=['POST'])
 def autotag_library_stop():
     data = request.get_json(silent=True) or {}
-    if not _has_valid_master_pin(data):
-        return jsonify({'error': 'PIN incorrecto'}), 401
+    admin_err = _admin_error(data)
+    if admin_err:
+        return admin_err
     if state.GENRE_TAG_STATUS.get('active'):
         state.GENRE_TAG_STATUS['cancel_requested'] = True
     return jsonify({'ok': True, 'message': 'Se detendrá después del artista actual'})
@@ -6599,7 +6705,8 @@ def setup_status():
     runtime = _load_runtime_config()
     
     public_url = runtime.get('public_url', '') or getattr(config, 'PUBLIC_SERVER_URL', '') or getattr(config, 'CAST_PUBLIC_URL', '')
-    expose_path = needs_setup or _is_request_superadmin() or _is_direct_local_request()
+    is_admin_session = _is_request_superadmin()
+    expose_path = needs_setup or is_admin_session or _is_direct_local_request()
     sp_cid = str(runtime.get('spotify_client_id') or os.getenv('SPOTIFY_CLIENT_ID', '') or '').strip()
     sp_csec = str(runtime.get('spotify_client_secret') or os.getenv('SPOTIFY_CLIENT_SECRET', '') or '').strip()
     tmdb_key = str(runtime.get('tmdb_api_key') or os.getenv('TMDB_API_KEY', '') or '').strip()
@@ -6616,6 +6723,8 @@ def setup_status():
         'has_tmdb_api_key': bool(tmdb_key),
         'has_lastfm_api_key': bool(lastfm_key),
         'keep_disk_awake': bool(runtime.get('keep_disk_awake', False)),
+        # Solo se le dice al administrador: es una invitación a usarlo si lo ve cualquiera.
+        'pin_is_default': bool(is_admin_session and str(get_master_pin()) == _DEFAULT_RUNTIME['pin']),
         'adult_ratings': getattr(config, 'ADULT_RATINGS', [])
     })
 
@@ -6766,7 +6875,7 @@ def system_network_info():
     """Devuelve IP local (LAN), puerto activo y URL pública para conectar otros dispositivos."""
     is_local = _is_direct_local_request()
     user_email = get_user_from_request(request)
-    if not is_local and not user_email and not _has_valid_master_pin():
+    if not is_local and not user_email:
         return jsonify({'error': 'No autorizado'}), 401
 
     default_port = getattr(config, 'DEFAULT_PORT', 7777)
@@ -6794,7 +6903,7 @@ def system_pick_folder():
     if not _is_direct_local_request():
         return jsonify({'error': 'El selector gráfico solo se puede abrir desde la ventana local del servidor. Escribe la ruta manualmente.'}), 403
 
-    # Permitir durante configuración inicial (sin admin) o con sesión admin / PIN maestro
+    # Permitir durante configuración inicial (sin admin) o con sesión de administrador
     conn = get_db()
     c = conn.cursor()
     c.execute("SELECT COUNT(*) as count FROM users WHERE is_superadmin = 1")
@@ -6803,19 +6912,9 @@ def system_pick_folder():
     has_admin = bool(row and row['count'] > 0)
 
     if has_admin:
-        req_json = request.get_json(silent=True) or {}
-        pin = request.headers.get('X-Master-Pin') or req_json.get('pin')
-        user_email = get_user_from_request(request)
-        authorized = _verify_master_pin_with_ratelimit(pin)[0]
-        if not authorized and user_email:
-            conn = get_db()
-            c = conn.cursor()
-            c.execute("SELECT is_superadmin FROM users WHERE email = ?", (user_email,))
-            u = c.fetchone()
-            conn.close()
-            authorized = bool(u and u['is_superadmin'])
-        if not authorized:
-            return jsonify({'error': 'No autorizado'}), 403
+        admin_err = _admin_error(request.get_json(silent=True))
+        if admin_err:
+            return admin_err
 
     try:
         selected = ''
@@ -6905,8 +7004,9 @@ def setup_firsttime():
     valid, error_msg = validate_password_strength(password)
     if not valid:
         return jsonify({'error': error_msg}), 400
-    if not pin or len(pin) < 4:
-        return jsonify({'error': 'El PIN maestro debe tener al menos 4 dígitos'}), 400
+    pin_msg = _new_pin_error(pin)
+    if pin_msg:
+        return jsonify({'error': pin_msg}), 400
     if avatar_url and not _is_valid_avatar_url(avatar_url):
         avatar_url = None
 
@@ -6967,7 +7067,6 @@ def setup_firsttime():
 @api_bp.route('/api/settings', methods=['POST'])
 def update_settings():
     data = request.json or {}
-    current_pin = data.get('pin', '') or request.headers.get('X-Master-Pin', '')
     new_pin = data.get('new_pin', '')
     new_media_path = (data.get('media_path') or '').strip()
     subdl_api_key = (data.get('subdl_api_key') or '').strip()
@@ -6976,17 +7075,16 @@ def update_settings():
     tmdb_api_key = (data.get('tmdb_api_key') or '').strip()
     lastfm_api_key = (data.get('lastfm_api_key') or '').strip()
 
-    ok_pin, locked_sec = _verify_master_pin_with_ratelimit(current_pin)
-    if locked_sec:
-        return jsonify({'error': f'Demasiados intentos de PIN. Espera {locked_sec}s', 'retry_after': locked_sec}), 429
-    if not ok_pin:
-        return jsonify({'error': 'PIN incorrecto'}), 401
+    admin_err = _admin_error(data)
+    if admin_err:
+        return admin_err
     
     changes = {}
     
     if new_pin:
-        if len(new_pin) < 4:
-            return jsonify({'error': 'PIN debe tener al menos 4 digitos'}), 400
+        pin_msg = _new_pin_error(new_pin)
+        if pin_msg:
+            return jsonify({'error': pin_msg}), 400
         _save_runtime_config('pin', new_pin)
         changes['pin'] = 'updated'
         
@@ -7037,11 +7135,10 @@ def update_settings():
 @api_bp.route('/analyze/start', methods=['POST'])
 def start_analysis():
     data = request.json or {}
-    pin = data.get('pin')
     import config
-    pin_err = _master_pin_error(pin)
-    if pin_err:
-        return pin_err
+    admin_err = _admin_error(data)
+    if admin_err:
+        return admin_err
     
     try:
         from services.audio_analyzer import start_library_analysis
@@ -7067,13 +7164,12 @@ def auto_tag_video_endpoint():
     Busca metadata, descarga carátulas y extrae subtítulos .srt embebidos automáticamente
     """
     data = request.json or {}
-    pin = data.get('pin')
     path = data.get('path')
     
     import config
-    pin_err = _master_pin_error(pin)
-    if pin_err:
-        return pin_err
+    admin_err = _admin_error(data)
+    if admin_err:
+        return admin_err
     
     if not path:
         return jsonify({'error': 'Falta la ruta del video'}), 400
@@ -7258,12 +7354,11 @@ def auto_tag_library_videos():
     - Fase 3: Extrae subtítulos de texto embebidos a archivos .srt (estilo subti.py)
     """
     data = request.json or {}
-    pin = data.get('pin')
     
     import config
-    pin_err = _master_pin_error(pin)
-    if pin_err:
-        return pin_err
+    admin_err = _admin_error(data)
+    if admin_err:
+        return admin_err
 
     if state.RESCAN_STATUS.get("active"):
         return jsonify({'error': 'Ya hay un proceso de sincronización o auto-tag en curso'}), 409
@@ -7702,8 +7797,8 @@ def auto_tag_library_videos():
 def repair_kid_classifications():
     """Normaliza clasificaciones existentes, lee .nfo locales y rellena ratings/géneros/keywords desde TMDB agrupando por tmdb_id único."""
     data = request.get_json(silent=True) or {}
-    if not (_is_request_superadmin(data) or _has_valid_master_pin(data)):
-        return jsonify({'ok': False, 'error': 'PIN Maestro inválido o permisos insuficientes'}), 403
+    if not _is_request_superadmin(data):
+        return jsonify({'ok': False, 'error': 'Solo el administrador puede hacer esto'}), 403
 
     from concurrent.futures import ThreadPoolExecutor, as_completed
     from services.video_tagger import (
@@ -7901,12 +7996,11 @@ def update_video_ratings():
     No descarga posters ni actualiza otros campos.
     """
     data = request.json or {}
-    pin = data.get('pin')
     
     import config
-    pin_err = _master_pin_error(pin)
-    if pin_err:
-        return pin_err
+    admin_err = _admin_error(data)
+    if admin_err:
+        return admin_err
     
     from services.database import get_db
     from services.video_tagger import get_movie_details, get_tv_details
@@ -7991,10 +8085,9 @@ def enrich_video_metadata():
     Agrupa por tmdb_id único para no hacer llamadas repetidas a TMDb.
     """
     data = request.json or {}
-    pin = data.get('pin')
-    pin_err = _master_pin_error(pin)
-    if pin_err:
-        return pin_err
+    admin_err = _admin_error(data)
+    if admin_err:
+        return admin_err
 
     def _worker():
         from services.database import get_db
@@ -8185,55 +8278,14 @@ def check_update():
 # HELPERS DE AUTENTICACIÓN
 # ═══════════════════════════════════════════════════
 
-def require_master_pin(f):
-    """Decorator que requiere PIN maestro válido con protección contra fuerza bruta."""
-    @wraps(f)
-    def wrapper(*args, **kwargs):
-        req_json = request.get_json(silent=True) or {}
-        pin = request.headers.get('X-Master-Pin') or req_json.get('pin')
-        if not pin:
-            return jsonify({'error': 'PIN requerido'}), 401
-        ok_pin, locked_sec = _verify_master_pin_with_ratelimit(pin)
-        if locked_sec:
-            return jsonify({'error': f'Demasiados intentos de PIN. Espera {locked_sec}s', 'retry_after': locked_sec}), 429
-        if not ok_pin:
-            return jsonify({'error': 'PIN incorrecto'}), 403
-        return f(*args, **kwargs)
-    return wrapper
-
 def require_admin(f):
-    """Decorator que requiere usuario admin autenticado o master PIN (auditado)."""
+    """Decorator que requiere sesión de administrador (ver _admin_error)."""
     @wraps(f)
     def wrapper(*args, **kwargs):
         try:
-            req_json = request.get_json(silent=True) or {}
-            master_pin = request.headers.get("X-Master-Pin") or req_json.get("pin")
-            if master_pin:
-                ok_pin, locked_sec = _verify_master_pin_with_ratelimit(master_pin)
-                if locked_sec:
-                    return jsonify({'error': f'Demasiados intentos de PIN. Espera {locked_sec}s', 'retry_after': locked_sec}), 429
-                if ok_pin:
-                    # PIN bypass — auditar siempre
-                    user_email = get_user_from_request(request) or 'no_user'
-                    client_ip = _get_client_ip()
-                    endpoint = f.__name__
-                    security_logger.warning(
-                        f'PIN ADMIN BYPASS: email={user_email} IP={client_ip} '
-                        f'endpoint={endpoint} path={request.path} method={request.method}'
-                    )
-                    return f(*args, **kwargs)
-            user_email = get_user_from_request(request)
-            if not user_email:
-                return jsonify({'error': 'No autorizado'}), 401
-            conn = get_db()
-            try:
-                c = conn.cursor()
-                c.execute("SELECT is_superadmin FROM users WHERE email = ?", (user_email,))
-                row = c.fetchone()
-            finally:
-                conn.close()
-            if not row or not row['is_superadmin']:
-                return jsonify({'error': 'Solo admins'}), 403
+            admin_err = _admin_error(request.get_json(silent=True))
+            if admin_err:
+                return admin_err
             return f(*args, **kwargs)
         except Exception as e:
             import traceback
@@ -8609,11 +8661,9 @@ def admin_update_user_role(email):
 def adult_apply_ratings():
     """Aplica el flag is_adult a todos los videos con los ratings especificados."""
     import config
-    ok_pin, locked_sec = _verify_master_pin_with_ratelimit(request.headers.get('X-Master-Pin'))
-    if locked_sec:
-        return jsonify({'error': f'Demasiados intentos de PIN. Espera {locked_sec}s'}), 429
-    if not ok_pin:
-        return jsonify({'error': 'PIN incorrecto'}), 401
+    admin_err = _admin_error()
+    if admin_err:
+        return admin_err
         
     data = request.get_json() or {}
     ratings = config.expand_adult_ratings(data.get('ratings'))
@@ -8649,9 +8699,9 @@ def adult_apply_ratings():
 def adult_toggle_item():
     """Marca o desmarca un ítem individual como adulto."""
     import config
-    pin_err = _master_pin_error(request.headers.get('X-Master-Pin'))
-    if pin_err:
-        return pin_err
+    admin_err = _admin_error()
+    if admin_err:
+        return admin_err
         
     data = request.get_json() or {}
     path = data.get('path')
@@ -8677,7 +8727,10 @@ def adult_toggle_item():
 def adult_list_items():
     """Lista todos los ítems marcados como adultos."""
     import config
-    pin = request.headers.get('X-Master-Pin') or request.args.get('pin')
+    admin_err = _admin_error()
+    if admin_err:
+        return admin_err
+    pin = request.headers.get('X-Master-Pin')
     pin_err = _master_pin_error(pin)
     if pin_err:
         return pin_err
@@ -8857,8 +8910,9 @@ def admin_update_config():
         _apply_runtime_media_path(data['media_path'])
     
     if 'pin' in data and data['pin']:
-        if len(str(data['pin'])) < 4:
-            return jsonify({'error': 'PIN mínimo 4 caracteres'}), 400
+        pin_msg = _new_pin_error(data['pin'])
+        if pin_msg:
+            return jsonify({'error': pin_msg}), 400
         _save_runtime_config('pin', str(data['pin']))
 
     if 'public_url' in data:
@@ -9922,8 +9976,9 @@ def update_video_meta():
     path = data.get('path')
     is_virtual = data.get('is_virtual', False)
 
-    if not _is_request_superadmin(data):
-        return jsonify({'error': 'Acción reservada para el administrador o PIN incorrecto'}), 401
+    admin_err = _admin_error(data)
+    if admin_err:
+        return admin_err
 
     paths_array = data.get('paths_array', [])
     if not path and not paths_array:
@@ -10769,6 +10824,31 @@ def share_player_view(token):
     )
 
 
+def _stop_share_session(sid, media_id):
+    """Detiene y borra una conversión abierta desde un enlace compartido de ese mismo video."""
+    from routes.hls import stop_hls_session
+    sid = (sid or '').strip()
+    if not sid.startswith('shr_'):
+        return False
+    with state.HLS_LOCK:
+        cand = state.HLS_SESSIONS.get(sid)
+        if not cand or str(cand.get('media_id') or '') != str(media_id or ''):
+            return False
+    stop_hls_session(sid)
+    return True
+
+
+@api_bp.route('/share/<token>/stop', methods=['POST'])
+def share_video_stop(token):
+    """Avisa que se cerró la página compartida. Vale también con el enlace ya expirado."""
+    conn = get_db()
+    row = conn.execute("SELECT media_id FROM shared_links WHERE token = ?", (token,)).fetchone()
+    conn.close()
+    if not row:
+        return jsonify({'error': 'Enlace no encontrado'}), 404
+    return jsonify({'ok': True, 'stopped': _stop_share_session(request.args.get('sid'), row['media_id'])})
+
+
 @api_bp.route('/share/<token>/playback')
 def share_video_playback(token):
     """Inicializa reproducción segura (Direct Play o HLS) para un enlace compartido de video."""
@@ -10813,19 +10893,7 @@ def share_video_playback(token):
         start_time = 0.0
 
     # Si el reproductor pide cambiar calidad/audio, limpiar la sesión shr_ previa del mismo video
-    prev_sid = (request.args.get('prev_sid') or '').strip()
-    if prev_sid.startswith('shr_'):
-        old_sess = None
-        with state.HLS_LOCK:
-            cand = state.HLS_SESSIONS.get(prev_sid)
-            if cand and str(cand.get('media_id') or '') == str(row['media_id'] or ''):
-                old_sess = state.HLS_SESSIONS.pop(prev_sid, None)
-        if old_sess:
-            import shutil as _shutil
-            state.terminate_ffmpeg_safely(old_sess.get('process'))
-            old_dir = old_sess.get('path')
-            if old_dir and os.path.isdir(old_dir):
-                _shutil.rmtree(old_dir, ignore_errors=True)
+    _stop_share_session(request.args.get('prev_sid'), row['media_id'])
 
     # Emitir stream_token efímero atado únicamente a este media_id
     stream_tok = f"shr_{secrets.token_urlsafe(18)}"
@@ -14213,7 +14281,7 @@ def spotify_check_playlist():
     if is_expired:
         return jsonify({'ok': False, 'auth_expired': True, 'expired': True, 'error': exp_msg}), 403
     user_email = get_user_from_request(request)
-    if not user_email and not _has_valid_master_pin() and not _is_direct_local_request():
+    if not user_email and not _is_direct_local_request():
         return jsonify({'ok': False, 'error': 'Inicia sesión en Kraken para usar el comparador de Spotify.'}), 401
 
     data = request.get_json(silent=True) or {}
@@ -14347,7 +14415,7 @@ def spotify_create_playlist():
 @api_bp.route('/api/admin/dashboard', methods=['GET'])
 @require_admin
 def admin_dashboard_telemetry():
-    """Telemetría en vivo estilo Plex Dashboard (solo SuperAdmin / PIN Maestro)."""
+    """Telemetría en vivo estilo Plex Dashboard (solo administrador)."""
     import platform as _platform
     now = time.time()
 

@@ -6,7 +6,7 @@
  * ============================================================================
  */
 const _SW_PARAMS = new URL(self.location.href).searchParams;
-const VERSION = _SW_PARAMS.get('v') || '5.0.2.44.21';
+const VERSION = _SW_PARAMS.get('v') || '5.0.2.44.23';
 const OFFLINE_MEDIA_CACHE = 'kraken-offline-media-v1';
 const APP_CACHE = `kraken-app-${VERSION}`;
 const THUMBS_CACHE = 'kraken-thumbs-v2';
@@ -78,6 +78,7 @@ const APP_SHELL = [
   '/assets/js/state.js',
   '/assets/js/video-synapse.js',
   '/assets/js/video-catalog.js',
+  '/assets/js/video-collections.js',
   '/assets/js/admin-settings.js',
   '/assets/js/playlists-batch.js',
   '/assets/js/tag-editor.js',
@@ -88,6 +89,7 @@ const APP_SHELL = [
   '/assets/js/library-render.js',
   '/assets/js/downloader-tools.js',
   '/assets/js/radar-remote.js',
+  '/assets/js/devices.js',
   '/assets/js/lyrics-share.js',
   '/assets/js/app-init.js',
   '/assets/js/console.js',

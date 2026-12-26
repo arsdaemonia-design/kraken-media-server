@@ -8,14 +8,50 @@ sub init()
     m.progFill = m.top.findNode("progFill")
     m.titleLbl = m.top.findNode("titleLbl")
     m.metaLbl = m.top.findNode("metaLbl")
+    m.posterBg = m.top.findNode("posterBg")
+    m.cornerMask = m.top.findNode("cornerMask")
     m.listKnown = false
     m.inRow = false
+    m.wide = false
+end sub
+
+' Las colecciones usan la misma tarjeta en apaisado; la lista las recicla entre filas.
+sub applyShape(wide as boolean)
+    if wide = m.wide then return
+    m.wide = wide
+    w = 236
+    h = 350
+    if wide
+        w = 330
+        h = 190
+    end if
+    sizeTag = w.ToStr().Trim() + "x" + h.ToStr().Trim()
+    ringTag = (w + 8).ToStr().Trim() + "x" + (h + 8).ToStr().Trim()
+    m.poster.uri = ""
+    m.cornerMask.uri = "pkg:/images/corner_mask_" + sizeTag + ".png"
+    m.focusBorder.uri = "pkg:/images/focus_ring_" + ringTag + ".png"
+    m.focusBorder.width = w + 8
+    m.focusBorder.height = h + 8
+    for each n in [m.poster, m.posterBg, m.cornerMask]
+        n.width = w
+        n.height = h
+    end for
+    m.poster.loadWidth = w
+    m.poster.loadHeight = h
+    m.poster.loadDisplayMode = "scaleToFit"
+    if wide then m.poster.loadDisplayMode = "scaleToZoom"
+    m.titleLbl.width = w
+    m.titleLbl.translation = [4, h + 12]
+    m.metaLbl.width = w
+    m.metaLbl.translation = [4, h + 38]
+    m.cardRoot.scaleRotateCenter = [Int((w + 8) / 2), Int((h + 8) / 2)]
 end sub
 
 sub onContentChanged()
     c = m.top.itemContent
     if c = invalid then return
-    m.inRow = (c.description = "row")
+    m.inRow = (c.description = "row" or c.description = "wide")
+    applyShape(c.description = "wide")
     m.poster.uri = asStr(c.hdposterurl)
     m.titleLbl.text = cleanText(c.title)
     m.metaLbl.text = cleanText(c.shortdescriptionline2)

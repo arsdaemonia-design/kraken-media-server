@@ -121,6 +121,31 @@ def enqueue_session_command(target_sid, command, dedup_tail_action=None):
     return queue_size
 
 
+COMMAND_RECEIPTS = {}  # id de orden -> {'time', 'received'}
+
+
+def track_command(command_id):
+    """Empieza a seguir una orden del control remoto para poder decir si el aparato la recogió."""
+    now = time_module.time()
+    with USERS_LOCK:
+        for old in [k for k, v in COMMAND_RECEIPTS.items() if now - v['time'] > 60]:
+            COMMAND_RECEIPTS.pop(old, None)
+        COMMAND_RECEIPTS[command_id] = {'time': now, 'received': False}
+
+
+def mark_commands_received(commands):
+    with USERS_LOCK:
+        for cmd in commands:
+            rec = COMMAND_RECEIPTS.get(cmd.get('id'))
+            if rec:
+                rec['received'] = True
+
+
+def command_received(command_id):
+    with USERS_LOCK:
+        return bool((COMMAND_RECEIPTS.get(command_id) or {}).get('received'))
+
+
 def subscribe_session_events(session_id):
     """Registra una cola SSE para recibir comandos en tiempo real. None si ya hay demasiadas pantallas."""
     sub_q = queue.Queue(maxsize=100)

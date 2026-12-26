@@ -23,6 +23,15 @@
                     .forEach(([ms, msg]) => setTimeout(() => { if (seq === _videoOpenSeq) text.innerText = msg; }, ms));
             }
 
+            // Cerrar la pestaña no pasa por `cleanupVideo`: sin este aviso lo convertido se queda 20 minutos en disco.
+            // En una Sala no se avisa, porque el video lo siguen usando los demás.
+            window.addEventListener('pagehide', (e) => {
+                const data = window.currentVideoData;
+                if (e.persisted || !data || !data.session_id || data.shared_stream || window.KRAKEN_SYNC_WATCH_PARTY) return;
+                const caller = (typeof MY_SESSION_ID !== 'undefined' && MY_SESSION_ID) ? MY_SESSION_ID : (localStorage.getItem('kraken_sid') || 'default');
+                fetch(`/api/hls/stop?sid=${encodeURIComponent(data.session_id)}&caller_sid=${encodeURIComponent(caller)}`, { method: 'POST', keepalive: true }).catch(() => {});
+            });
+
             async function playVideoMode(file) {
                 const openSeq = ++_videoOpenSeq;
                 if (window.currentVideoFile && typeof window.flushVideoProgressNow === 'function') {
@@ -49,14 +58,18 @@
                 }
                 // Si hay un dispositivo remoto conectado (Spotify Connect para Cine):
                 if (window.KRAKEN_PLAYBACK_TARGET && window.KRAKEN_PLAYBACK_TARGET.session_id && window.KRAKEN_PLAYBACK_TARGET.session_id !== MY_SESSION_ID) {
+                    const resumeAt = Number(window.krakenPendingResumeSeconds || (!file.is_finished ? file.progress_seconds : 0) || 0);
+                    window.krakenPendingResumeSeconds = 0;
+                    window.KRAKEN_PLAYBACK_TARGET.time = resumeAt;
                     if (typeof window.sendFileToControlledDevice === 'function') {
                         window.sendFileToControlledDevice({
                             path: file.path,
                             title: file.title || (file.path ? file.path.split('/').pop() : 'Video'),
                             artist: file.artist || file.folder || '',
+                            id: file.id,
                             type: 'video',
                             cover: file.cover || ''
-                        }, window.KRAKEN_PLAYBACK_TARGET);
+                        }, window.KRAKEN_PLAYBACK_TARGET, resumeAt);
                     }
                     if (typeof window.showCineRemoteModal === 'function') {
                         window.showCineRemoteModal(file, window.KRAKEN_PLAYBACK_TARGET);
@@ -261,6 +274,12 @@
                             if (!window.currentVideoFile && data.session_id && !data.shared_stream && !sharedHlsSidOnStart) {
                                 fetch(`/api/hls/stop?sid=${encodeURIComponent(data.session_id)}&caller_sid=${encodeURIComponent(sid)}`, { method: 'POST' }).catch(() => {});
                             }
+                            return;
+                        }
+
+                        if (data.low_disk) {
+                            exitVideoMode();
+                            showToast(data.error, "error");
                             return;
                         }
 

@@ -88,8 +88,6 @@
                 localStorage.removeItem(AUTH_KEY);
                 localStorage.removeItem(USER_KEY);
                 try { sessionStorage.removeItem('kraken_master_pin'); } catch (_) {}
-                window._adminPinVerified = null;
-                window._currentAdminModalPin = null;
                 window.MY_EMAIL = '';
                 window.MY_NAME = '';
                 window.MY_IS_SUPERADMIN = false;
@@ -748,8 +746,8 @@ async function submitRegister() {
         const publicUrl = (document.getElementById('auth-reg-public-url')?.value || '').trim();
         const subdlKey = (document.getElementById('auth-reg-subdl-key')?.value || '').trim();
 
-        if (!pin || pin.length < 4) {
-            err.textContent = 'El PIN maestro debe tener al menos 4 dígitos';
+        if (!/^\d{4,8}$/.test(pin)) {
+            err.textContent = 'El PIN para contenido +18 debe tener de 4 a 8 números';
             err.style.display = 'block';
             return;
         }

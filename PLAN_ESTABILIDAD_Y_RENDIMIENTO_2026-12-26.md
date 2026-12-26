@@ -9,7 +9,8 @@ Versión propuesta para las correcciones: **5.0.2.44.21**.
 > - **Hecho:** catálogo de TV en una sola petición (antes, 60 títulos por vez) e índice de búsqueda web en segundo plano (de unos 460 ms de congelamiento a 10 ms, con 20.000 archivos).
 > - **Hecho:** la Roku obedece al control remoto. Antes descartaba todo menos la sincronía de Salas. Falta probarlo en la TV.
 > - **Hecho:** Mac y disco despiertos, pantallas de carga con tentáculos y botón "Volver" en el reproductor web. Falta probar lo del disco con el Orico real y sin Amphetamine.
-> - **Pendiente:** 1.2 (Roku en Salas a media película), 1.3 y el resto del plan.
+> - **Pendiente:** el resto del plan. De 1.3 ya está el mínimo de 5 GB libres; falta pausar la conversión.
+> - **Hecho en la .22:** 1.2 (Roku en Salas a media película; falta probarlo en la TV) y el índice por carpeta para subtítulos e imágenes. Detalle en `SESION_COLECCIONES_PIN_Y_DISPOSITIVOS_v5.0.2.44.22.md`.
 
 ## 1. Lo más importante
 

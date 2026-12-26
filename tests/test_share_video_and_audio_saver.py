@@ -286,6 +286,62 @@ class TestShareVideoAndAudioSaver(unittest.TestCase):
         self.assertNotIn(old_sid, state.HLS_SESSIONS)
         self.assertFalse(os.path.isdir(sess_dir))
 
+    def _share(self, media_id):
+        r = self.client.post('/api/share/create', headers=self.headers, json={'media_id': media_id, 'expires_in_hours': 6})
+        self.assertEqual(r.status_code, 200)
+        return r.get_json()['token']
+
+    def _fake_session(self, sid, media_id):
+        path = os.path.join(self.hls_dir, sid)
+        os.makedirs(path)
+        with open(os.path.join(path, 'seg_00000.ts'), 'wb') as f:
+            f.write(b'x')
+        state.HLS_SESSIONS[sid] = {'process': None, 'path': path, 'media_id': media_id, 'last_activity': time.time()}
+        return path
+
+    def test_leaving_shared_page_deletes_only_its_conversion(self):
+        tok = self._share(self.movie_id)
+        mine = self._fake_session('shr_mia', self.movie_id)
+        other = self._fake_session('shr_otra', self.ep_id)
+        home = self._fake_session('sid_de_casa', self.movie_id)
+
+        self.assertEqual(self.client.post('/share/no_existe/stop?sid=shr_mia').status_code, 404)
+        self.assertTrue(os.path.isdir(mine))
+        for sid in ('shr_otra', 'sid_de_casa', ''):
+            self.assertFalse(self.client.post(f'/share/{tok}/stop?sid={sid}').get_json()['stopped'])
+        self.assertTrue(os.path.isdir(other) and os.path.isdir(home))
+
+        # El enlace puede expirar mientras se ve: al salir se borra igual.
+        conn = db_mod.get_db()
+        conn.execute("UPDATE shared_links SET expires_at = ? WHERE token = ?", (time.time() - 5, tok))
+        conn.commit()
+        conn.close()
+        self.assertTrue(self.client.post(f'/share/{tok}/stop?sid=shr_mia').get_json()['stopped'])
+        self.assertFalse(os.path.exists(mine))
+        self.assertNotIn('shr_mia', state.HLS_SESSIONS)
+
+    def test_low_disk_refuses_conversion_but_not_direct_play(self):
+        from collections import namedtuple
+        usage = namedtuple('usage', 'total used free')(100 * 1024**3, 98 * 1024**3, 2 * 1024**3)
+        analysis = {'direct_play': False, 'needs_audio_transcode': False, 'duration': 3000.0, 'audio_tracks': [],
+                    'embedded_subtitles': [], 'video_codec': 'hevc', 'audio_codec': 'aac'}
+        tok = self._share(self.ep_id)
+        with patch('services.hls_transcoder.shutil.disk_usage', return_value=usage), \
+             patch('services.hls_transcoder.subprocess.Popen') as popen, \
+             patch('routes.hls.hls_transcoder.analyze_media', return_value=analysis):
+            r = self.client.get(f'/share/{tok}/playback')
+            self.assertEqual(r.status_code, 507)
+            self.assertTrue(r.get_json()['low_disk'])
+            self.assertIn('poco espacio', r.get_json()['error'])
+            popen.assert_not_called()
+            self.assertEqual(os.listdir(self.hls_dir), [])
+            self.assertEqual(state.HLS_SESSIONS, {})
+
+            analysis.update(direct_play=True, video_codec='h264')
+            r = self.client.get(f'/share/{self._share(self.movie_id)}/playback')
+            self.assertEqual(r.status_code, 200)
+            self.assertTrue(r.get_json()['direct_play'])
+
 
 if __name__ == '__main__':
     unittest.main()

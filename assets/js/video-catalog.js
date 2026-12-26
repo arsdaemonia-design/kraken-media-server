@@ -165,7 +165,9 @@ function formatKrakenCountry(code) {
     const c = String(code || '').trim().toUpperCase();
     if (!c) return { code: '', flag: '🌍', name: 'Desconocido' };
     if (KRAKEN_COUNTRY_MAP[c]) return { code: c, ...KRAKEN_COUNTRY_MAP[c] };
-    return { code: c, flag: '🌍', name: c };
+    let name = c;
+    try { name = new Intl.DisplayNames(['es'], { type: 'region' }).of(c) || c; } catch (_) {}
+    return { code: c, flag: '🌍', name };
 }
 window.netflixGroupCollections = window.netflixGroupCollections !== undefined
     ? window.netflixGroupCollections
@@ -601,7 +603,7 @@ function setupNetflixRootFilters(categoriesArray, genresArray) {
         if (newCat === '🔞 Adult') {
             const isUnlocked = Boolean(libData?.adult_unlocked || (libData?.files || []).some(f => f.is_adult));
             if (!isUnlocked) {
-                const pin = getMasterPin('PIN Maestro requerido para desbloquear 🔞 Adult:');
+                const pin = getMasterPin('PIN para ver contenido +18:');
                 if (!pin) return;
                 window.netflixActiveCategory = newCat;
                 window.netflixGenreFilter = null;
@@ -617,7 +619,7 @@ function setupNetflixRootFilters(categoriesArray, genresArray) {
                 if (!libData?.adult_unlocked && !(libData?.files || []).some(f => f.is_adult)) {
                     sessionStorage.removeItem('kraken_master_pin');
                     window.netflixActiveCategory = 'Peliculas';
-                    showToast('PIN Maestro incorrecto', 'error');
+                    showToast('PIN incorrecto', 'error');
                     renderLib();
                 }
                 return;
@@ -900,7 +902,9 @@ window.applyVideoAdvancedFilters = function (shows) {
     // 1. Filtro por Persona (Director / Actor / Estudio)
     if (window.netflixActivePersonFilter && window.netflixActivePersonFilter.name) {
         const pTerm = normalizeText(window.netflixActivePersonFilter.name);
-        result = result.filter(show => _matchShowOrCollection(show, (src) => {
+        const collectionMatch = typeof window.krkCollectionMatcher === 'function' ? window.krkCollectionMatcher(window.netflixActivePersonFilter) : null;
+        result = result.filter(show => _matchShowOrCollection(show, (src, parent) => {
+            if (collectionMatch) return collectionMatch(src, parent);
             const dir = normalizeText(src.tmdb_director || '');
             const cast = normalizeText(src.tmdb_cast || '');
             const studio = normalizeText(src.tmdb_studio || '');
@@ -1097,6 +1101,14 @@ window.playCineMixMarathon = function (mixId) {
     if (typeof playVideoMode === 'function') playVideoMode(playerQueue[0]);
 };
 
+/** Busca palabras completas (con plural): "robo" no debe encontrar "robot" ni "cult" encontrar "cultura". */
+function krkTermMatcher(terms) {
+    const alts = terms.map(t => normalizeText(t).trim()).filter(Boolean).map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    if (!alts.length) return () => false;
+    const re = new RegExp(`(?:^|[^a-z0-9])(?:${alts.join('|')})(?:e?s)?(?![a-z0-9])`);
+    return (blob) => re.test(blob);
+}
+
 function _getShowNormSearchBlob(src, parent) {
     if (typeof src._cineNormBlob === 'string') return src._cineNormBlob;
     const blob = normalizeText(
@@ -1193,11 +1205,8 @@ window.appendVideoSmartMixesRow = function (container, uniqueShows) {
 
         // 1. Temas / Subgéneros transversales (Vampiros, Culto, Cyberpunk, etc.)
         CINE_THEME_CATALOG.forEach(t => {
-            const normTerms = t.terms.map(x => normalizeText(x)).filter(Boolean);
-            const matchFn = (src, parent) => {
-                const blob = _getShowNormSearchBlob(src, parent);
-                return normTerms.some(nt => blob.includes(nt));
-            };
+            const matches = krkTermMatcher(t.terms);
+            const matchFn = (src, parent) => matches(_getShowNormSearchBlob(src, parent));
             const matched = uniqueShows.filter(sh => _matchShowOrCollection(sh, matchFn));
             if (matched.length >= minCount) {
                 themePool.push({
@@ -1498,7 +1507,8 @@ window.appendPersonHeroBanner = function (container, showsToDisplay, uniqueShows
     const roleUpper = (person.role || 'Persona').toUpperCase();
     const roleBadge = roleUpper.includes('DIRECTOR')
         ? '🎬 DIRECTOR DESTACADO'
-        : (roleUpper.includes('ESTUDIO') ? '🏢 ESTUDIO PRODUCTOR' : '🎭 ESTRELLA DE REPARTO');
+        : (roleUpper.includes('ESTUDIO') ? '🏢 ESTUDIO PRODUCTOR'
+            : (person.role === 'País' ? 'CINE DEL MUNDO' : (person.role === 'Tema' ? 'COLECCIÓN' : '🎭 ESTRELLA DE REPARTO')));
 
     // Escoger la película/serie mejor valorada o más reciente para el fondo
     const sorted = [...showsToDisplay].sort((a, b) => {
@@ -1548,7 +1558,9 @@ window.appendPersonHeroBanner = function (container, showsToDisplay, uniqueShows
         : (years[0] ? `${years[0]}` : '');
 
     const personPhoto = (window._personPhotoCache && window._personPhotoCache[person.name]) || '';
-    const avatarHtml = personPhoto
+    const avatarHtml = person.role === 'País'
+        ? window.krkFlagImg(person.key, 'w-[72px] h-12 md:w-[108px] md:h-[72px] rounded-xl object-cover border border-white/20 shadow-2xl shrink-0')
+        : person.role === 'Tema' ? '' : personPhoto
         ? `<img src="${personPhoto}" class="w-16 h-16 md:w-24 md:h-24 rounded-full object-cover border-2 border-emerald-400/60 shadow-2xl shrink-0" onerror="this.style.display='none'">`
         : `<div class="w-14 h-14 md:w-20 md:h-20 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-400 text-2xl md:text-3xl shrink-0 shadow-xl">
                <i class="fa-solid ${roleUpper.includes('DIRECTOR') ? 'fa-clapperboard' : 'fa-user-astronaut'}"></i>

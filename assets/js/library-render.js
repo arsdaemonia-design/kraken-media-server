@@ -1301,25 +1301,23 @@ function filterNetflixRows(category) {
 
                     // 1. Limpiamos la lista de invitados (quitamos %20 y barras invertidas)
                     // 🛡️ Protegemos con try-catch para rutas malformadas
-                    const validPaths = new Set(rawPaths.map(p => {
+                    const cleanPath = p => {
                         try {
                             return decodeURIComponent(p).replace(/\\/g, '/');
                         } catch (e) {
                             // Si falla decodeURIComponent, la ruta ya está decodificada
                             return p.replace(/\\/g, '/');
                         }
-                    }));
+                    };
+                    const order = new Map();
+                    rawPaths.forEach((p, i) => { const k = cleanPath(p); if (!order.has(k)) order.set(k, i); });
 
-                    source = source.filter(f => {
-                        // 2. Limpiamos el nombre del que quiere entrar
-                        let myPath;
-                        try {
-                            myPath = decodeURIComponent(f.path).replace(/\\/g, '/');
-                        } catch (e) {
-                            myPath = f.path.replace(/\\/g, '/');
-                        }
-                        return validPaths.has(myPath);
-                    });
+                    // 2. Quedan las suyas, en el orden en que se agregaron a la playlist
+                    source = source
+                        .map(f => [order.get(cleanPath(f.path)), f])
+                        .filter(([pos]) => pos !== undefined)
+                        .sort((a, b) => a[0] - b[0])
+                        .map(([, f]) => f);
                 }
 
                 // 4. FILTROS NO TEXTUALES (Carpeta / Artista / Álbum / Género / Rating)
@@ -1595,7 +1593,7 @@ function filterNetflixRows(category) {
              * `renderLib()`
              * Función puente con debounce que invoca el renderizado principal de la biblioteca (`_renderLibActual`).
              */
-            function renderLib() {
+            function renderLib(delay = 260) {
                 clearTimeout(renderTimeout);
                 renderTimeout = setTimeout(() => {
                     syncVideoDerivedState();
@@ -1608,7 +1606,7 @@ function filterNetflixRows(category) {
                     }
 
                     _renderLibActual();
-                }, 260);
+                }, delay);
             }
             /**
              * `_renderLibActual()`
@@ -2193,12 +2191,12 @@ function filterNetflixRows(category) {
                                 <div class="px-1 md:px-0 -mb-2 flex items-center justify-between">
                                     <h3 class="text-sm md:text-base font-extrabold text-white uppercase tracking-wider flex items-center gap-2">
                                         <i class="fa-solid fa-film text-emerald-400"></i>
-                                        Filmografía en tu biblioteca (${showsToDisplay.length})
+                                        ${['País', 'Tema'].includes(window.netflixActivePersonFilter.role) ? 'En tu biblioteca' : 'Filmografía en tu biblioteca'} (${showsToDisplay.length})
                                     </h3>
                                 </div>
                             `;
                             appendNetflixGrid(container, showsToDisplay);
-                            if (typeof window.appendPersonRecommendationsSection === 'function') {
+                            if (typeof window.appendPersonRecommendationsSection === 'function' && !['País', 'Tema'].includes(window.netflixActivePersonFilter.role)) {
                                 window.appendPersonRecommendationsSection(container, showsToDisplay);
                             }
                         } else {
@@ -2227,6 +2225,8 @@ function filterNetflixRows(category) {
                                 (!window.netflixActiveCategory || window.netflixActiveCategory === 'Todo') &&
                                 !window.netflixGenreFilter
                             );
+                            // La sección abre en «Películas»: las colecciones salen en cualquier categoría sin filtros.
+                            if (!hasRestrictiveFilter && !hideMixesCat) window.appendVideoCollectionRows?.(container, uniqueShows);
                             if (isCleanVideoHome && typeof window.appendVideoGenreRows === 'function' && typeof window.appendCollapsibleNetflixCatalog === 'function') {
                                 window.appendVideoGenreRows(container, uniqueShows);
                                 window.appendCollapsibleNetflixCatalog(container, showsToDisplay);

@@ -47,5 +47,10 @@ object SessionStore {
         val q = quality.trim().lowercase()
         prefs(context).edit().putString("audio_quality", if (q in VALID_AUDIO_QUALITIES) q else "original").apply()
     }
-    fun clear(context: Context) { unlockedMasterPin = null; prefs(context).edit().clear().apply() }
+    /** Cierra la sesión, pero el aparato sigue siendo el mismo: al volver a entrar conserva su nombre en la lista. */
+    fun clear(context: Context) {
+        val sid = radarSessionId(context)
+        unlockedMasterPin = null
+        prefs(context).edit().clear().putString("radar_sid", sid).apply()
+    }
 }

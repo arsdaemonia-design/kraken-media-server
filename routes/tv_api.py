@@ -17,6 +17,7 @@ from PIL import Image
 
 import config
 from routes.api import caratula, _check_header_master_pin, _get_token_expiry_status
+from services import collections as collections_service
 from services.auth import get_user_from_request
 from services.database import get_db
 from services.video_tagger import is_kid_safe_video
@@ -1786,6 +1787,7 @@ def _tv_load_unique_video_pool(conn, email, kid_mode, has_pin):
     optional_cols = (
         "tmdb_backdrop", "tmdb_keywords", "tmdb_director",
         "tmdb_studio", "tmdb_country", "audio_tracks", "language",
+        "tmdb_collection_id", "tmdb_collection_name", "tmdb_collection_poster",
     )
     extra_cols = [f"m.{c}" for c in optional_cols if c in cols]
     extra_sql = (", " + ", ".join(extra_cols)) if extra_cols else ""
@@ -1916,7 +1918,8 @@ def tv_cine_mixes():
         genre_pool = [it for it in pool if any(genre_norm in g for g in it["_genres_norm"])]
         subthemes = _TV_GENRE_SUBTHEMES.get(genre_norm, ())
         for label, kws in subthemes:
-            matched = [it for it in genre_pool if any(kw in it["_blob"] for kw in kws)]
+            found = collections_service.word_matcher(kws)
+            matched = [it for it in genre_pool if found(it["_blob"])]
             if matched:
                 matched.sort(key=lambda x: x["_rating"], reverse=True)
                 bg = next((m.get("tmdb_backdrop") or m.get("tmdb_poster") for m in matched if m.get("tmdb_backdrop") or m.get("tmdb_poster")), None)
@@ -1952,7 +1955,8 @@ def tv_cine_mixes():
 
     # General mode: Themes + Top Directors + Curated + Top Genres
     for tid, label, icon, kws in _TV_CINE_THEMES:
-        matched = [it for it in pool if any(kw in it["_blob"] for kw in kws)]
+        found = collections_service.word_matcher(kws)
+        matched = [it for it in pool if found(it["_blob"])]
         if len(matched) >= 2:
             matched.sort(key=lambda x: x["_rating"], reverse=True)
             bg = next((m.get("tmdb_backdrop") or m.get("tmdb_poster") for m in matched if m.get("tmdb_backdrop") or m.get("tmdb_poster")), None)
@@ -2016,6 +2020,40 @@ def tv_cine_mixes():
             })
 
     return jsonify({"ok": True, "mode": "discovery", "genre": None, "mixes": mixes[:14]})
+
+
+@tv_bp.route("/api/tv/collections", methods=["GET"])
+def tv_collections():
+    """Filas de colecciones sin sus títulos; con ?id= devuelve una sola, con todos ellos."""
+    conn = get_db()
+    try:
+        email, kid_mode, has_pin = _tv_user_context(conn)
+        if not email:
+            return jsonify({"ok": False, "error": "Unauthorized"}), 401
+        pool = _tv_load_unique_video_pool(conn, email, kid_mode, has_pin)
+    finally:
+        conn.close()
+    groups = collections_service.build(pool, _TV_CINE_THEMES)
+
+    def _card(col):
+        cover = _tv_serialize_mix_item(col["cover"])
+        return {"id": col["id"], "title": col["title"], "kind": col["kind"], "count": len(col["items"]), "flag": col.get("flag"),
+                "poster": col.get("poster") or cover["poster"], "backdrop": cover["backdrop"]}
+
+    wanted = (request.args.get("id") or "").strip()
+    for _gid, _title, cols in groups:
+        collections_service.pick_art(cols)
+        for col in cols:
+            if wanted and col["id"] == wanted:
+                items = []
+                for item in col["items"][:300]:
+                    data = _tv_serialize_mix_item(item)
+                    data.update(genres=item["_genres"], overview=item.get("tmdb_overview"))
+                    items.append(data)
+                return jsonify({"ok": True, "collection": {**_card(col), "items": items}})
+    if wanted:
+        return jsonify({"ok": False, "error": "Esa colección ya no existe"}), 404
+    return jsonify({"ok": True, "groups": [{"id": gid, "title": title, "items": [_card(c) for c in cols]} for gid, title, cols in groups]})
 
 
 @tv_bp.route("/api/tv/synapse", methods=["GET", "POST"])

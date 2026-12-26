@@ -142,14 +142,13 @@ async function createDownloaderFolder() {
     const cleanName = String(rawName || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
     if (!cleanName) return;
 
-    const pin = getMasterPin('PIN Maestro requerido para crear carpetas en el servidor:');
-    if (!pin) return;
+    if (!ensureAdmin()) return;
 
     try {
         const res = await fetch('/crear_carpeta', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-Master-Pin': pin },
-            body: JSON.stringify({ name: cleanName, pin })
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: cleanName })
         });
         const data = await res.json();
         if (!res.ok || !data.ok) {
@@ -475,8 +474,7 @@ async function iniciarDescarga() {
         return;
     }
 
-    const pin = getMasterPin('PIN Maestro requerido para descargar archivos al servidor:');
-    if (!pin) return;
+    if (!ensureAdmin()) return;
 
     // 2. Construir la lista de items desde la memoria y limpiar errores previos de filas seleccionadas
     const items = Array.from(selectedDownloadIndices).map(idx => {
@@ -527,14 +525,14 @@ async function iniciarDescarga() {
     const targetFolder = folderEl ? String(folderEl.value || '').trim() : '';
     saveDownloaderFolderPref(targetFolder);
 
-    // 3. Enviar primero la orden al servidor y validar PIN/inicio antes de activar polling
+    // 3. Enviar primero la orden al servidor y validar permisos/inicio antes de activar polling
     let startRes;
     let startData = {};
     try {
         startRes = await fetch('/descargar', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-Master-Pin': pin },
-            body: JSON.stringify({ items, type, audio_bitrate: audioBitrate, target_folder: targetFolder, pin })
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ items, type, audio_bitrate: audioBitrate, target_folder: targetFolder })
         });
         startData = await startRes.json();
     } catch (netErr) {
@@ -683,13 +681,12 @@ async function iniciarDescarga() {
  * Solicita al servidor cancelar el proceso de descarga en curso.
  */
 async function detener() {
-    const pin = sessionStorage.getItem('kraken_master_pin') || getMasterPin('PIN Maestro requerido para cancelar la descarga:');
-    if (!pin) return;
+    if (!ensureAdmin()) return;
     try {
         const res = await fetch('/stop', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-Master-Pin': pin },
-            body: JSON.stringify({ pin })
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({})
         });
         const data = await res.json();
         if (!res.ok || !data.ok) {
@@ -1734,18 +1731,17 @@ function toggleSidebar() {
 
 /**
  * `borrarArchivo(path)`
- * Elimina un archivo multimedia desde su tarjeta o fila tras validar el PIN Maestro.
+ * Elimina un archivo multimedia desde su tarjeta o fila (solo administrador).
  */
 async function borrarArchivo(path) {
     const safePath = typeof safeDecodePath === 'function' ? safeDecodePath(path) : path;
     if (!confirm("¿Estás seguro de eliminar este archivo permanentemente?")) return;
-    const pin = getMasterPin("Por seguridad, introduce el PIN Maestro para eliminar: " + safePath);
-    if (!pin) return;
+    if (!ensureAdmin()) return;
 
     const res = await fetch('/borrar', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Master-Pin': pin },
-        body: JSON.stringify({ file: safePath, pin })
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ file: safePath })
     });
 
     const data = await res.json();
@@ -2008,16 +2004,15 @@ function showDuplicatesPanel() {
              * Inicia en el servidor el escaneo de hashes y nombres para detectar duplicados.
              */
             async function startDuplicateScan() {
-                const pin = getMasterPin('PIN Maestro requerido para analizar duplicados:');
-                if (!pin) return;
+                if (!ensureAdmin()) return;
                 const status = document.getElementById('duplicates-panel-status');
                 if (status) { status.classList.remove('hidden'); status.textContent = 'Analizando archivos candidatos. Esto puede tardar un poco...'; }
                 try {
                     const response = await fetch('/api/duplicates/scan', {
-                        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin })
+                        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({})
                     });
                     const data = await response.json();
-                    if (!response.ok) throw new Error(data.error || 'PIN incorrecto');
+                    if (!response.ok) throw new Error(data.error || 'No se pudo iniciar el análisis');
                     const poll = async () => {
                         const result = await fetch('/api/duplicates/status').then(r => r.json());
                         const scan = result.status || {};
@@ -2039,7 +2034,7 @@ function showDuplicatesPanel() {
                 const path = button?.dataset?.path || '';
                 if (action === 'delete') {
                     if (!confirm('¿Eliminar definitivamente este archivo? Esta acción no se puede deshacer.')) return;
-                    await borrar(path);
+                    await borrar(path, { confirmed: true });
                     setTimeout(loadDuplicateCandidates, 350);
                     return;
                 }
@@ -2048,10 +2043,9 @@ function showDuplicatesPanel() {
                         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ media_id: mediaId, decision: 'keep' })
                     });
                 } else {
-                    const pin = getMasterPin(action === 'hide' ? 'PIN Maestro requerido para ocultar:' : 'PIN Maestro requerido para restaurar:');
-                    if (!pin) return;
+                    if (!ensureAdmin()) return;
                     await fetch('/api/duplicates/hide', {
-                        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ media_id: mediaId, hidden: action === 'hide', pin })
+                        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ media_id: mediaId, hidden: action === 'hide' })
                     });
                 }
 await loadDuplicateCandidates();
@@ -2096,15 +2090,14 @@ await loadDuplicateCandidates();
             async function duplicateBulkDelete() {
                 if (!duplicateSelectedIds.size) { showToast('Selecciona al menos un duplicado', 'error'); return; }
                 if (!confirm(`¿Eliminar definitivamente ${duplicateSelectedIds.size} archivo(s)? Esta acción no se puede deshacer.`)) return;
-                const pin = getMasterPin('PIN Maestro requerido para eliminar los duplicados:');
-                if (!pin) return;
+                if (!ensureAdmin()) return;
                 let failed = false;
                 for (const id of Array.from(duplicateSelectedIds)) {
                     const item = duplicateSelectedItems.get(String(id));
                     if (!item) continue;
                     const res = await fetch('/borrar', {
                         method: 'POST', headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ file: item.path, pin })
+                        body: JSON.stringify({ file: item.path })
                     });
                     const d = await res.json().catch(() => ({}));
                     if (d.error) { clearPinIfInvalid(d.error); showToast(d.error, 'error'); failed = true; break; }
@@ -2411,8 +2404,7 @@ await loadDuplicateCandidates();
              * Inicia la sincronización/reescaneo de la biblioteca en disco mostrando el progreso en tiempo real.
              */
             async function rescanLibrary() {
-                const pin = getMasterPin("PIN Maestro requerido para Re-escaneo profundo de disco:");
-                if (!pin) return;
+                if (!ensureAdmin()) return;
 
                 const btn = document.getElementById('btn-rescan');
                 if (btn) {
@@ -2432,7 +2424,7 @@ await loadDuplicateCandidates();
                 });
 
                 try {
-                    const res = await fetch('/actualizar_cache?pin=' + encodeURIComponent(pin));
+                    const res = await fetch('/actualizar_cache');
                     const data = await res.json();
 
                     if (data.error) {
@@ -2498,6 +2490,8 @@ await loadDuplicateCandidates();
                 window.currentPlaylistName = nombre;
                 window.krkResetSearchInputs();
                 currentView = 'library';
+                audioExploreActive = false;
+                if (['podcasts', 'audiobooks'].includes(currentAudioSection)) currentAudioSection = 'general';
 
                 // 1. Resetear TODO antes de aplicar
                 filters = { ...defaults }; // ← Limpiar primero
@@ -2519,8 +2513,10 @@ await loadDuplicateCandidates();
                 renderLimit = renderStep;
                 if (typeof closeSidebar === 'function') closeSidebar();
 
-                // 5. Recargar vista
-                renderLib();
+                // 5. Recargar vista (también si se abrió desde el descargador o las estadísticas).
+                // Sin espera: un toque en ese instante caía sobre las canciones de la vista anterior.
+                ver('library');
+                renderLib(0);
                 renderSidebarLists();
                 if (typeof window.updatePlaylistDownloadButtons === 'function') {
                     window.updatePlaylistDownloadButtons();
@@ -3040,8 +3036,7 @@ function actualizarVisuales(filePath, isFav) {
 function updateYTDLP() {
     const btn = document.getElementById('btn-ytdlp');
     if (!btn) return;
-    const pin = getMasterPin('PIN Maestro requerido para actualizar los motores de descarga:');
-    if (!pin) return;
+    if (!ensureAdmin()) return;
 
     btn.disabled = true;
     const labelSpan = btn.querySelector('span');
@@ -3058,8 +3053,8 @@ function updateYTDLP() {
 
     fetch('/update_ytdlp', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Master-Pin': pin },
-        body: JSON.stringify({ pin })
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
     })
         .then(async r => ({ status: r.status, data: await r.json().catch(() => ({})) }))
         .then(({ status, data: d }) => {

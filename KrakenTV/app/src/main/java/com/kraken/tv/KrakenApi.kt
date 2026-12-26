@@ -167,6 +167,8 @@ data class TvCineMix(
     val backdrop: String?,
     val items: List<TvVideo>
 )
+data class TvCollectionCard(val id: String, val title: String, val kind: String, val count: Int, val flag: String?, val poster: String?, val backdrop: String?)
+data class TvCollectionGroup(val id: String, val title: String, val items: List<TvCollectionCard>)
 data class TvSynapseMatch(
     val video: TvVideo,
     val affinityPct: Int,
@@ -713,6 +715,10 @@ class KrakenApi(private val context: Context) {
         }
     }
 
+    fun eventsRequest(sid: String): Request =
+        request("$base/api/events".toHttpUrl().newBuilder().addQueryParameter("sid", sid).build().toString())
+            .header("Accept", "text/event-stream").get().build()
+
     fun sendRadarHeartbeat(
         sid: String,
         username: String,
@@ -845,6 +851,28 @@ class KrakenApi(private val context: Context) {
         return com.bumptech.glide.load.model.GlideUrl(resolved, headers)
     }
 
+    /** Filas de colecciones (países, directores, sagas, temas y épocas), sin sus títulos. */
+    fun fetchCollections(kidMode: Boolean): List<TvCollectionGroup> {
+        val url = "${base.trimEnd('/')}/api/tv/collections".toHttpUrl().newBuilder().apply { if (kidMode) addQueryParameter("kid", "1") }.build()
+        val groups = JSONObject(call(request(url.toString()).get().build())).optJSONArray("groups") ?: return emptyList()
+        return (0 until groups.length()).map { groups.getJSONObject(it) }.map { g ->
+            val items = g.optJSONArray("items") ?: JSONArray()
+            TvCollectionGroup(g.optString("id"), g.optString("title"), (0 until items.length()).map { collectionCard(items.getJSONObject(it)) })
+        }
+    }
+
+    private fun collectionCard(o: JSONObject): TvCollectionCard {
+        fun text(key: String) = o.optString(key).takeIf { it.isNotBlank() && it != "null" }
+        return TvCollectionCard(o.optString("id"), o.optString("title"), o.optString("kind"), o.optInt("count"), text("flag"), text("poster"), text("backdrop"))
+    }
+
+    fun fetchCollection(card: TvCollectionCard, kidMode: Boolean): TvCineMix {
+        val url = "${base.trimEnd('/')}/api/tv/collections".toHttpUrl().newBuilder().addQueryParameter("id", card.id)
+            .apply { if (kidMode) addQueryParameter("kid", "1") }.build()
+        val arr = JSONObject(call(request(url.toString()).get().build())).getJSONObject("collection").getJSONArray("items")
+        return TvCineMix(card.id, card.title, "", card.kind, card.count, card.backdrop, mixVideos(arr))
+    }
+
     fun fetchCineMixes(genre: String = ""): List<TvCineMix> {
         val urlBuilder = "${base.trimEnd('/')}/api/tv/cine-mixes".toHttpUrl().newBuilder()
         if (genre.isNotBlank()) urlBuilder.addQueryParameter("genre", genre)
@@ -854,22 +882,7 @@ class KrakenApi(private val context: Context) {
         val mixes = mutableListOf<TvCineMix>()
         for (i in 0 until arr.length()) {
             val m = arr.optJSONObject(i) ?: continue
-            val itemsArr = m.optJSONArray("items") ?: JSONArray()
-            val videos = mutableListOf<TvVideo>()
-            for (j in 0 until itemsArr.length()) {
-                val it = itemsArr.optJSONObject(j) ?: continue
-                videos += TvVideo(
-                    id = it.optInt("id", 0),
-                    title = it.optString("title", ""),
-                    path = it.optString("path", ""),
-                    poster = it.optString("poster").takeIf { p -> p.isNotBlank() && p != "null" },
-                    category = if (it.optBoolean("is_series", false)) "Series" else "Películas",
-                    year = it.opt("year")?.toString()?.takeIf { y -> y != "null" && y.isNotBlank() },
-                    adult = false,
-                    kind = it.optString("kind", if (it.optBoolean("is_series", false)) "series" else "movie"),
-                    voteAverage = it.optDouble("rating", 0.0).takeIf { v -> !v.isNaN() && v > 0.0 }
-                )
-            }
+            val videos = mixVideos(m.optJSONArray("items") ?: JSONArray())
             mixes += TvCineMix(
                 id = m.optString("id", ""),
                 title = m.optString("title", ""),
@@ -881,6 +894,25 @@ class KrakenApi(private val context: Context) {
             )
         }
         return mixes
+    }
+
+    private fun mixVideos(items: JSONArray): List<TvVideo> {
+        val videos = mutableListOf<TvVideo>()
+        for (j in 0 until items.length()) {
+            val it = items.optJSONObject(j) ?: continue
+            videos += TvVideo(
+                id = it.optInt("id", 0),
+                title = it.optString("title", ""),
+                path = it.optString("path", ""),
+                poster = it.optString("poster").takeIf { p -> p.isNotBlank() && p != "null" },
+                category = if (it.optBoolean("is_series", false)) "Series" else "Películas",
+                year = it.opt("year")?.toString()?.takeIf { y -> y != "null" && y.isNotBlank() },
+                adult = false,
+                kind = it.optString("kind", if (it.optBoolean("is_series", false)) "series" else "movie"),
+                voteAverage = it.optDouble("rating", 0.0).takeIf { v -> !v.isNaN() && v > 0.0 }
+            )
+        }
+        return videos
     }
 
     fun fetchSynapse(

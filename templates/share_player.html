@@ -900,6 +900,12 @@
                 }
             });
 
+            // Al salir, el servidor borra lo convertido. Si el navegador guarda la página para volver, no.
+            window.addEventListener('pagehide', (e) => {
+                if (e.persisted || !currentSessionId) return;
+                fetch(`/share/${encodeURIComponent(shareToken)}/stop?sid=${encodeURIComponent(currentSessionId)}`, { method: 'POST', keepalive: true }).catch(() => {});
+            });
+
             loadPlayback({ quality: 'original', audio_track: 0, start: 0, autoplay: false });
         })();
     </script>

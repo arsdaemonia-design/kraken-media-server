@@ -750,7 +750,11 @@ end sub
 sub seekRoomTo(t as integer)
     if m.streamLoading then return
     rel = t - m.startOffsetSec
-    if rel < 0 then rel = 0
+    if rel < 0
+        ' El organizador volvió a antes de donde empieza lo que tenemos: se pide desde ahí.
+        restartStreamAt(t)
+        return
+    end if
     m.video.seek = rel
 end sub
 

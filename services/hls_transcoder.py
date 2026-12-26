@@ -1,8 +1,12 @@
 import subprocess
 import os
 import platform
+import shutil
 import json
 import time
+
+
+LOW_DISK_ERROR = "El servidor tiene poco espacio libre y no puede preparar este video. Libera espacio en su disco e inténtalo otra vez."
 
 
 class HLSTranscoder:
@@ -400,6 +404,7 @@ class HLSTranscoder:
         precomputed_analysis=None,
         force_hls=False,
         quality="original",
+        min_free_bytes=0,
     ):
         """Prepara e inicia el proceso FFmpeg para HLS."""
         q = self.normalize_quality(quality)
@@ -443,6 +448,13 @@ class HLSTranscoder:
         if analysis.get('direct_play') and not force_transcode and not force_hls_for_audio:
             print("[HLS] MP4/WebM nativo detectado, bypass HLS (Direct Play)")
             return "DIRECT", audio_tracks, normalized_audio_index, None
+
+        # Solo al abrir un video: un salto dentro de uno ya empezado no pasa `min_free_bytes`.
+        if min_free_bytes:
+            free = shutil.disk_usage(output_dir).free
+            if free < min_free_bytes:
+                print(f"[HLS] Poco espacio: {free / 1024**3:.1f} GB libres, mínimo {min_free_bytes / 1024**3:.0f} GB")
+                return None, audio_tracks, normalized_audio_index, LOW_DISK_ERROR
 
         kwargs = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {}
 

@@ -83,7 +83,7 @@ Kraken resuelve el puerto al arrancar siguiendo este orden de prioridad:
 ### Asistente de Primera Configuración (Día Uno)
 Al abrir `http://127.0.0.1:<puerto>` sin usuarios registrados:
 1. Crea tu cuenta de **SuperAdmin** (usuario, avatar y contraseña de al menos 8 caracteres).
-2. Define el **PIN Maestro** (mínimo 4 dígitos; protege Bóveda `+18`, descargas al servidor y ajustes).
+2. Define el **PIN para contenido +18** (de 4 a 8 números). Administrar el servidor depende de tu cuenta de administrador, no del PIN.
 3. Elige tu **carpeta de biblioteca** (ejemplo macOS: `/Volumes/MiDisco`, ejemplo Windows: `D:\Mis Discos`; Kraken organiza dentro la carpeta `Kraken Media` con subcarpetas de música y videos).
 4. *(Opcional)* Configura tu **URL Pública** (`https://kraken.tudominio.com`) si usarás Cloudflare Tunnel y tu **API key de SubDL** para subtítulos.
 5. Al entrar, abre el menú de cuenta (arriba derecha) o la barra lateral y pulsa **Sincronizar** para indexar tu colección en `kraken.db`.
@@ -113,7 +113,7 @@ Desde **Mi Música**, pulsa **`🎉 Fiesta`** para generar un QR y link público
 
 En **Video**, el encabezado combina una barra limpia de estética cuadrada con herramientas de descubrimiento instantáneo:
 1. **Categorías y Géneros:** Todo, Películas, Series, favoritos, carpetas, géneros y fila dinámica de **Cine Mixes** (`2:3`) por temáticas (*Cyberpunk*, *Mindfuck*, *Cine de Culto*, directores y subgéneros).
-2. **🌍 Países (Estilo MUBI):** Selector junto a `¿Qué veo?` que lista los países reales de tu biblioteca con bandera y contador, combinable con cualquier filtro.
+2. **🌍 Países (Estilo MUBI):** Selector junto a `¿Qué veo?` que lista los países reales de tu biblioteca con bandera y contador, combinable con cualquier filtro. La portada añade filas de **Cine del mundo**, **Directores** y **temas**; en las TVs, también **Sagas** y **Por época** (`/api/tv/collections`).
 3. **Embudo de Filtros (`⚙️` junto al buscador):** Unifica **Tamaño de tarjetas (`S / M / L`)**, **Ordenar por**, **Agrupar Sagas**, **Calidad/Estado** (`❤️ Favoritos`, `✨ 4K UHD`, `🇲🇽 Español`, `🆕 Sin ver`, `⭐ Top 7.5+`, `🔥 Erótico / +18`), **Época / Década** y **Duración**.
 4. **✨ ¿Qué veo? y 🧠 Sinapsis Kraken 2.0:** Incluye **Sinapsis Kraken** (cuestionario neuronal de 6 pasos con memoria anti-repetición y pestaña **🌌 Mapa Cerebral** interactiva), **Descubre hoy**, **🎲 Ruleta** y **🔀 Maratón**.
 

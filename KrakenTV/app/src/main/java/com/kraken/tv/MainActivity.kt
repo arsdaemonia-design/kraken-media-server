@@ -810,33 +810,10 @@ class MainActivity : FragmentActivity() {
             }.show()
         }
 
-        override fun onRemotePlayMedia(path: String, title: String, artist: String, type: String, id: Int) {
-            runOnUiThread {
-                val isVideo = type == "video" || path.matches(Regex(".*\\.(mp4|mkv|avi|webm|m4v)$", RegexOption.IGNORE_CASE))
-                if (isVideo) {
-                    val video = TvVideo(id = id, title = title, path = path, poster = null, category = "", year = null, adult = false)
-                    play(video, 0L)
-                } else {
-                    Toast.makeText(this@MainActivity, "Desde tu celular: $title", Toast.LENGTH_SHORT).show()
-                    val base = SessionStore.server(this@MainActivity).trimEnd('/')
-                    val token = SessionStore.token(this@MainActivity).orEmpty()
-                    val cleanPath = path.trimStart('/')
-                    val coverUrl = "$base/caratula/${java.net.URLEncoder.encode(cleanPath, "UTF-8").replace("+", "%20")}?token=$token"
-                    val track = MusicTrack(
-                        id = id,
-                        title = title.ifBlank { path.substringAfterLast('/') },
-                        artist = artist,
-                        album = "Remoto",
-                        genre = "",
-                        durationSeconds = 0,
-                        cover = coverUrl,
-                        libraryCategory = "Música",
-                        mimeType = "audio/mpeg",
-                        path = path
-                    )
-                    playAudio(track)
-                }
-            }
+        override fun onRemotePlayMedia(order: RemotePlayOrder): Boolean {
+            if (order.video != null) play(order.video, order.startSeconds)
+            else if (order.track != null) playAudio(order.track, order.queue, order.startSeconds)
+            return true
         }
 
         override fun onRemoteMessage(sender: String, message: String) {
@@ -897,7 +874,7 @@ class MainActivity : FragmentActivity() {
         runOnUiThread { playerLauncher.launch(intent) }
     }
 
-    fun playAudio(track: MusicTrack, queue: List<MusicTrack> = emptyList()) {
+    fun playAudio(track: MusicTrack, queue: List<MusicTrack> = emptyList(), startSeconds: Long = 0L) {
         PlayerQueue.setQueue(queue.ifEmpty { listOf(track) }, track)
         val streamUrl = if (track.id > 0) {
             KrakenApi(this).musicStreamUrl(track.id)
@@ -927,6 +904,7 @@ class MainActivity : FragmentActivity() {
             .putExtra("audio_album", track.album)
             .putExtra("audio_cover", coverUrl)
             .putExtra("audio_path", track.path)
+            .putExtra("resume_seconds", startSeconds)
         startActivity(intent)
     }
 

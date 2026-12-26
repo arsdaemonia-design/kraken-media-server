@@ -1,6 +1,7 @@
 from flask import Blueprint, request, send_file, Response, render_template_string, make_response
 import os
 import re
+import threading
 import mimetypes
 import unicodedata
 from pathlib import Path
@@ -72,6 +73,34 @@ def _rel_match_key(rel_path):
     return unicodedata.normalize('NFC', folded)
 
 
+_PATH_INDEX = {'tag': None, 'by_key': {}, 'by_stem': {}}
+_PATH_INDEX_LOCK = threading.Lock()
+
+
+def _media_path_index(conn):
+    """
+    Rutas de la biblioteca ya normalizadas, en memoria. Se rehace solo cuando cambia alguna ruta
+    (contador `media_path_version`); sin ese contador se recalcula siempre, nunca se usa algo viejo.
+    """
+    try:
+        # El contador se lee antes que las rutas: si algo cambia entre medias, la próxima petición rehace el índice.
+        version = conn.execute("SELECT v FROM media_path_version WHERE id = 1").fetchone()
+        db_file = conn.execute("PRAGMA database_list").fetchone()[2]
+        tag = (db_file, version[0]) if version and db_file else None
+    except Exception:
+        tag = None
+    with _PATH_INDEX_LOCK:
+        if tag is not None and _PATH_INDEX['tag'] == tag:
+            return _PATH_INDEX['by_key'], _PATH_INDEX['by_stem']
+        by_key, by_stem = {}, {}
+        for pos, row in enumerate(conn.execute("SELECT id, rel_path FROM media").fetchall()):
+            row_key = _rel_match_key(row['rel_path'])
+            by_key.setdefault(row_key, []).append((pos, row['id']))
+            by_stem.setdefault(os.path.splitext(row_key)[0], []).append((pos, row['id']))
+        _PATH_INDEX.update(tag=tag, by_key=by_key, by_stem=by_stem)
+        return by_key, by_stem
+
+
 def find_media_rows(conn, rel_path):
     """
     Filas de `media` que corresponden a una ruta pedida, sin que un cambio de mayúsculas,
@@ -91,14 +120,13 @@ def find_media_rows(conn, rel_path):
             return rows
 
     key = _rel_match_key(canon)
-    ids = []
-    for row in conn.execute("SELECT id, rel_path FROM media").fetchall():
-        row_key = _rel_match_key(row['rel_path'])
-        if is_sidecar:
-            if key.startswith(os.path.splitext(row_key)[0] + '.'):
-                ids.append(row['id'])
-        elif row_key == key:
-            ids.append(row['id'])
+    by_key, by_stem = _media_path_index(conn)
+    if is_sidecar:
+        # "Peli.es.srt" acompaña a "Peli" y a "Peli.es": se prueba cada corte en un punto.
+        hits = [hit for i, ch in enumerate(key) if ch == '.' for hit in by_stem.get(key[:i], ())]
+    else:
+        hits = by_key.get(key, [])
+    ids = [media_id for _pos, media_id in sorted(hits)]
     rows = []
     for media_id in ids[:50]:
         found = conn.execute("SELECT * FROM media WHERE id = ?", (media_id,)).fetchone()
@@ -169,8 +197,8 @@ def _authorize_media_access(norm_rel, require_login=True):
                 is_admin = bool(u_row['is_superadmin'])
 
         if not rows and os.path.splitext(norm_rel)[1].lower() not in _SIDECAR_EXTENSIONS:
-            # Fuera de la biblioteca no hay clasificación que comprobar: solo administrador, PIN o equipo local.
-            if (is_admin and not is_kid) or has_valid_pin or is_direct_local:
+            # Fuera de la biblioteca no hay clasificación que comprobar: solo administrador o equipo local.
+            if (is_admin and not is_kid) or is_direct_local:
                 return True, None
             return False, ("No encontrado", 404)
 

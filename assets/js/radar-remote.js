@@ -439,10 +439,10 @@
         }
 
         /**
-         * `sendFileToControlledDevice(file, target = null)`
-         * Ordena a un dispositivo remoto reproducir o encolar un archivo específico.
+         * `sendFileToControlledDevice(file, target = null, startSec = 0)`
+         * Ordena a un dispositivo remoto reproducir un archivo desde el segundo indicado.
          */
-        function sendFileToControlledDevice(file, target = null) {
+        function sendFileToControlledDevice(file, target = null, startSec = 0) {
             window.sendFileToControlledDevice = sendFileToControlledDevice;
             const resolvedTarget = target || getActiveRemotePlaybackTarget();
             const targetSid = resolvedTarget?.session_id;
@@ -464,11 +464,18 @@
                 cover: file.cover || '',
                 stream_url: file.stream_url || '',
                 source: file.source || '',
-                yt_id: file.yt_id || ''
+                yt_id: file.yt_id || '',
+                start: Math.max(0, Math.floor(Number(startSec) || 0)),
+                queue: file.type === 'video' ? [] : _krkFollowingTracks(file)
             });
 
-            sendCommand(targetSid, `play_media_${payload}`);
-            showToast(`Enviando "${file.title || 'archivo'}" a ${getDeviceDisplayName(resolvedTarget)}`, 'success');
+            window._krkLastSentPath = file.path;
+            window._krkLastSentAt = Date.now();
+            sendCommand(targetSid, `play_media_${payload}`, { silent: true }).then(ok => {
+                if (!ok) return;
+                showToast(`Enviando "${file.title || 'archivo'}" a ${krkDeviceName(resolvedTarget)}`, 'success');
+                _krkEnsureStartedAt(targetSid, file.path, Number(startSec) || 0);
+            });
         }
 
         /**
@@ -534,6 +541,8 @@
          * Finaliza el control remoto sobre el dispositivo vinculado.
          */
         async function unlinkControlledDevice(silent = false) {
+            // Primero aquí: si se espera al servidor, lo que se ponga enseguida se iría todavía al otro aparato.
+            applyControlledTargetState(null);
             try {
                 await fetch('/device/control/unlink', {
                     method: 'POST',
@@ -777,14 +786,25 @@
                             cover: payload.cover || ''
                         };
                         if (typeof playVideoMode === 'function') {
-                            playVideoMode(videoObj);
+                            // Sin minuto en la orden manda el principio, no el avance guardado de otra vez.
+                            window.krakenPendingResumeSeconds = Number(payload.start) || 0;
+                            playVideoMode(payload.start === 0 ? { ...videoObj, progress_seconds: 0 } : videoObj);
                             showToast(`🎬 Reproduciendo: ${videoObj.title}`, 'success');
                             window.pushKrakenStatusNow?.();
                         }
                         return;
                     }
                     if (match) {
-                        playNow(match.path);
+                        const byPath = new Map(libData.files.map(f => [f.path, f]));
+                        const rest = (payload.queue || []).map(t => byPath.get(t.path)).filter(Boolean);
+                        if (rest.length) {
+                            playerQueue = [match, ...rest];
+                            currentTrackIndex = 0;
+                            playTrack(match);
+                        } else {
+                            playNow(match.path);
+                        }
+                        window.krkSeekAudioWhenReady(Number(payload.start) || 0);
                         showToast(`📡 Reproduciendo enviado: ${match.title || payload.title || 'archivo'}`, 'success');
                         window.pushKrakenStatusNow?.();
                     } else if (payload.type !== 'video' && payload.path) {
@@ -1171,7 +1191,9 @@
             const myName = (window.MY_NAME || MY_NAME || '').toLowerCase().trim();
             const uEmail = (u.email || '').toLowerCase().trim();
             const uName = (u.name || '').toLowerCase().trim();
-            return Boolean((myEmail && uEmail && uEmail === myEmail) || (myName && uName && uName === myName));
+            // Con las dos cuentas a la vista manda el correo: dos personas pueden llamarse igual.
+            if (myEmail && uEmail) return uEmail === myEmail;
+            return Boolean(myName && uName && uName === myName);
         }
 
         function _getLocalAudioVolume() {
@@ -1893,332 +1915,6 @@
         }
         window.renderPlayerConnectIndicator = renderPlayerConnectIndicator;
 
-        /**
-         * `selectConnectDevice(targetSid)`
-         * Selecciona un dispositivo destino para salida y control remoto unificado (estilo Spotify Connect).
-         */
-        function selectConnectDevice(targetSid) {
-            if (!targetSid || targetSid === 'local' || targetSid === MY_SESSION_ID) {
-                clearPlaybackTarget(true);
-                unlinkControlledDevice(true);
-                _syncPartyHostIfActive();
-                document.getElementById('connect-devices-modal')?.remove();
-                showToast('🔈 Reproduciendo en este equipo (Salida local)', 'info');
-                renderPlayerConnectIndicator();
-                return;
-            }
-
-            const target = (LAST_USERS_DATA || []).find(u => u.session_id === targetSid);
-            if (!target) {
-                showToast('Ese dispositivo ya no está en línea', 'warning');
-                return;
-            }
-
-            // CRÍTICO: Si el reproductor de video local está abierto, transferirlo a la TV,
-            // cerrar el video local y abrir Cine Remote de inmediato:
-            const activeVideo = document.querySelector('#cine-screen video, #artplayer-container video, #main-video');
-            const currentVideo = window.currentVideoFile;
-            const viewPlayer = document.getElementById('view-player');
-            const isLocalVideoOpen = viewPlayer && !viewPlayer.classList.contains('hidden');
-
-            if (isLocalVideoOpen && currentVideo) {
-                const videoToTransfer = { ...currentVideo };
-                const curSec = Math.floor(_getLocalMovieTime());
-
-                // 1. Vincular target
-                linkControlledDevice(targetSid);
-                applyPlaybackTargetState(target);
-                applyControlledTargetState(target);
-                localStorage.setItem(KRAKEN_PLAYBACK_TARGET_KEY, target.session_id);
-
-                document.getElementById('connect-devices-modal')?.remove();
-                renderPlayerConnectIndicator();
-
-                // 2. Cerrar reproductor local
-                if (typeof exitVideoMode === 'function') {
-                    exitVideoMode();
-                }
-
-                // 3. Enviar a la TV remota y saltar al segundo exacto
-                if (typeof sendFileToControlledDevice === 'function') {
-                    sendFileToControlledDevice(videoToTransfer, target);
-                }
-                setTimeout(() => {
-                    if (curSec > 0) sendCommand(targetSid, 'seek_to_' + curSec);
-                }, 1200);
-
-                // 4. Abrir Cine Remote
-                if (typeof showCineRemoteModal === 'function') {
-                    showCineRemoteModal(videoToTransfer, target);
-                }
-                showToast(`📡 Transmitiendo "${videoToTransfer.title}" a ${getDeviceDisplayName(target)}`, 'success');
-                return;
-            }
-
-            // Establece objetivo de reproduccion y control unificados (Spotify Connect)
-            linkControlledDevice(targetSid);
-            applyPlaybackTargetState(target);
-            applyControlledTargetState(target);
-            localStorage.setItem(KRAKEN_PLAYBACK_TARGET_KEY, target.session_id);
-
-            // Transferir música si está sonando localmente hacia la TV / pantalla:
-            const curAudio = (typeof playerQueue !== 'undefined' && currentTrackIndex >= 0) ? playerQueue[currentTrackIndex] : null;
-            if (curAudio && typeof audioElement !== 'undefined' && audioElement && !audioElement.paused) {
-                if (typeof sendFileToControlledDevice === 'function') {
-                    sendFileToControlledDevice(curAudio, target);
-                }
-                const curSec = Math.floor(audioElement.currentTime || 0);
-                setTimeout(() => {
-                    if (curSec > 0) sendCommand(targetSid, 'seek_to_' + curSec);
-                }, 1000);
-                audioElement.pause();
-                audioElement.src = '';
-            }
-
-            document.getElementById('connect-devices-modal')?.remove();
-            renderPlayerConnectIndicator();
-            syncMirroredPlayerUI(target);
-            showToast(`🟢 Conectado a ${getDeviceDisplayName(target)}. Tu reproductor ahora lo refleja y controla.`, 'success');
-        }
-        window.selectConnectDevice = selectConnectDevice;
-
-        /**
-         * `showConnectModal()`
-         * Modal elegante estilo Spotify Connect para seleccionar dispositivo de salida y control remoto.
-         */
-        function showConnectModal() {
-            const modalId = 'connect-devices-modal';
-            document.getElementById(modalId)?.remove();
-            document.getElementById('control-modal')?.remove();
-
-            const currentTarget = window.KRAKEN_PLAYBACK_TARGET || window.KRAKEN_CONTROL_TARGET || null;
-            const isLocalActive = !currentTarget || currentTarget.session_id === MY_SESSION_ID;
-
-            const myEmail = (window.MY_EMAIL || '').toLowerCase().trim();
-            const myName = (window.MY_NAME || '').toLowerCase().trim();
-
-            const otherDevices = (LAST_USERS_DATA || []).filter(u => {
-                if (!u || !u.session_id || u.session_id === MY_SESSION_ID) return false;
-
-                const uEmail = (u.email || '').toLowerCase().trim();
-                const uName = (u.name || '').toLowerCase().trim();
-                const uDevName = (u.device_name || '').toLowerCase().trim();
-                const uDevType = (u.device_type || '').toLowerCase().trim();
-
-                // Dispositivos propios: cel, tablet, laptop, Smart TV de la MISMA cuenta
-                const isSameUser = Boolean(
-                    u.is_me ||
-                    (myEmail && uEmail && uEmail === myEmail) ||
-                    (myName && uName && uName === myName)
-                );
-
-                // En Spotify Connect solo se listan dispositivos propios de la cuenta.
-                // Los invitados o amigos remotos NUNCA ven ni controlan altavoces o pantallas ajenas.
-                return isSameUser;
-            });
-
-            let devicesListHtml = '';
-
-            // 1. Opcion "Este equipo"
-            devicesListHtml += `
-            <div onclick="selectConnectDevice('local')" 
-                 class="group flex items-center justify-between p-3.5 rounded-2xl mb-2 transition cursor-pointer border ${isLocalActive ? 'bg-emerald-500/10 border-emerald-500/40 shadow-[0_0_15px_rgba(16,185,129,0.15)]' : 'bg-white/5 hover:bg-white/10 border-white/5'}">
-                <div class="flex items-center gap-3.5 min-w-0">
-                    <div class="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${isLocalActive ? 'bg-emerald-500 text-black' : 'bg-white/10 text-zinc-300 group-hover:text-white'}">
-                        <i class="fa-solid fa-laptop text-lg"></i>
-                    </div>
-                    <div class="min-w-0">
-                        <div class="text-sm font-bold text-white truncate flex items-center gap-2">
-                            Este equipo
-                            ${isLocalActive ? '<span class="text-[9px] bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded-full font-bold">Activo</span>' : ''}
-                        </div>
-                        <div class="text-[11px] ${isLocalActive ? 'text-emerald-400 font-medium' : 'text-zinc-500'}">
-                            ${isLocalActive ? 'Reproduciendo en este altavoz' : 'Toca para escuchar aquí'}
-                        </div>
-                    </div>
-                </div>
-                ${isLocalActive ? `
-                <div class="flex items-center gap-1.5 text-emerald-400 text-xs font-bold shrink-0">
-                    <span class="krk-eq-bars flex items-end gap-0.5 h-3.5">
-                        <span class="w-1 bg-emerald-400 rounded-full animate-bounce h-2"></span>
-                        <span class="w-1 bg-emerald-400 rounded-full animate-bounce h-3.5" style="animation-delay: 0.15s"></span>
-                        <span class="w-1 bg-emerald-400 rounded-full animate-bounce h-2.5" style="animation-delay: 0.3s"></span>
-                    </span>
-                </div>` : `
-                <i class="fa-solid fa-chevron-right text-zinc-600 text-xs group-hover:text-zinc-400 transition shrink-0"></i>`}
-            </div>`;
-
-            // 2. Dispositivos remotos en la red
-            if (otherDevices.length > 0) {
-                otherDevices.forEach(d => {
-                    const isTarget = currentTarget && currentTarget.session_id === d.session_id;
-                    const isTv = d.device_type === 'tv' || (d.name && d.name.toLowerCase().includes('tv'));
-                    const isMobile = d.device_type === 'mobile' || (d.device_name && /android|iphone|phone/i.test(d.device_name));
-
-                    const iconClass = isTv ? 'fa-solid fa-tv' : (isMobile ? 'fa-solid fa-mobile-screen' : 'fa-solid fa-laptop');
-                    const iconBg = isTarget ? 'bg-emerald-500 text-black' : (isTv ? 'bg-cyan-500/10 text-cyan-400' : 'bg-white/10 text-zinc-300');
-                    const rowBorder = isTarget ? 'bg-emerald-500/10 border-emerald-500/40 shadow-[0_0_15px_rgba(16,185,129,0.15)]' : 'bg-white/5 hover:bg-white/10 border-white/5';
-
-                    const displayName = getDeviceDisplayName(d);
-                    const statusText = isTarget 
-                        ? 'Conectado · Control remoto activo'
-                        : (d.song && d.song !== 'Reproductor' ? `Sonando: ${d.song}` : 'En línea · Toca para transferir');
-
-                    devicesListHtml += `
-                    <div onclick="selectConnectDevice('${d.session_id}')" 
-                         class="group flex items-center justify-between p-3.5 rounded-2xl mb-2 transition cursor-pointer border ${rowBorder}">
-                        <div class="flex items-center gap-3.5 min-w-0">
-                            <div class="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${iconBg}">
-                                <i class="${iconClass} text-lg"></i>
-                            </div>
-                            <div class="min-w-0">
-                                <div class="text-sm font-bold text-white truncate flex items-center gap-2">
-                                    ${displayName}
-                                    ${isTarget ? '<span class="text-[9px] bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded-full font-bold">Conectado</span>' : ''}
-                                </div>
-                                <div class="text-[11px] truncate ${isTarget ? 'text-emerald-400 font-medium' : 'text-zinc-500'}">
-                                    ${statusText}
-                                </div>
-                            </div>
-                        </div>
-                        ${isTarget ? `
-                        <div class="flex items-center gap-1.5 text-emerald-400 text-xs font-bold shrink-0">
-                            <span class="krk-eq-bars flex items-end gap-0.5 h-3.5">
-                                <span class="w-1 bg-emerald-400 rounded-full animate-bounce h-2"></span>
-                                <span class="w-1 bg-emerald-400 rounded-full animate-bounce h-3.5" style="animation-delay: 0.15s"></span>
-                                <span class="w-1 bg-emerald-400 rounded-full animate-bounce h-2.5" style="animation-delay: 0.3s"></span>
-                            </span>
-                        </div>` : `
-                        <i class="fa-solid fa-chevron-right text-zinc-600 text-xs group-hover:text-zinc-400 transition shrink-0"></i>`}
-                    </div>`;
-                });
-            } else {
-                devicesListHtml += `
-                <div class="text-center py-6 px-4 bg-white/[0.02] border border-white/5 rounded-2xl text-zinc-500 text-xs">
-                    <i class="fa-solid fa-tower-cell text-2xl mb-2 text-zinc-600 block"></i>
-                    No hay otros dispositivos en línea ahora mismo.<br>
-                    <span class="text-[11px] text-zinc-600 mt-1 block">Abre KrakenTV o Kraken en tu TV o celular para transferir la música.</span>
-                </div>`;
-            }
-
-            const modal = document.createElement('div');
-            modal.id = modalId;
-            modal.className = 'fixed inset-0 z-[9999] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-md animate-fade-in';
-            modal.onclick = e => { if (e.target === modal) modal.remove(); };
-
-            modal.innerHTML = `
-            <div class="bg-[#121212] border border-white/10 rounded-t-3xl sm:rounded-3xl w-full sm:max-w-md shadow-2xl overflow-hidden animate-slide-up max-h-[90vh] flex flex-col">
-                <div class="h-1.5 w-full bg-gradient-to-r from-emerald-500 via-teal-400 to-cyan-500"></div>
-
-                <div class="p-5 flex-1 overflow-y-auto custom-scroll">
-                    <div class="flex items-center justify-between pb-4 border-b border-white/5 mb-4">
-                        <div class="flex items-center gap-2.5">
-                            <div class="w-9 h-9 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center">
-                                <i class="fa-solid fa-tower-broadcast text-sm"></i>
-                            </div>
-                            <div>
-                                <h3 class="text-base font-black text-white tracking-wide">Conectar a un dispositivo</h3>
-                                <p class="text-[11px] text-zinc-400">Kraken Connect · Control remoto universal</p>
-                            </div>
-                        </div>
-                        <button onclick="document.getElementById('${modalId}').remove()" class="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition">
-                            <i class="fa-solid fa-xmark text-sm"></i>
-                        </button>
-                    </div>
-
-                    <div class="mb-4">
-                        <div class="text-[10px] uppercase font-bold tracking-widest text-zinc-500 mb-2">Estás escuchando en</div>
-                        <div class="p-3.5 bg-gradient-to-br from-emerald-950/40 via-zinc-900/60 to-black border border-emerald-500/30 rounded-2xl flex items-center justify-between">
-                            <div class="flex items-center gap-3 min-w-0">
-                                <div class="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center shrink-0">
-                                    <i class="${isLocalActive ? 'fa-solid fa-laptop' : 'fa-solid fa-tv'} text-base"></i>
-                                </div>
-                                <div class="min-w-0">
-                                    <div class="text-xs font-bold text-white truncate">
-                                        ${isLocalActive ? 'Este equipo (Salida local)' : getDeviceDisplayName(currentTarget)}
-                                    </div>
-                                    <div class="text-[10px] text-emerald-400 flex items-center gap-1.5 mt-0.5">
-                                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
-                                        ${isLocalActive ? 'Altavoz de este dispositivo' : 'Control remoto activo'}
-                                    </div>
-                                </div>
-                            </div>
-                            ${!isLocalActive ? `
-                            <button onclick="selectConnectDevice('local')" class="px-2.5 py-1.5 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-zinc-300 hover:text-white text-[11px] font-medium transition shrink-0">
-                                Volver a local
-                            </button>` : ''}
-                        </div>
-                        <div class="mt-2.5 space-y-2">
-                            ${buildVolumeControlHtml(
-                                isLocalActive ? 'local' : currentTarget.session_id,
-                                isLocalActive ? _getLocalAudioVolume() : (currentTarget.volume !== undefined ? currentTarget.volume : 1),
-                                'connect-vol-pct',
-                                'connect-vol-slider',
-                                true
-                            )}
-                            ${!isLocalActive ? `
-                            <div class="flex items-center justify-between gap-2 bg-black/30 border border-white/10 rounded-xl px-2.5 py-2">
-                                <div class="flex items-center gap-1.5">
-                                    <button type="button" onclick="sendCommand('${_krkEsc(currentTarget.session_id)}', 'prev'); window.pushKrakenStatusNow?.();"
-                                        class="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/15 text-zinc-300 hover:text-white flex items-center justify-center transition" title="Anterior">
-                                        <i class="fa-solid fa-backward-step text-xs"></i>
-                                    </button>
-                                    <button type="button" onclick="sendCommand('${_krkEsc(currentTarget.session_id)}', '${currentTarget.is_playing ? 'pause' : 'play'}'); window.pushKrakenStatusNow?.();"
-                                        class="w-9 h-8 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black flex items-center justify-center transition" title="${currentTarget.is_playing ? 'Pausar' : 'Reproducir'}">
-                                        <i class="fa-solid ${currentTarget.is_playing ? 'fa-pause' : 'fa-play'} text-xs"></i>
-                                    </button>
-                                    <button type="button" onclick="sendCommand('${_krkEsc(currentTarget.session_id)}', 'next'); window.pushKrakenStatusNow?.();"
-                                        class="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/15 text-zinc-300 hover:text-white flex items-center justify-center transition" title="Siguiente">
-                                        <i class="fa-solid fa-forward-step text-xs"></i>
-                                    </button>
-                                </div>
-                                ${currentTarget.media_type === 'video' ? `
-                                <button type="button" onclick="document.getElementById('${modalId}').remove(); showCineRemoteModal(null, window.KRAKEN_PLAYBACK_TARGET || window.KRAKEN_CONTROL_TARGET);"
-                                    class="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-[11px] font-bold flex items-center gap-1 transition">
-                                    <i class="fa-solid fa-clapperboard text-[10px]"></i><span>Cine Remote</span>
-                                </button>` : ''}
-                            </div>` : ''}
-                        </div>
-                    </div>
-
-                    <div class="mb-5">
-                        <div class="text-[10px] uppercase font-bold tracking-widest text-zinc-500 mb-2">Selecciona un dispositivo</div>
-                        ${devicesListHtml}
-                    </div>
-
-                    <div class="mb-4 p-3 bg-white/[0.03] border border-white/10 rounded-2xl">
-                        <div class="flex items-center gap-2 text-[10px] uppercase font-bold tracking-widest text-emerald-400 mb-2">
-                            <i class="fa-solid fa-qrcode"></i> Vincular Pantalla TV con Código
-                        </div>
-                        <div class="flex gap-2">
-                            <input id="connect-tv-qr-code-input" type="text" maxlength="6" placeholder="Ej. A7X9P2"
-                                class="flex-1 bg-black/50 border border-white/15 focus:border-emerald-500 rounded-xl px-3 py-2 text-xs text-white font-mono tracking-widest uppercase outline-none"
-                                onkeydown="if(event.key==='Enter') window.approveTvCodeFromModal()" />
-                            <button onclick="window.approveTvCodeFromModal()"
-                                class="px-3.5 py-2 bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-xs rounded-xl transition shrink-0">
-                                Autorizar TV
-                            </button>
-                        </div>
-                        <div id="connect-tv-qr-status" class="text-[11px] text-zinc-400 mt-1.5 hidden"></div>
-                    </div>
-
-                    <div class="pt-4 border-t border-white/5 flex gap-2">
-                        <button onclick="document.getElementById('${modalId}').remove(); showEditProfileModal();"
-                            class="flex-1 flex items-center justify-center gap-2 bg-white/5 hover:bg-emerald-500/20 border border-white/10 hover:border-emerald-500/40 rounded-xl py-2.5 text-xs text-zinc-300 hover:text-emerald-300 transition font-medium">
-                            <i class="fa-solid fa-pen text-emerald-400"></i> Mi Perfil
-                        </button>
-                        <button onclick="copyCurrentPlaylistLink('${modalId}')"
-                            class="flex-1 flex items-center justify-center gap-2 bg-white/5 hover:bg-cyan-500/20 border border-white/10 hover:border-cyan-500/40 rounded-xl py-2.5 text-xs text-zinc-300 hover:text-cyan-300 transition font-medium">
-                            <i class="fa-solid fa-link text-cyan-400"></i> Compartir Lista
-                        </button>
-                    </div>
-                </div>
-            </div>`;
-
-            document.body.appendChild(modal);
-        }
-        window.showConnectModal = showConnectModal;
-
         async function approveTvCodeFromModal() {
             const input = document.getElementById('connect-tv-qr-code-input');
             const statusEl = document.getElementById('connect-tv-qr-status');
@@ -2783,6 +2479,7 @@
                 if (!isQuiet) {
                     showToast("📡 Orden enviada...", "success");
                 }
+                window.krkTrackReceipt?.(data.id, resolvedTarget, action);
                 return true;
             } catch (e) {
                 console.error(e);
@@ -3408,7 +3105,7 @@
             } catch (e) {
                 console.warn('Error obteniendo streams de video:', e);
             }
-            return window._cachedCineStreams || null;
+            return null;
         }
         window.fetchActiveVideoStreams = fetchActiveVideoStreams;
 
@@ -3470,14 +3167,14 @@
                 const label = tr.title || `Audio ${idx + 1} (${lang})`;
                 const codec = tr.codec ? tr.codec.toUpperCase() : '';
                 return `
-                    <button onclick="selectCineRemoteAudio(${trackIdx}, '${label.replace(/'/g, "\\'")}', '${targetSid}')"
+                    <button data-label="${_krkEsc(label)}" onclick="selectCineRemoteAudio(${trackIdx}, this.dataset.label, '${targetSid}')"
                         class="w-full text-left p-3.5 rounded-2xl bg-white/5 hover:bg-emerald-500/15 border border-white/5 hover:border-emerald-500/40 transition flex items-center justify-between group">
                         <div class="min-w-0 flex items-center gap-3">
                             <div class="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center text-xs shrink-0 group-hover:bg-emerald-500 group-hover:text-black transition">
                                 <i class="fa-solid fa-volume-high"></i>
                             </div>
                             <div class="min-w-0">
-                                <div class="text-xs font-bold text-white group-hover:text-emerald-300 truncate">${label}</div>
+                                <div class="text-xs font-bold text-white group-hover:text-emerald-300 truncate">${_krkEsc(label)}</div>
                                 <div class="text-[10px] text-zinc-400 uppercase tracking-wider">${lang} ${codec ? '· ' + codec : ''}</div>
                             </div>
                         </div>
@@ -3535,8 +3232,8 @@
             const listEl = document.getElementById('cine-sub-track-list');
             if (!listEl) return;
 
-            const subTracks = (streams && Array.isArray(streams.subtitles))
-                ? streams.subtitles
+            const subTracks = Array.isArray(streams?.player_subtitles)
+                ? streams.player_subtitles
                 : (window.currentVideoFile?.subtitle_tracks || []);
 
             let itemsHtml = `
@@ -3562,14 +3259,14 @@
                     const label = tr.title || `Subtítulo ${idx + 1} (${lang})`;
                     const isExternal = tr.external ? '· Externo (.srt)' : '';
                     return `
-                        <button onclick="selectCineRemoteSubtitle(${trackIdx}, '${label.replace(/'/g, "\\'")}', '${targetSid}')"
+                        <button data-label="${_krkEsc(label)}" onclick="selectCineRemoteSubtitle(${trackIdx}, this.dataset.label, '${targetSid}')"
                             class="w-full text-left p-3.5 rounded-2xl bg-white/5 hover:bg-emerald-500/15 border border-white/5 hover:border-emerald-500/40 transition flex items-center justify-between group">
                             <div class="min-w-0 flex items-center gap-3">
                                 <div class="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center text-xs shrink-0 group-hover:bg-emerald-500 group-hover:text-black transition">
                                     <i class="fa-solid fa-closed-captioning"></i>
                                 </div>
                                 <div class="min-w-0">
-                                    <div class="text-xs font-bold text-white group-hover:text-emerald-300 truncate">${label}</div>
+                                    <div class="text-xs font-bold text-white group-hover:text-emerald-300 truncate">${_krkEsc(label)}</div>
                                     <div class="text-[10px] text-zinc-400 uppercase tracking-wider">${lang} ${isExternal}</div>
                                 </div>
                             </div>
@@ -4278,224 +3975,6 @@
          * `showCineRemoteModal(video, target)`
          * Interfaz de control remoto dedicada para video transmitido a Smart TV / Tablet / PC.
          */
-        function showCineRemoteModal(video, target = null) {
-            const modalId = 'cine-remote-modal';
-            document.getElementById(modalId)?.remove();
-
-            const resolvedTarget = target || window.KRAKEN_PLAYBACK_TARGET || window.KRAKEN_CONTROL_TARGET;
-            if (!resolvedTarget) {
-                showToast('No hay pantalla remota conectada', 'warning');
-                return;
-            }
-
-            const title = (video?.title && video.title !== 'Sin título') 
-                ? video.title 
-                : ((resolvedTarget.song && resolvedTarget.song !== 'Sin título' && resolvedTarget.song !== 'Reproductor') 
-                    ? resolvedTarget.song 
-                    : (window._activeCineRemoteData?.title || 'Película'));
-
-            const subtitle = (video?.artist || video?.folder)
-                ? (video.artist || video.folder)
-                : ((resolvedTarget.artist && resolvedTarget.artist !== 'KRAKEN SYSTEM') 
-                    ? resolvedTarget.artist 
-                    : (window._activeCineRemoteData?.subtitle || 'Reproduciendo en pantalla'));
-
-            const rawPath = video?.path || resolvedTarget.path || window._activeCineRemoteData?.path || '';
-
-            const knownDur = resolveMediaDurationSeconds(resolvedTarget, video);
-            const curSec = Math.max(0, Math.floor(Number(resolvedTarget.time || 0)));
-            const totalSec = knownDur > 0 ? Math.max(knownDur, curSec) : 0;
-            const sliderMax = totalSec > 0 ? totalSec : Math.max(curSec + 3600, 7200);
-            const isPlaying = Boolean(resolvedTarget.is_playing);
-
-            let coverUrl = '/assets/kraken-512.png';
-            if (video?.tmdb_poster) {
-                coverUrl = `/caratula/${encodeURIComponent(video.tmdb_poster)}`;
-            } else if (video?.cover) {
-                coverUrl = video.cover;
-            } else if (rawPath) {
-                coverUrl = `/caratula/${rawPath.split('/').map(encodeURIComponent).join('/')}`;
-            }
-
-            window._activeCineRemoteData = {
-                title: title,
-                subtitle: subtitle,
-                path: rawPath,
-                coverUrl: coverUrl,
-                targetSid: resolvedTarget.session_id
-            };
-            window.KRAKEN_PLAYBACK_TARGET = resolvedTarget;
-            window.KRAKEN_CONTROL_TARGET = resolvedTarget;
-            window._companionChatTargetSid = resolvedTarget.session_id;
-
-            // Enlazar control remoto con el backend para sincronización transparente de chat
-            if (resolvedTarget.session_id && resolvedTarget.session_id !== MY_SESSION_ID) {
-                fetch('/device/control/link', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        controller_sid: MY_SESSION_ID,
-                        target_sid: resolvedTarget.session_id
-                    })
-                }).catch(() => {});
-            }
-
-            const modal = document.createElement('div');
-            modal.id = modalId;
-            modal.className = 'fixed inset-0 z-[10000] flex flex-col bg-[#07080c]/95 backdrop-blur-3xl text-white select-none animate-fade-in overflow-y-auto sm:overflow-hidden';
-
-            modal.innerHTML = `
-                <div class="w-full max-w-5xl mx-auto flex flex-col h-full p-4 sm:p-6 md:p-8 justify-between">
-                    <!-- Header -->
-                    <div class="flex items-center justify-between pb-4 border-b border-white/10 w-full">
-                        <div class="flex items-center gap-3">
-                            <div class="w-10 h-10 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center shadow-lg shadow-emerald-500/10">
-                                <i class="fa-solid fa-clapperboard text-base"></i>
-                            </div>
-                            <div>
-                                <div class="text-xs font-black tracking-widest uppercase text-emerald-400">Kraken Cine Remote</div>
-                                <div class="text-xs text-zinc-400 flex items-center gap-2">
-                                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
-                                    <span class="font-medium">${getDeviceDisplayName(resolvedTarget)}</span>
-                                    <span class="text-zinc-600">·</span>
-                                    <span class="text-emerald-400/80 font-mono text-[11px]" id="cine-remote-status-badge">En vivo</span>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="flex items-center gap-2">
-                            <button onclick="toggleWatchPartyChat()" class="px-3.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-emerald-300 text-xs font-bold transition flex items-center gap-2 shadow-sm" title="Chat de Watch Party">
-                                <i class="fa-solid fa-comments text-emerald-400"></i>
-                                <span class="hidden sm:inline">Chat</span>
-                                <span id="krk-cine-chat-unread-badge" class="hidden w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>
-                            </button>
-                            <button onclick="openWatchPartyInviteModal()" class="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500/20 to-teal-500/20 hover:from-emerald-500/30 hover:to-teal-500/30 border border-emerald-500/30 text-emerald-300 text-xs font-bold transition flex items-center gap-2 shadow-sm" title="Ver con amigo">
-                                <i class="fa-solid fa-users text-emerald-400"></i>
-                                <span class="hidden sm:inline">Ver con amigo</span>
-                            </button>
-                            <button onclick="closeCineRemoteModal()" class="w-9 h-9 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition" title="Minimizar control">
-                                <i class="fa-solid fa-xmark text-sm"></i>
-                            </button>
-                        </div>
-                    </div>
-
-                    <!-- Main Content: Mobile vertical, Tablet/Desktop 2 Columns -->
-                    <div class="flex-1 flex flex-col md:flex-row items-center justify-center gap-6 md:gap-10 py-4 my-auto w-full">
-                        <!-- Left: Poster Card & Info -->
-                        <div class="flex flex-col items-center md:items-start text-center md:text-left shrink-0 md:w-5/12 max-w-sm">
-                            <div class="relative w-40 sm:w-48 md:w-64 aspect-[2/3] rounded-2xl overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.9)] border border-white/15 group bg-zinc-950">
-                                <div id="cine-remote-cover-bg" class="absolute inset-0 bg-cover bg-center filter blur-md opacity-40 scale-110" style="background-image: url('${coverUrl}');"></div>
-                                <img id="cine-remote-cover" src="${coverUrl}" onerror="this.onerror=null; this.src='/assets/kraken-512.png';" class="relative w-full h-full object-contain z-10 drop-shadow-2xl">
-                                <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent z-10"></div>
-                            </div>
-                            <h2 id="cine-remote-title" class="text-lg sm:text-xl md:text-2xl font-black text-white mt-4 truncate max-w-full drop-shadow-md">
-                                ${title}
-                            </h2>
-                            <p id="cine-remote-subtitle" class="text-xs sm:text-sm text-zinc-400 truncate max-w-full mt-1">
-                                ${subtitle}
-                            </p>
-                            <!-- Audio / Subs Badges -->
-                            <div class="flex flex-wrap gap-2 mt-3 justify-center md:justify-start">
-                                <span id="cine-remote-active-audio-badge" class="px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-[11px] text-zinc-300 flex items-center gap-1.5 font-medium">
-                                    <i class="fa-solid fa-volume-high text-emerald-400 text-[10px]"></i> <span id="cine-remote-audio-txt">Audio</span>
-                                </span>
-                                <span id="cine-remote-active-sub-badge" class="px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-[11px] text-zinc-300 flex items-center gap-1.5 font-medium">
-                                    <i class="fa-solid fa-closed-captioning text-emerald-400 text-[10px]"></i> <span id="cine-remote-sub-txt">Subtítulos</span>
-                                </span>
-                            </div>
-                        </div>
-
-                        <!-- Right: Controls -->
-                        <div class="w-full md:w-7/12 flex flex-col justify-center gap-5 max-w-lg">
-                            <!-- Progress slider -->
-                            <div class="w-full bg-white/[0.03] border border-white/10 p-4 rounded-2xl backdrop-blur-sm">
-                                <input type="range" id="cine-remote-seek" min="0" max="${sliderMax}" value="${curSec}"
-                                    onmousedown="window.isUserDraggingCineSeek=true"
-                                    ontouchstart="window.isUserDraggingCineSeek=true"
-                                    oninput="document.getElementById('cine-remote-time-cur').innerText=formatTimeShort(this.value)"
-                                    onchange="sendRemoteSeek(this.value); window.isUserDraggingCineSeek=false;"
-                                    class="w-full h-2.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-emerald-500 hover:accent-emerald-400 transition">
-                                <div class="flex justify-between w-full text-xs font-mono text-zinc-400 mt-2">
-                                    <span id="cine-remote-time-cur" class="font-bold text-emerald-400">${formatTimeShort(curSec)}</span>
-                                    <span id="cine-remote-time-tot">${totalSec > 0 ? formatTimeShort(totalSec) : '--:--'}</span>
-                                </div>
-                            </div>
-
-                            <!-- Transport buttons -->
-                            <div class="flex items-center justify-center gap-4 sm:gap-6 py-1">
-                                <button onclick="cineRemoteSeekRel(-30)" class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 text-white flex flex-col items-center justify-center gap-0.5 active:scale-95 transition" title="Retroceder 30s">
-                                    <i class="fa-solid fa-angles-left text-xs text-emerald-400"></i>
-                                    <span class="text-[9px] font-bold text-zinc-400">30s</span>
-                                </button>
-
-                                <button onclick="cineRemoteSeekRel(-10)" class="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 text-white flex flex-col items-center justify-center gap-0.5 active:scale-95 transition" title="Retroceder 10s">
-                                    <i class="fa-solid fa-rotate-left text-sm text-emerald-400"></i>
-                                    <span class="text-[9px] font-bold text-zinc-400">10s</span>
-                                </button>
-
-                                <button id="cine-remote-play-btn" onclick="toggleCineRemotePlay()" class="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-emerald-400 to-emerald-600 hover:from-emerald-300 hover:to-emerald-500 text-black shadow-[0_0_40px_rgba(245,158,11,0.5)] flex items-center justify-center text-3xl active:scale-95 transition">
-                                    <i class="fa-solid ${isPlaying ? 'fa-pause' : 'fa-play'}"></i>
-                                </button>
-
-                                <button onclick="cineRemoteSeekRel(10)" class="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 text-white flex flex-col items-center justify-center gap-0.5 active:scale-95 transition" title="Adelantar 10s">
-                                    <i class="fa-solid fa-rotate-right text-sm text-emerald-400"></i>
-                                    <span class="text-[9px] font-bold text-zinc-400">10s</span>
-                                </button>
-
-                                <button onclick="cineRemoteSeekRel(30)" class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 text-white flex flex-col items-center justify-center gap-0.5 active:scale-95 transition" title="Adelantar 30s">
-                                    <i class="fa-solid fa-angles-right text-xs text-emerald-400"></i>
-                                    <span class="text-[9px] font-bold text-zinc-400">30s</span>
-                                </button>
-                            </div>
-
-                            <!-- TV Volume -->
-                            <div class="flex items-center gap-3 bg-black/40 border border-white/10 px-4 py-2.5 rounded-2xl">
-                                <button onclick="sendCommand(null, 'vol_down')" class="text-zinc-500 hover:text-white transition">
-                                    <i class="fa-solid fa-volume-low text-xs"></i>
-                                </button>
-                                <input type="range" id="cine-remote-vol" min="0" max="1" step="0.05" value="${resolvedTarget.volume || 1}"
-                                    oninput="sendRemoteVolume(this.value)"
-                                    class="w-full h-2 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-emerald-500 hover:accent-emerald-400 transition">
-                                <button onclick="sendCommand(null, 'vol_up')" class="text-zinc-400 hover:text-white transition">
-                                    <i class="fa-solid fa-volume-high text-xs"></i>
-                                </button>
-                            </div>
-
-                            <!-- Track Selection & Quick Actions -->
-                            <div class="grid grid-cols-2 gap-2.5">
-                                <button onclick="openCineRemoteAudioSelector()" class="flex items-center justify-center gap-2 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl py-2.5 px-3 text-xs text-zinc-200 hover:text-white transition font-medium">
-                                    <i class="fa-solid fa-language text-emerald-400"></i>
-                                    <span>Idioma / Audio</span>
-                                </button>
-                                <button onclick="openCineRemoteSubtitleSelector()" class="flex items-center justify-center gap-2 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl py-2.5 px-3 text-xs text-zinc-200 hover:text-white transition font-medium">
-                                    <i class="fa-solid fa-closed-captioning text-emerald-400"></i>
-                                    <span>Subtítulos</span>
-                                </button>
-                                <button onclick="openWatchPartyInviteModal()" class="flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-600/20 to-teal-600/20 hover:from-emerald-600/30 hover:to-teal-600/30 border border-emerald-500/40 rounded-xl py-2.5 px-3 text-xs text-emerald-300 hover:text-emerald-200 transition font-medium">
-                                    <i class="fa-solid fa-users text-emerald-400"></i>
-                                    <span>Ver con amigo</span>
-                                </button>
-                                <button onclick="document.getElementById('${modalId}')?.remove(); showConnectModal();" class="flex items-center justify-center gap-2 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl py-2.5 px-3 text-xs text-zinc-300 hover:text-white transition font-medium">
-                                    <i class="fa-solid fa-tv text-emerald-400"></i>
-                                    <span>Cambiar pantalla</span>
-                                </button>
-                            </div>
-
-                            <!-- Transfer to Local Device button -->
-                            <button onclick="switchToLocalVideo('${(video?.path || resolvedTarget.path || '').replace(/'/g, "\\'")}', '${(video?.title || resolvedTarget.song || '').replace(/'/g, "\\'")}')"
-                                class="w-full flex items-center justify-center gap-2 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 rounded-xl py-2.5 text-xs text-emerald-300 hover:text-emerald-200 transition font-semibold">
-                                <i class="fa-solid fa-mobile-screen text-emerald-400"></i>
-                                <span>Continuar viendo en este equipo (Tablet/PC)</span>
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            `;
-
-            document.body.appendChild(modal);
-            window._lastCineRemoteVideo = video;
-        }
-        window.showCineRemoteModal = showCineRemoteModal;
-
         function closeCineRemoteModal() {
             document.getElementById('cine-remote-modal')?.remove();
             renderCineRemoteMiniPill();
@@ -4593,67 +4072,12 @@
                 window.krakenPendingResumeSeconds = Math.floor(currentSeconds);
             }
 
-            showToast('📱 Continuando reproducción en este dispositivo', 'info');
+            showToast('Continúa en este equipo', 'info');
             if (typeof playVideoMode === 'function') {
                 playVideoMode(videoFile);
             }
         }
         window.switchToLocalVideo = switchToLocalVideo;
-
-        /**
-         * `updateCineRemoteLive(target)`
-         * Actualiza en tiempo real los controles y tiempos del Cine Remote según el estado de la TV.
-         */
-        function updateCineRemoteLive(target) {
-            if (!target) return;
-            const titleEl = document.getElementById('cine-remote-title');
-            const subEl = document.getElementById('cine-remote-subtitle');
-            const curEl = document.getElementById('cine-remote-time-cur');
-            const totEl = document.getElementById('cine-remote-time-tot');
-            const seekEl = document.getElementById('cine-remote-seek');
-            const playBtn = document.getElementById('cine-remote-play-btn');
-
-            // CRÍTICO: Nunca sobrescribir un título válido con "Sin título" o "Reproductor"
-            if (titleEl && target.song && target.song !== 'Sin título' && target.song !== 'Reproductor') {
-                if (titleEl.innerText !== target.song) {
-                    titleEl.innerText = target.song;
-                    if (window._activeCineRemoteData) window._activeCineRemoteData.title = target.song;
-                }
-            }
-            if (subEl && target.artist && target.artist !== 'KRAKEN SYSTEM') {
-                if (subEl.innerText !== target.artist) {
-                    subEl.innerText = target.artist;
-                    if (window._activeCineRemoteData) window._activeCineRemoteData.subtitle = target.artist;
-                }
-            }
-
-            const isRecentManualSeek = Boolean(window._lastRemoteSeekAt && (Date.now() - window._lastRemoteSeekAt < 4500));
-            const cur = (isRecentManualSeek && typeof window._lastRemoteSeekTargetTime === 'number')
-                ? window._lastRemoteSeekTargetTime
-                : Math.max(0, Math.floor(Number(target.time || 0)));
-            const dur = resolveMediaDurationSeconds(target);
-
-            if (seekEl && !window.isUserDraggingCineSeek) {
-                const effMax = dur > 0 ? Math.max(dur, cur) : Math.max(cur + 3600, 7200);
-                seekEl.max = effMax;
-                seekEl.value = cur;
-            }
-            if (curEl && !window.isUserDraggingCineSeek) curEl.innerText = formatTimeShort(cur);
-            if (totEl && dur > 0) totEl.innerText = formatTimeShort(dur);
-
-            const recentPlayOverride = Boolean(window._lastRemotePlayAt && (Date.now() - window._lastRemotePlayAt < 2500));
-            const effectivePlaying = recentPlayOverride ? Boolean(window._lastRemotePlayState) : Boolean(target.is_playing);
-            if (playBtn) {
-                playBtn.innerHTML = `<i class="fa-solid ${effectivePlaying ? 'fa-pause' : 'fa-play'}"></i>`;
-            }
-
-            const volEl = document.getElementById('cine-remote-vol');
-            if (volEl && target.volume !== undefined && (!window._lastRemoteVolAt || (Date.now() - window._lastRemoteVolAt > 2500))) {
-                const remoteVol = Math.max(0, Math.min(1, Number(target.volume)));
-                if (!Number.isNaN(remoteVol)) volEl.value = remoteVol;
-            }
-        }
-        window.updateCineRemoteLive = updateCineRemoteLive;
 
         /**
          * ============================================================================
@@ -5270,23 +4694,14 @@
             // Si este dispositivo ya tiene un video activo reproduciéndose, no molestamos
             const localVid = document.querySelector('#cine-screen video, #artplayer-container video, #main-video');
             if (localVid && !localVid.paused && localVid.currentTime > 0) return;
-            if (window.currentVideoFile && document.getElementById('view-player')?.classList.contains('active')) return;
-
-            const myName = (window.MY_NAME || '').trim().toLowerCase();
-            const myEmail = (window.MY_EMAIL || '').trim().toLowerCase();
+            const playerView = document.getElementById('view-player');
+            if (window.currentVideoFile && playerView && !playerView.classList.contains('hidden')) return;
 
             const tvPlayback = users.find(u => {
                 if (!u || !u.session_id || u.session_id === MY_SESSION_ID) return false;
 
-                const uEmail = (u.email || '').toLowerCase().trim();
-                const uName = (u.name || '').toLowerCase().trim();
-
                 // 1. Solo puede ser segunda pantalla si es un dispositivo de MI PROPIA CUENTA
-                const isMyAccount = Boolean(
-                    u.is_me ||
-                    (myEmail && uEmail && uEmail === myEmail) ||
-                    (myName && uName && uName === myName)
-                );
+                const isMyAccount = _isOwnUserDevice(u);
 
                 // 2. O si estamos explícitamente en una sesión de Watch Party activa compartida
                 const isSharedWatchParty = Boolean(
@@ -5300,7 +4715,7 @@
                 const isTvOrSpeaker = u.is_speaker || u.device_type === 'tv' || /tv|sala|comedor|smart|chromecast/i.test(u.device_name || '');
                 const isPlayingVideo = u.media_type === 'video' || (Number(u.time || 0) > 0 && Number(u.duration || 0) > 1200);
 
-                return (isTvOrSpeaker || isSharedWatchParty) && isPlayingVideo && !!u.song;
+                return (isTvOrSpeaker || isSharedWatchParty) && isPlayingVideo && u.is_playing !== false && !!u.song;
             });
 
             if (!tvPlayback) return;

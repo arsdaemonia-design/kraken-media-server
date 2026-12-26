@@ -12,13 +12,12 @@
 async function crearCarpeta() {
     const name = prompt("Nombre de la carpeta:");
     if (!name) return;
-    const pin = getMasterPin("PIN Maestro requerido para crear carpetas en el servidor:");
-    if (!pin) return;
+    if (!ensureAdmin()) return;
     try {
         const res = await fetch('/crear_carpeta', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-Master-Pin': pin },
-            body: JSON.stringify({ name, pin })
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name })
         });
         const data = await res.json();
         if (!res.ok || !data.ok) {
@@ -169,7 +168,17 @@ async function executeImport() {
  * Activa o desactiva el modo de selección múltiple (por lotes) en la biblioteca.
  */
 function toggleSelectionMode() {
-    selectionMode = !selectionMode;
+    _applySelectionMode(!selectionMode);
+    renderLib();
+}
+
+/** Sale del modo selección sin redibujar: quien cambia de vista ya la va a pintar. */
+window.krkExitSelectionMode = function () {
+    if (selectionMode || selectedFiles.size) _applySelectionMode(false);
+};
+
+function _applySelectionMode(on) {
+    selectionMode = on;
 
     const btnDesktop = document.getElementById('btn-select-mode');
     const btnMobile = document.getElementById('btn-select-mode-mobile');
@@ -201,9 +210,9 @@ function toggleSelectionMode() {
             bar.classList.remove('translate-y-0');
         }
     }
+}
 
-    renderLib();
-} function selectRow(path) {
+function selectRow(path) {
     if (!selectionMode) return;
     if (selectedFiles.has(path)) selectedFiles.delete(path);
     else selectedFiles.add(path);
@@ -928,19 +937,16 @@ function renderFolderView(targetPath = '') {
 
 /**
  * `confirmarBorrarCarpeta(folderPath)`
- * Solicita confirmación y PIN Maestro para eliminar una carpeta completa del disco.
+ * Solicita confirmación para eliminar una carpeta completa del disco.
  */
 function confirmarBorrarCarpeta(folderPath) {
+    if (!ensureAdmin()) return;
     if (confirm(`⚠️ ¿ESTÁS SEGURO?\n\nVas a eliminar la carpeta "${folderPath}" y TODAS las canciones que contiene.\n\nEsta acción no se puede deshacer.`)) {
-
-        const pin = prompt("Por seguridad, introduce el PIN Maestro:");
-        if (!pin) return;
-
         // Llamada al Backend (Asegúrate de tener esta ruta en Python)
         fetch('/api/delete_folder_batch', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ folder: folderPath, pin: pin })
+            body: JSON.stringify({ folder: folderPath })
         })
             .then(r => r.json())
             .then(data => {

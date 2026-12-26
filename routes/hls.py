@@ -8,7 +8,7 @@ import subprocess
 import threading
 import state
 import config
-from services.hls_transcoder import HLSTranscoder
+from services.hls_transcoder import HLSTranscoder, LOW_DISK_ERROR
 from services.subtitles import (
     normalize_srt, normalize_vtt, normalize_subtitle_label, deduplicate_subtitle_tracks,
     subtitle_suffix, detect_language_from_text, read_subtitle_sample,
@@ -17,6 +17,8 @@ from services.subtitles import (
 hls_bp = Blueprint("hls", __name__)
 
 HLS_SEG_SECONDS = 4.0
+# Una película larga puede ocupar varios GB mientras se ve.
+HLS_MIN_FREE_BYTES = 5 * 1024 ** 3
 
 hls_transcoder = HLSTranscoder(
     ffmpeg_path=config.FFMPEG_PATH,
@@ -56,6 +58,27 @@ def _write_virtual_vod_playlist(session_dir, video_duration, seg_ext='ts', hls_s
     return total_segs
 
 
+def _playlist_from_segment(content, first):
+    """La misma lista VOD, pero empezando en el segmento `first`."""
+    if not first or first <= 0:
+        return content
+    out, pending = [], None
+    for line in content.split('\n'):
+        if line.startswith('#EXTINF'):
+            pending = line
+            continue
+        seg = re.match(r'seg_(\d+)\.', line)
+        if seg:
+            if int(seg.group(1)) >= first:
+                out += [pending, line]
+            pending = None
+        elif line.startswith('#EXT-X-MEDIA-SEQUENCE'):
+            out.append(f'#EXT-X-MEDIA-SEQUENCE:{first}')
+        else:
+            out.append(line)
+    return '\n'.join(out)
+
+
 def _encoder_head(session):
     """Último segmento seguido ya escrito desde donde arrancó FFmpeg (recuerda dónde iba)."""
     base = int(session.get('current_seg_base', 0))
@@ -65,6 +88,20 @@ def _encoder_head(session):
         head += 1
     session['encoder_head'], session['encoder_head_base'] = head, base
     return head
+
+
+def _room_live_segment(session, room):
+    """Segmento por donde va la sala, dentro de lo que FFmpeg ya tiene escrito."""
+    base = int(session.get('current_seg_base', 0))
+    host_seg = max(0, int(float((room or {}).get('current_time') or 0.0) // HLS_SEG_SECONDS))
+    return max(base, min(host_seg, _encoder_head(session)))
+
+
+def _is_room_guest(session_id, token):
+    """True si quien pide es un invitado de la sala dueña de `session_id` (el organizador usa su propia dirección)."""
+    if request.args.get('viewer') != 'guest' and not (token or '').startswith('wps_'):
+        return False
+    return state.get_room_by_hls_sid(session_id) is not None
 
 
 def _wait_virtual_vod_segment(process, session_dir, seg_index, seg_ext='ts', hls_segment_type='mpegts', timeout_seconds=18.0, log_prefix='[HLS VOD]'):
@@ -688,6 +725,7 @@ def _launch_hls_or_direct(
         precomputed_analysis=analysis,
         force_hls=force_hls,
         quality=quality,
+        min_free_bytes=HLS_MIN_FREE_BYTES,
     )
 
     if process == "DIRECT":
@@ -730,6 +768,10 @@ def _launch_hls_or_direct(
         return resp, 200
 
     if process is None:
+        # La sesión no llega a registrarse: nadie más borraría esta carpeta hasta reiniciar.
+        shutil.rmtree(session_dir, ignore_errors=True)
+        if hls_error == LOW_DISK_ERROR:
+            return {"error": hls_error, "low_disk": True}, 507
         return {"error": hls_error or "Failed to start transcoding"}, 500
 
     if use_virtual_vod:
@@ -744,6 +786,7 @@ def _launch_hls_or_direct(
         )
         if not ready:
             state.terminate_ffmpeg_safely(process)
+            shutil.rmtree(session_dir, ignore_errors=True)
             return {"error": ready_error or "Timeout esperando generacion HLS Virtual VOD"}, 500
         _write_virtual_vod_playlist(
             session_dir,
@@ -761,6 +804,7 @@ def _launch_hls_or_direct(
         )
         if not ready:
             state.terminate_ffmpeg_safely(process)
+            shutil.rmtree(session_dir, ignore_errors=True)
             return {"error": ready_error or "Timeout esperando generacion HLS"}, 500
 
     if token_data is not None:
@@ -1028,7 +1072,7 @@ def play_hls():
             )
             ext_subs = [s for s in all_subs if s.get('external')]
             shared_resp = {
-                "url": f"/hls/{shared_sid}/playlist.m3u8",
+                "url": f"/hls/{shared_sid}/playlist.m3u8?viewer=guest",
                 "shared_stream": True,
                 "virtual_vod": shared_vv,
                 "duration": shared_dur,
@@ -1042,6 +1086,14 @@ def play_hls():
             }
             if token:
                 shared_resp["token"] = token
+            if is_roku_client and shared_vv:
+                # La Roku pide siempre el primer trozo de la lista. Si la sala va a media película ese trozo no
+                # existe, así que recibe una lista que empieza donde ya hay video.
+                first = _room_live_segment(shared_sess, state.get_room_by_hls_sid(shared_sid))
+                if first > 0:
+                    shared_resp["url"] += f"&from={first}"
+                    shared_resp["virtual_vod"] = False
+                    shared_resp["start_time"] = float(first * HLS_SEG_SECONDS)
             return jsonify(shared_resp), 200
 
     # Si `session_id` está protegido por una Sala activa y quien pide no es el organizador, usar un sid propio aislado
@@ -1373,6 +1425,16 @@ def serve_hls_segment(session_id, filename):
         total_segs = int(session.get('total_segs') or 0)
         if total_segs > 0 and req_seg >= total_segs:
             return "Segment out of range", 404
+        if _is_room_guest(session_id, cast_token):
+            # Solo el organizador mueve la conversión: si un invitado la reiniciara, cortaría el video a toda la sala.
+            # Se espera sin tomar el candado, para no frenar al organizador cuando es él quien está saltando.
+            near = int(session.get('current_seg_base', 0)) <= req_seg <= _encoder_head(session) + 5
+            deadline = _time.time() + (12.0 if near else 6.0)
+            while _time.time() < deadline and not (file_path.is_file() and file_path.stat().st_size > 0):
+                _time.sleep(0.15)
+            if not (file_path.is_file() and file_path.stat().st_size > 0):
+                # 503 y no 409: hls.js reintenta con los 5xx y se rinde con los 4xx.
+                return Response("La sala todavía no llega a esta parte", status=503, headers={'Retry-After': '2', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store'})
         seg_lock = session.setdefault('lock', threading.Lock())
         with seg_lock:
             if not (file_path.is_file() and file_path.stat().st_size > 0):
@@ -1390,16 +1452,6 @@ def serve_hls_segment(session_id, filename):
                             break
                         _time.sleep(0.1)
                 if not (file_path.is_file() and file_path.stat().st_size > 0):
-                    # Protección anti-choque en Modo Sala: si FFmpeg ya está codificando para una sala compartida,
-                    # evitar que una pestaña desfasada reinicie el proceso lejos del tiempo del organizador.
-                    active_room = state.get_room_by_hls_sid(session_id)
-                    if active_room and alive:
-                        host_time = float(active_room.get('current_time') or 0.0)
-                        host_seg = max(0, int(host_time // HLS_SEG_SECONDS))
-                        # Si FFmpeg ya cubre la posición actual del organizador y esta petición viene de un seek lejano no autorizado, no matar FFmpeg
-                        if cur_base <= host_seg <= cur_base + 12 and abs(req_seg - host_seg) > 8:
-                            return "Segment outside active Watch Party window", 409
-
                     # Seek / re-target FFmpeg bajo demanda desde el segmento solicitado
                     state.terminate_ffmpeg_safely(session.get('process'))
                     new_proc, _, _, _err = hls_transcoder.start_hls_session(
@@ -1437,16 +1489,20 @@ def serve_hls_segment(session_id, filename):
     
     if filename.endswith('.m3u8'):
         mimetype = 'application/vnd.apple.mpegurl'
-        if cast_token:
+        is_guest_view = request.args.get('viewer') == 'guest'
+        extra = '&'.join(([f"token={cast_token}"] if cast_token else []) + (['viewer=guest'] if is_guest_view else []))
+        if extra:
             with open(file_path, 'r', encoding='utf-8') as f:
                 content = f.read()
+            if is_guest_view and session.get('virtual_vod'):
+                content = _playlist_from_segment(content, request.args.get('from', 0, type=int))
             lines = content.strip().split('\n')
             rewritten = []
             for line in lines:
                 stripped = line.strip()
                 if stripped and not stripped.startswith('#'):
                     separator = '&' if '?' in stripped else '?'
-                    line = f"{stripped}{separator}token={cast_token}"
+                    line = f"{stripped}{separator}{extra}"
                 rewritten.append(line)
             response = Response('\n'.join(rewritten), mimetype=mimetype)
         else:

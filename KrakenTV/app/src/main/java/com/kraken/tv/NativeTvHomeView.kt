@@ -48,6 +48,7 @@ import java.util.concurrent.atomic.AtomicInteger
 sealed class TvGridCell {
     data class VideoRow(val id: String, val title: String, val items: List<TvVideo>, val landscape: Boolean = false) : TvGridCell()
     data class CineMixesHeader(val mixes: List<TvCineMix>, val activeMixId: String, val genreLabel: String) : TvGridCell()
+    data class CollectionRow(val group: TvCollectionGroup) : TvGridCell()
     data class MusicMixesHeader(val mixes: List<MusicMixCard>) : TvGridCell()
     data class VideoCardCell(val video: TvVideo) : TvGridCell()
     data class MusicTrackCell(val track: MusicTrack) : TvGridCell()
@@ -137,6 +138,11 @@ class NativeTvHomeController(
     private var selectedVideoOnlyCollections: Boolean = false
     private var cineMixes: List<TvCineMix> = emptyList()
     private var selectedCineMix: TvCineMix? = null
+    private var collectionGroups: List<TvCollectionGroup> = emptyList()
+    /** Fila y tarjeta de Inicio desde la que se abrió la colección, para volver ahí con Atrás. */
+    private var collectionOrigin: Pair<String, Int>? = null
+    /** Una colección se muestra en el orden del servidor: por nota, o por estreno en las sagas. */
+    private val collectionOrder get() = selectedCineMix != null && collectionOrigin != null
 
     // Música: estas listas solo se tocan desde el hilo principal.
     private val loadedMusicTracks = mutableListOf<MusicTrack>()
@@ -291,6 +297,11 @@ class NativeTvHomeController(
         if (currentSection == "playlists" && selectedPlaylistId.isNotBlank()) {
             openPlaylistList()
             catalogGrid.post { focusFirstCell() }
+            return true
+        }
+        collectionOrigin?.takeIf { selectedCineMix != null }?.let { (groupId, card) ->
+            switchSection("home")
+            gridAdapter.focusCollection(groupId, card)
             return true
         }
         if (selectedCineMix != null) {
@@ -490,6 +501,15 @@ class NativeTvHomeController(
         updateAmbientBackdrop(video)
     }
 
+    /** Portada de Inicio con la colección enfocada; los botones son del título anterior y se ocultan. */
+    private fun showCollectionInfo(card: TvCollectionCard) {
+        if (currentSection != "home") return
+        showInfoText(card.title, if (card.count == 1) "1 título" else "${card.count} títulos")
+        infoOverview.text = ""
+        infoButtons.visibility = View.INVISIBLE
+        updateAmbientBackdrop(TvVideo(id = 0, title = card.title, path = card.id, poster = card.poster, category = "", year = null, adult = false, backdrop = card.backdrop))
+    }
+
     private fun showInfoText(title: String, meta: String) {
         infoTitle.text = title
         infoMeta.text = meta
@@ -630,6 +650,7 @@ class NativeTvHomeController(
         allVideos = emptyList()
         continueWatchingList = emptyList()
         cineMixes = emptyList()
+        collectionGroups = emptyList()
         catalogLoaded = false
         infoVideo = null
         switchSection("home")
@@ -655,6 +676,7 @@ class NativeTvHomeController(
         selectedVideoCountry = ""
         selectedVideoOnlyCollections = false
         selectedCineMix = null
+        collectionOrigin = null
         selectedMusicCategory = ""
         selectedMusicGenre = ""
         selectedPlaylistId = ""
@@ -726,7 +748,7 @@ class NativeTvHomeController(
         when (currentSection) {
             "movies", "series", "discover" -> {
                 selectedCineMix?.let { mix -> chip("Quitar ${mix.title}", true, R.drawable.ic_tv_close) { selectedCineMix = null; applyVideo() } }
-                chip("Orden: " + when (selectedVideoSort) {
+                if (!collectionOrder) chip("Orden: " + when (selectedVideoSort) {
                     "title" -> "A-Z"; "year" -> "año"; "rating" -> "nota"; "shuffle" -> "aleatorio"; "marathon" -> "maratón"; else -> "recientes"
                 }, selectedVideoOnlyCollections, R.drawable.ic_tv_sort) { showSortPickerDialog() }
                 if (availableVideoCountries.isNotEmpty()) {
@@ -864,6 +886,7 @@ class NativeTvHomeController(
                     }
                     // Las mezclas son lo más lento de calcular: entran en su fila cuando llegan.
                     refreshCineMixesAsync()
+                    refreshCollectionsAsync()
                 }
             } catch (e: Exception) {
                 activity.runOnUiThread {
@@ -893,6 +916,35 @@ class NativeTvHomeController(
         }
     }
 
+    private fun refreshCollectionsAsync() {
+        val kid = quickKidMode
+        io.execute {
+            // Un servidor anterior a la .22 no las tiene: Inicio queda como estaba.
+            val groups = runCatching { api.fetchCollections(kid) }.getOrDefault(emptyList())
+            activity.runOnUiThread {
+                if (quickKidMode != kid || groups == collectionGroups) return@runOnUiThread
+                collectionGroups = groups
+                if (currentSection == "home" && catalogLoaded) gridAdapter.updateHomeCollections(groups.map { TvGridCell.CollectionRow(it) })
+            }
+        }
+    }
+
+    private fun openCollection(group: TvCollectionGroup, index: Int) {
+        val card = group.items[index]
+        val kid = quickKidMode
+        showStatus("Abriendo ${card.title}…")
+        io.execute {
+            val mix = runCatching { api.fetchCollection(card, kid) }
+            activity.runOnUiThread {
+                if (currentSection != "home" || quickKidMode != kid) return@runOnUiThread
+                statusBanner.visibility = View.GONE
+                mix.onSuccess {
+                    openCineMix(it, group.id to index)
+                }.onFailure { Toast.makeText(activity, "No se pudo abrir ${card.title}", Toast.LENGTH_SHORT).show() }
+            }
+        }
+    }
+
     private fun mixesCell(): TvGridCell.CineMixesHeader? =
         if (cineMixes.isNotEmpty() && selectedCineMix == null && (currentSection == "discover" || currentSection == "home" || selectedVideoGenre.isNotBlank()))
             TvGridCell.CineMixesHeader(cineMixes, "", selectedVideoGenre) else null
@@ -907,6 +959,7 @@ class NativeTvHomeController(
         row("movies", "Películas recientes", movies.sortedByDescending { it.id })
         row("series", "Series recientes", series.sortedByDescending { it.id })
         mixesCell()?.let { cells += it }
+        collectionGroups.forEach { cells += TvGridCell.CollectionRow(it) }
         row("top", "Mejor calificadas", allVideos.filter { (it.voteAverage ?: 0.0) > 0 }.sortedByDescending { it.voteAverage })
         allVideos.flatMap { it.genres }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(6).forEach { (genre, _) ->
             row("genre:$genre", genreLabel(genre), allVideos.filter { genre in it.genres }.sortedByDescending { it.voteAverage ?: 0.0 })
@@ -940,7 +993,10 @@ class NativeTvHomeController(
         if (selectedVideoCountry.isNotBlank()) {
             filtered = filtered.filter { v -> (v.country ?: "").split(",").any { it.trim().equals(selectedVideoCountry, ignoreCase = true) } }
         }
-        filtered = if (selectedVideoOnlyCollections) {
+        filtered = if (mix != null && collectionOrder) {
+            val order = mix.items.withIndex().associate { (i, v) -> v.path.lowercase(Locale.ROOT) to i }
+            filtered.sortedBy { order[it.path.lowercase(Locale.ROOT)] ?: Int.MAX_VALUE }
+        } else if (selectedVideoOnlyCollections) {
             filtered.filter { !it.collectionName.isNullOrBlank() }.sortedWith(compareBy({ it.collectionName }, { it.year ?: "0000" }))
         } else when (selectedVideoSort) {
             "shuffle" -> filtered.shuffled()
@@ -961,6 +1017,7 @@ class NativeTvHomeController(
             else -> "Descubre"
         }
         showInfoText(name, if (filtered.size == 1) "1 título" else "${filtered.size} títulos")
+        if (mix != null) filtered.firstOrNull { !it.backdrop.isNullOrBlank() }?.let { updateAmbientBackdrop(it) }
         val cells = mutableListOf<TvGridCell>()
         mixesCell()?.let { cells += it }
         if (filtered.isEmpty()) {
@@ -972,11 +1029,12 @@ class NativeTvHomeController(
         catalogGrid.scrollToPosition(0)
     }
 
-    private fun openCineMix(mix: TvCineMix) {
+    private fun openCineMix(mix: TvCineMix, origin: Pair<String, Int>? = null) {
         val genre = selectedVideoGenre
         if (currentSection == "home") switchSection("discover")
         selectedVideoGenre = genre
         selectedCineMix = mix
+        collectionOrigin = origin
         rebuildFilterBar()
         renderVideoGrid()
         catalogGrid.post { focusFirstCell() }
@@ -1625,7 +1683,7 @@ class NativeTvHomeController(
     // =========================================================================
     private fun showMasterPinDialog() {
         val input = EditText(activity).apply {
-            hint = "PIN de 4 a 6 números"
+            hint = "PIN de 4 a 8 números"
             textSize = 18f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
@@ -1635,7 +1693,7 @@ class NativeTvHomeController(
             background = TvUi.rounded(Color.parseColor("#66000000"), dp(24).toFloat(), dp(1), Color.parseColor("#6610B981"))
         }
         SidePanel(activity, "Contenido +18") {
-            note("Escribe tu PIN maestro para mostrarlo en esta TV.", 14f, TvDesignTokens.TEXT_SECONDARY)
+            note("Escribe el PIN de contenido +18 para mostrarlo en esta TV.", 14f, TvDesignTokens.TEXT_SECONDARY)
             view(input)
             note("")
             option("Desbloquear", iconRes = R.drawable.ic_tv_lock) {
@@ -1857,6 +1915,31 @@ class NativeTvHomeController(
             }
         }
 
+        /** Van detrás de las mezclas, o delante de "Mejor calificadas" si aún no han llegado. */
+        fun updateHomeCollections(rows: List<TvGridCell>) {
+            val old = cells.indexOfFirst { it is TvGridCell.CollectionRow }
+            if (old >= 0) {
+                val count = cells.count { it is TvGridCell.CollectionRow }
+                repeat(count) { cells.removeAt(old) }
+                notifyItemRangeRemoved(old, count)
+            }
+            if (rows.isEmpty()) return
+            val top = cells.indexOfFirst { it is TvGridCell.VideoRow && (it.id == "top" || it.id.startsWith("genre:")) }
+            val pos = if (top >= 0) top else cells.size
+            cells.addAll(pos, rows)
+            notifyItemRangeInserted(pos, rows.size)
+        }
+
+        fun focusCollection(groupId: String, card: Int) {
+            val at = cells.indexOfFirst { it is TvGridCell.CollectionRow && it.group.id == groupId }
+            if (at < 0) { catalogGrid.post { focusFirstCell() }; return }
+            gridLayoutManager.scrollToPositionWithOffset(at, 0)
+            catalogGrid.post {
+                val holder = catalogGrid.findViewHolderForAdapterPosition(at) as? CineMixesHolder
+                (holder?.cards?.getChildAt(card) ?: holder?.itemView)?.requestFocus() ?: focusFirstCell()
+            }
+        }
+
         fun updateMixes(cell: TvGridCell.CineMixesHeader?) {
             val has = cells.firstOrNull() is TvGridCell.CineMixesHeader
             when {
@@ -1892,12 +1975,13 @@ class NativeTvHomeController(
             is TvGridCell.VideoCardCell -> 3
             is TvGridCell.MusicTrackCell, is TvGridCell.PlaylistCardCell -> 4
             is TvGridCell.Message -> 5
+            is TvGridCell.CollectionRow -> 6
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder = when (viewType) {
             0 -> createVideoRowHolder()
-            1 -> createCineMixesHolder()
-            2 -> MusicMixesHolder(LinearLayout(activity).apply { clipChildren = false; setPadding(dp(7), dp(4), dp(7), dp(12)); layoutParams = fullWidth() })
+            1, 6 -> createCineMixesHolder()
+            2 -> MusicMixesHolder(LinearLayout(activity).apply { clipChildren = false; clipToPadding = false; setPadding(dp(7), dp(4), dp(7), dp(12)); layoutParams = fullWidth() })
             3 -> createCard(2f / 3f, 0)
             4 -> createCard(1f, 0)
             else -> MessageHolder(LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(7), dp(24), dp(7), dp(24)); layoutParams = fullWidth() })
@@ -1907,6 +1991,7 @@ class NativeTvHomeController(
             when (val cell = cells[position]) {
                 is TvGridCell.VideoRow -> bindVideoRow(holder as VideoRowHolder, cell)
                 is TvGridCell.CineMixesHeader -> bindCineMixes(holder as CineMixesHolder, cell)
+                is TvGridCell.CollectionRow -> bindCollectionRow(holder as CineMixesHolder, cell.group)
                 is TvGridCell.MusicMixesHeader -> bindMusicMixes(holder as MusicMixesHolder, cell)
                 is TvGridCell.VideoCardCell -> bindVideoCard(holder as CardHolder, cell.video, landscape = false) { openDetail(cell.video) }
                 is TvGridCell.MusicTrackCell -> bindMusicTrack(holder as CardHolder, cell.track) { activity.playAudio(cell.track, queueFor(cell.track)) }
@@ -2122,31 +2207,71 @@ class NativeTvHomeController(
     private fun createCineMixesHolder(): CineMixesHolder {
         val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; layoutParams = fullWidth() }
         val title = TvUi.text(activity, "", 16f, bold = true).apply { setPadding(dp(7), dp(2), dp(7), dp(6)) }
-        val cards = LinearLayout(activity).apply { clipChildren = false; setPadding(dp(7), dp(4), dp(7), dp(12)) }
+        val cards = LinearLayout(activity).apply { clipChildren = false; clipToPadding = false; setPadding(dp(7), dp(4), dp(7), dp(12)) }
         box.addView(title)
         box.addView(HorizontalScrollView(activity).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; isFocusable = false; addView(cards) })
         return CineMixesHolder(box, title, cards)
+    }
+
+    /** Tarjeta apaisada con foco propio, para mezclas y colecciones. */
+    private fun mixCard(first: Boolean, last: Boolean, onFocus: () -> Unit = {}, onClick: () -> Unit) = FrameLayout(activity).apply {
+        isFocusable = true
+        isClickable = true
+        background = TvUi.rounded(TvDesignTokens.BG_CARD, dp(9).toFloat())
+        clipToOutline = true
+        setOnFocusChangeListener { v, focused ->
+            foreground = if (focused) TvUi.rounded(Color.TRANSPARENT, dp(9).toFloat(), dp(3), Color.WHITE) else null
+            v.animate().scaleX(if (focused) 1.05f else 1f).scaleY(if (focused) 1.05f else 1f).setDuration(130).start()
+            if (focused) onFocus()
+        }
+        setOnKeyListener { _, code, event ->
+            // Los extremos retienen el foco, igual que en las demás filas.
+            event.action == KeyEvent.ACTION_DOWN && ((code == KeyEvent.KEYCODE_DPAD_LEFT && first) || (code == KeyEvent.KEYCODE_DPAD_RIGHT && last))
+        }
+        setOnClickListener { onClick() }
+    }
+
+    private fun bindCollectionRow(holder: CineMixesHolder, group: TvCollectionGroup) {
+        holder.title.text = group.title
+        holder.cards.removeAllViews()
+        (holder.cards.parent as? HorizontalScrollView)?.scrollTo(0, 0)
+        val fill = ViewGroup.LayoutParams.MATCH_PARENT
+        val cards = group.items.take(20)
+        cards.forEachIndexed { index, item ->
+            val isCountry = item.kind == "country"
+            val card = mixCard(index == 0, index == cards.lastIndex, onFocus = { showCollectionInfo(item) }) { openCollection(group, index) }
+            val art = when {
+                isCountry -> item.flag?.let { api.glideModel(it) }
+                item.backdrop?.startsWith("/") == true -> "https://image.tmdb.org/t/p/w300${item.backdrop}"
+                item.backdrop?.startsWith("http") == true -> item.backdrop
+                item.poster != null -> api.glideModel("/api/tv/poster/${encodePath(item.poster)}")
+                else -> null
+            }
+            if (art != null) {
+                val img = ImageView(activity).apply { scaleType = ImageView.ScaleType.CENTER_CROP; alpha = if (isCountry) 1f else 0.75f }
+                card.addView(img, FrameLayout.LayoutParams(fill, fill))
+                Glide.with(img).load(art).apply(RequestOptions().override(300, 169).centerCrop().format(DecodeFormat.PREFER_RGB_565)).into(img)
+            }
+            card.addView(LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.BOTTOM
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, 
+                    // Sobre una bandera clara el texto necesita más fondo que sobre una foto.
+                    if (isCountry) intArrayOf(Color.TRANSPARENT, Color.parseColor("#8005070B"), Color.parseColor("#FF05070B"))
+                    else intArrayOf(Color.TRANSPARENT, Color.parseColor("#3305070B"), Color.parseColor("#F205070B")))
+                addView(TvUi.text(activity, item.title, if (isCountry) 12.5f else 14f, bold = true, lines = 2))
+                addView(TvUi.text(activity, if (item.count == 1) "1 título" else "${item.count} títulos", 11f, TvDesignTokens.TEXT_SECONDARY))
+            }, FrameLayout.LayoutParams(fill, fill))
+            holder.cards.addView(card, LinearLayout.LayoutParams(dp(if (isCountry) 138 else 190), dp(if (isCountry) 92 else 107)).apply { rightMargin = dp(14) })
+        }
     }
 
     private fun bindCineMixes(holder: CineMixesHolder, cell: TvGridCell.CineMixesHeader) {
         holder.title.text = if (cell.genreLabel.isNotBlank()) "Dentro de ${cell.genreLabel}" else "Cine Mixes"
         holder.cards.removeAllViews()
         cell.mixes.forEachIndexed { index, mix ->
-            val card = FrameLayout(activity).apply {
-                isFocusable = true
-                isClickable = true
-                background = TvUi.rounded(TvDesignTokens.BG_CARD, dp(9).toFloat())
-                clipToOutline = true
-                setOnFocusChangeListener { v, focused ->
-                    foreground = if (focused) TvUi.rounded(Color.TRANSPARENT, dp(9).toFloat(), dp(3), Color.WHITE) else null
-                    v.animate().scaleX(if (focused) 1.05f else 1f).scaleY(if (focused) 1.05f else 1f).setDuration(130).start()
-                }
-                setOnKeyListener { _, code, event ->
-                    // Los extremos retienen el foco, igual que en las demás filas.
-                    event.action == KeyEvent.ACTION_DOWN && ((code == KeyEvent.KEYCODE_DPAD_LEFT && index == 0) || (code == KeyEvent.KEYCODE_DPAD_RIGHT && index == cell.mixes.lastIndex))
-                }
-                setOnClickListener { openCineMix(mix) }
-            }
+            val card = mixCard(index == 0, index == cell.mixes.lastIndex) { openCineMix(mix) }
             mix.items.firstOrNull { !it.poster.isNullOrBlank() }?.let { first ->
                 val img = ImageView(activity).apply { scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0.6f }
                 card.addView(img, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))

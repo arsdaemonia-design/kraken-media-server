@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * KRAKEN MEDIA SERVER — state.js
- * Estado global centralizado de la aplicación, bindings de navegación, gestión de PIN Maestro y utilidades de sanitización.
+ * Estado global centralizado de la aplicación, bindings de navegación, gestión del PIN +18 y permisos de administrador y utilidades de sanitización.
  * ============================================================================
  */
 
@@ -68,6 +68,9 @@ window.krkResetSearchInputs = function () {
     });
     if (typeof videoUIState !== 'undefined') videoUIState.search = '';
     if (typeof window.krkSyncSearchClearButtons === 'function') window.krkSyncSearchClearButtons('');
+    // Se llama al cambiar de sección: lo marcado en la anterior no debe seguir activo en la nueva,
+    // porque ahí cada toque marcaría canciones en lugar de reproducirlas.
+    if (typeof window.krkExitSelectionMode === 'function') window.krkExitSelectionMode();
 };
 let lastFilters = null;
 let playerQueue = []; let currentTrackIndex = -1; let isShuffleOn = false; let loopMode = 'off';
@@ -205,7 +208,7 @@ function toggleMobileMenu() {
 // --- SISTEMA MASTER PIN (Memoria de Sesión) ---
 /**
  * `getMasterPin(mensaje)`
- * Solicita o recupera de `sessionStorage` el PIN Maestro para operaciones administrativas y contenido +18.
+ * Solicita o recupera de `sessionStorage` el PIN del contenido +18. Para administrar se usa `ensureAdmin()`.
  */
 function getMasterPin(mensaje) {
     let pin = sessionStorage.getItem('kraken_master_pin');
@@ -227,6 +230,21 @@ function getMasterPin(mensaje) {
         try { nativeBridge.setMasterPin(pin); } catch (_) {}
     }
     return pin;
+}
+
+/**
+ * `ensureAdmin()`
+ * Las acciones de administración dependen de la cuenta, no del PIN. Avisa y devuelve false si no es administrador.
+ * En el propio equipo y sin sesión iniciada se puede seguir con el PIN, para no quedarse fuera del servidor.
+ */
+function ensureAdmin() {
+    if (typeof window.isCurrentUserSuperAdmin === 'function' && window.isCurrentUserSuperAdmin()) return true;
+    const hasSession = Boolean(window.krakenAuth?.getToken?.() || localStorage.getItem('kraken_auth_token'));
+    if (!hasSession && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+        return Boolean(getMasterPin('Inicia sesión como administrador o escribe el PIN:'));
+    }
+    if (typeof showToast === 'function') showToast('Solo el administrador puede hacer esto', 'warning');
+    return false;
 }
 
 /**
