@@ -10,6 +10,23 @@ Kraken es un servidor multimedia local con modo online/offline. Permite:
 - Acceso via LAN o Cloudflare tunnel
 
 ## Versión Actual
+- **v5.0.2.44.23** (2026-12-26)
+  - Los archivos temporales de video se borran también al cerrar la pestaña o salir de un enlace compartido.
+  - Con menos de 5 GB libres no se empiezan conversiones nuevas y se muestra un aviso.
+  - README y guía de usuario reescritos.
+- **v5.0.2.44.22** (2026-12-26, Roku build 49)
+  - Colecciones por país, director y tema en web, Android TV y Roku.
+  - Lista de dispositivos por cuenta y control remoto con confirmación.
+  - Administrar depende del rol; el PIN solo muestra contenido +18.
+  - Corregidas la selección de música atrapada y la entrada de invitados a Salas ya empezadas.
+- **v5.0.2.44.21** (2026-12-26, Roku build 48)
+  - El servidor ya no se bloquea al abrir y cerrar pestañas, y los avisos en vivo llegan.
+  - Catálogo completo de las TVs en una sola petición, pantallas de carga y botón Volver en el reproductor web.
+  - Las órdenes del control remoto funcionan en Roku.
+- **v5.0.2.44.18 a .20** (2026-12-25 y 26)
+  - Rediseño de Android TV y Roku, y revisión de los reproductores, HLS, música y mixes. Detalle en `SESION_REDISENO_TV_Y_REPRODUCTORES_v5.0.2.44.19.md`.
+- **v5.0.2.44.17** (2026-12-25)
+  - Calidad de video y ahorro de datos en música, enlaces para compartir video y Salas de Cine para amigos sin cuenta.
 - **v5.0.2.37** (2026-11-28)
   - **Dashboard en Vivo 2.0: Actividad Global y Control Remoto de Streams (`state.py`, `services/database.py`, `routes/api.py`, `routes/hls.py`, `routes/media.py`, `routes/tv_api.py`, `assets/js/admin-settings.js`, `assets/js/video-player.js`, `assets/js/audio-player.js`, `assets/js/radar-remote.js`, `KrakenTV/`)**:
     - **Actividad Global Reciente (`user_activity_log` + `record_user_activity()`):** nueva tabla SQLite con retención acotada (1,000 filas) y deduplicación para auditar reproducciones (`play_audio` / `play_video` con dispositivo y modo Direct Play vs HLS), inicios de sesión web/TV QR (`login`), aperturas de enlaces compartidos (`share_open`), creación de salas (`watch_party`) y cortes administrativos (`stream_stopped`), filtrables en el Dashboard por tipo de evento y usuario sin perder posición ni menú activo en los auto-refrescos de 5 s.
