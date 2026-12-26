@@ -1584,9 +1584,9 @@ function showUnifiedSettingsModal(d, initialTab = null, prefilledPin = '') {
                                     <div>
                                         <div class="text-xs font-bold text-white flex items-center gap-1.5">
                                             <i class="fa-solid fa-hard-drive text-emerald-400"></i>
-                                            Mantener disco externo despierto (Anti-Sleep USB / Orico)
+                                            Mantener despiertos el equipo y el disco (USB / Orico)
                                         </div>
-                                        <div class="text-[11px] text-zinc-400 mt-0.5">Evita que enclosures externos se duerman cada pocos minutos mientras Kraken está encendido.</div>
+                                        <div class="text-[11px] text-zinc-400 mt-0.5">Mientras Kraken esté abierto, el equipo no se duerme y el disco externo no se apaga. La pantalla sí puede apagarse.</div>
                                     </div>
                                     <label class="relative inline-flex items-center cursor-pointer shrink-0">
                                         <input type="checkbox" id="settings-keep-disk-awake" ${d.keep_disk_awake ? 'checked' : ''} class="sr-only peer">

@@ -19,7 +19,7 @@ from routes.media import media_bp
 from routes.hls import hls_bp
 from routes.tv_api import tv_bp
 from services import library, database
-from utils import check_ffmpeg, resolve_port
+from utils import serve_waitress, check_ffmpeg, resolve_port
 from state import cleanup_inactive_users, cleanup_old_hls_sessions
 import alexa_handlers
 
@@ -100,18 +100,10 @@ def run_server(open_browser: bool = False):
         _open_browser_soon(f"http://127.0.0.1:{port}")
 
     debug = os.environ.get('FLASK_DEBUG', os.environ.get('KRAKEN_DEBUG', 'False')).lower() in ('true', '1')
-    print(f"🚀 Kraken Media Server v5.0.2.38 (Modular) escuchando en http://127.0.0.1:{port} (LAN: http://0.0.0.0:{port}) [Debug: {debug}]")
+    print(f"🚀 Kraken Media Server (Modular) escuchando en http://127.0.0.1:{port} (LAN: http://0.0.0.0:{port}) [Debug: {debug}]")
     if not debug:
         try:
-            from waitress import serve
-            serve(
-                app,
-                host='0.0.0.0',
-                port=port,
-                threads=32,
-                channel_timeout=120,
-                send_bytes=65536,
-            )
+            serve_waitress(app, port)
             return
         except Exception as exc:
             print(f"⚠️ Waitress no disponible ({exc}); usando servidor Flask integrado.")

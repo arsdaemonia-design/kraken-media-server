@@ -6,6 +6,7 @@
         <field id="nowPlaying" type="assocarray" />
         <field id="roomState" type="assocarray" alwaysNotify="true" onChange="onRoomState" />
         <field id="roomSync" type="assocarray" alwaysNotify="true" />
+        <field id="remoteCmd" type="assocarray" alwaysNotify="true" onChange="onRemoteCmd" />
         <field id="roomLeft" type="boolean" alwaysNotify="true" />
         <function name="focusView" />
     </interface>
@@ -53,10 +54,7 @@
         <Label id="nextHintLbl" width="504" height="28" translation="[1324, 948]" color="0xCBD5E1FF" text="OK para verlo ya, Atrás para quitar este aviso"><Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="16" /></Label>
         </Group>
 
-        <Rectangle id="loadBg" width="1920" height="1080" color="0x05070BCC" visible="false" />
-        <Label id="loadLbl" width="1200" height="60" translation="[360, 510]" horizAlign="center" vertAlign="center" color="0x34D399FF" text="Preparando reproducción…" visible="false">
-            <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="26" />
-        </Label>
+        <KrakenLoader id="loadView" visible="false" />
 
         <!-- Menú propio sin LabelList: cero pérdida de foco ni rebote de OK -->
         <Group id="menuGroup" visible="false">

@@ -461,7 +461,7 @@ sub execute()
         totalCount = 0
         pagesFetched = 0
         while pagesFetched < 25
-            libUrl = sess.server + "/api/tv/library?offset=" + curOff.ToStr().Trim() + "&limit=60" + kidQ
+            libUrl = sess.server + "/api/tv/library?offset=" + curOff.ToStr().Trim() + "&limit=500" + kidQ
             libRes = httpCall("GET", libUrl, "", sess, 15000)
             if not libRes.ok or libRes.json = invalid then exit while
             rj = libRes.json
@@ -504,6 +504,7 @@ sub execute()
         rRes = httpCall("GET", rUrl, "", sess, 4000)
         rooms = []
         syncs = []
+        cmds = []
         if rRes.ok and rRes.json <> invalid
             if arrCount(rRes.json.watch_party_rooms) > 0
                 for each r in rRes.json.watch_party_rooms
@@ -516,11 +517,13 @@ sub execute()
                     if Left(a, 17) = "watch_party_sync_"
                         sj = ParseJson(Mid(a, 18))
                         if sj <> invalid then syncs.Push({ roomId: asStr(sj.room_id), act: asStr(sj.action), time: intVal(sj.time), playing: sj.is_playing })
+                    else if a <> "" and Left(a, 12) <> "watch_party_"
+                        cmds.Push({ action: a, from: asStr(cmd.from_name) })
                     end if
                 end for
             end if
         end if
-        m.top.response = { ok: boolVal(rRes.ok), action: act, code: intVal(rRes.code), rooms: rooms, syncs: syncs }
+        m.top.response = { ok: boolVal(rRes.ok), action: act, code: intVal(rRes.code), rooms: rooms, syncs: syncs, cmds: cmds }
         return
     else if act = "joinRoom"
         jb = { sid: asStr(p.sid), name: asStr(p.name) }

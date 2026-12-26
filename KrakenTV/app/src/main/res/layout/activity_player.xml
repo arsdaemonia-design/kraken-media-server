@@ -14,6 +14,12 @@
         app:show_buffering="when_playing"
         app:use_controller="false" />
 
+    <!-- Carga con tentáculos: se quita al aparecer la primera imagen -->
+    <com.kraken.tv.TentacleLoadingView
+        android:id="@+id/player_loading"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
     <!-- Controles del video -->
     <FrameLayout
         android:id="@+id/video_osd"

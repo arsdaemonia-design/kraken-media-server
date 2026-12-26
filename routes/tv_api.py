@@ -252,7 +252,8 @@ def tv_library_page():
     """Return a paginated TV catalog with episodes grouped into series cards."""
     try:
         offset = max(0, int(request.args.get("offset", 0)))
-        limit = min(60, max(1, int(request.args.get("limit", 40))))
+        # Cada página relee todo el catálogo: una TV que lo quiere entero debe poder pedirlo de una vez.
+        limit = min(1000, max(1, int(request.args.get("limit", 40))))
     except (TypeError, ValueError):
         return jsonify({"error": "offset/limit inválidos"}), 400
 

@@ -567,7 +567,11 @@
                     } catch (_) {}
                 };
                 es.onerror = () => {
-                    // EventSource reconecta solo; no spamear consola
+                    // EventSource reconecta solo, salvo si el servidor lo rechaza (lleno o reiniciando)
+                    if (es.readyState === EventSource.CLOSED && window._krkEventSource === es) {
+                        window._krkEventSource = null;
+                        setTimeout(window.initKrakenRealtimeEvents, 60000);
+                    }
                 };
             } catch (_) {}
         };

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lo que se ve desde que se abre la app hasta que dibuja su primera pantalla. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/kraken_bg" />
+    <item
+        android:width="112dp"
+        android:height="112dp"
+        android:bottom="75dp"
+        android:drawable="@drawable/ic_kraken_icon"
+        android:gravity="center" />
+</layer-list>

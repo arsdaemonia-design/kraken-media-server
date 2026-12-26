@@ -41,6 +41,7 @@ import com.bumptech.glide.request.RequestOptions
 import java.net.URLEncoder
 import java.text.Normalizer
 import java.util.Locale
+import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -173,6 +174,7 @@ class NativeTvHomeController(
     private lateinit var filterScrollContainer: HorizontalScrollView
     private lateinit var filterBarContainer: LinearLayout
     private lateinit var statusBanner: TextView
+    private lateinit var loadingView: TentacleLoadingView
     private lateinit var catalogGrid: RecyclerView
     private lateinit var gridAdapter: CatalogGridAdapter
     private lateinit var gridLayoutManager: GridLayoutManager
@@ -262,6 +264,8 @@ class NativeTvHomeController(
         catalogGrid.adapter = gridAdapter
         catalogWrapper.addView(catalogGrid, LinearLayout.LayoutParams(fill, 0, 1f))
         root.addView(catalogWrapper, FrameLayout.LayoutParams(fill, fill))
+        loadingView = TentacleLoadingView(activity)
+        root.addView(loadingView, FrameLayout.LayoutParams(fill, fill))
 
         topNav = buildTopNav()
         searchRootLayout = buildSearchPanel().apply { visibility = View.GONE }
@@ -666,12 +670,14 @@ class NativeTvHomeController(
         catalogWrapper.visibility = if (searching) View.GONE else View.VISIBLE
         applySectionChrome()
         if (searching) {
+            loadingView.hide()
             updateSearchQuery("")
             updateSearchModeButtons()
             firstKeyboardKey?.requestFocus()
             return
         }
         statusBanner.visibility = View.GONE
+        if (section !in videoSections) loadingView.hide()
         gridAdapter.submitAll(emptyList())
         rebuildFilterBar()
         when (section) {
@@ -808,7 +814,13 @@ class NativeTvHomeController(
     private fun loadInitialVideoCatalog() {
         val gen = catalogGen.incrementAndGet()
         val kid = quickKidMode
-        if (currentSection in videoSections) showStatus("Cargando tu biblioteca…")
+        if (currentSection in videoSections) {
+            if (catalogLoaded) showStatus("Actualizando tu biblioteca…")
+            else loadingView.show("Cargando tu biblioteca…", "El servidor está despertando. Puede tardar unos segundos…")
+        }
+        // Lo demás se pide a la vez que el catálogo, no después.
+        val cwTask = io.submit(Callable { runCatching { api.continueWatching(kidMode = kid) }.getOrDefault(emptyList()) })
+        val wlTask = io.submit(Callable { runCatching { api.watchlistKeys() }.getOrDefault(emptySet()) })
         io.execute {
             try {
                 val all = mutableListOf<TvVideo>()
@@ -818,7 +830,7 @@ class NativeTvHomeController(
                 var countries = emptyList<String>()
                 var unlocked = false
                 do {
-                    val page = api.libraryPage(offset, limit = 60, kidMode = kid)
+                    val page = api.libraryPage(offset, limit = 1000, kidMode = kid)
                     if (gen != catalogGen.get()) return@execute
                     all.addAll(page.items)
                     if (genres.isEmpty()) genres = page.genres
@@ -828,20 +840,20 @@ class NativeTvHomeController(
                     if (next != null && next <= offset) break
                     offset = next ?: offset
                 } while (next != null)
-                val cw = runCatching { api.continueWatching(kidMode = kid) }.getOrDefault(emptyList())
-                val wl = runCatching { api.watchlistKeys() }.getOrDefault(emptySet())
-                val mixes = if (kid) emptyList() else runCatching { api.fetchCineMixes("") }.getOrDefault(emptyList())
+                val cw = cwTask.get()
+                val wl = wlTask.get()
                 activity.runOnUiThread {
                     if (gen != catalogGen.get()) return@runOnUiThread
                     val first = !catalogLoaded
                     allVideos = all
                     continueWatchingList = cw
                     watchlistKeys = wl.toMutableSet()
-                    cineMixes = mixes
+                    cineMixes = emptyList()
                     availableVideoGenres = genres
                     availableVideoCountries = countries
                     adultUnlocked = unlocked
                     catalogLoaded = true
+                    loadingView.hide()
                     if (currentSection in videoSections) {
                         statusBanner.visibility = View.GONE
                         rebuildFilterBar()
@@ -850,9 +862,12 @@ class NativeTvHomeController(
                     } else if (currentSection == "search" && searchTarget == "video") {
                         triggerLiveSearch(immediate = true)
                     }
+                    // Las mezclas son lo más lento de calcular: entran en su fila cuando llegan.
+                    refreshCineMixesAsync()
                 }
             } catch (e: Exception) {
                 activity.runOnUiThread {
+                    if (gen == catalogGen.get()) loadingView.hide()
                     if (gen == catalogGen.get() && currentSection in videoSections) {
                         statusBanner.visibility = View.GONE
                         gridAdapter.submitAll(listOf(TvGridCell.Message("No se pudo cargar la biblioteca: ${e.message}", "Reintentar") { loadInitialVideoCatalog() }))
@@ -873,6 +888,7 @@ class NativeTvHomeController(
                 cineMixes = mixes
                 // Las mezclas llegan tarde: se insertan arriba sin mover la cuadrícula.
                 if (currentSection in setOf("movies", "series", "discover")) gridAdapter.updateMixes(mixesCell())
+                else if (currentSection == "home" && catalogLoaded) gridAdapter.updateHomeMixes(mixesCell())
             }
         }
     }
@@ -1822,6 +1838,21 @@ class NativeTvHomeController(
                     cells[at] = row
                     val holder = catalogGrid.findViewHolderForAdapterPosition(at) as? VideoRowHolder
                     if (holder != null) holder.adapter.submit(row.items, row.landscape) else notifyItemChanged(at)
+                }
+            }
+        }
+
+        /** En Inicio las mezclas van justo antes de "Mejor calificadas", donde las pone renderHomeRows. */
+        fun updateHomeMixes(cell: TvGridCell.CineMixesHeader?) {
+            val at = cells.indexOfFirst { it is TvGridCell.CineMixesHeader }
+            when {
+                cell == null -> if (at >= 0) { cells.removeAt(at); notifyItemRemoved(at) }
+                at >= 0 -> { cells[at] = cell; notifyItemChanged(at) }
+                else -> {
+                    val top = cells.indexOfFirst { it is TvGridCell.VideoRow && (it.id == "top" || it.id.startsWith("genre:")) }
+                    val pos = if (top >= 0) top else cells.size
+                    cells.add(pos, cell)
+                    notifyItemInserted(pos)
                 }
             }
         }

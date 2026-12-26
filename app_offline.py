@@ -29,7 +29,7 @@ from services.offline_template import (
     inject_offline_template as _inject_template,
 )
 from state import cleanup_inactive_users, cleanup_old_hls_sessions
-from utils import check_ffmpeg, resolve_port
+from utils import serve_waitress, check_ffmpeg, resolve_port
 import alexa_handlers
 from flask import make_response
 
@@ -120,15 +120,7 @@ def main(open_browser: bool = True):
 
     def _serve_http():
         try:
-            from waitress import serve
-            serve(
-                app,
-                host='0.0.0.0',
-                port=port,
-                threads=32,
-                channel_timeout=120,
-                send_bytes=65536,
-            )
+            serve_waitress(app, port)
             return
         except Exception as exc:
             print(f"Waitress no disponible ({exc}); usando servidor Flask integrado.")

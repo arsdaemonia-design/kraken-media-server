@@ -1,8 +1,7 @@
 sub init()
     m.focusAnchor = m.top.findNode("focusAnchor")
     m.video = m.top.findNode("video")
-    m.loadBg = m.top.findNode("loadBg")
-    m.loadLbl = m.top.findNode("loadLbl")
+    m.loadView = m.top.findNode("loadView")
 
     m.subLayer = m.top.findNode("subLayer")
     m.subBg = m.top.findNode("subBg")
@@ -95,6 +94,7 @@ sub init()
     m.menuActions = []
     m.menuIdx = 0
     m.menuScroll = 0
+    m.remoteSeekSec = -1
 end sub
 
 sub focusView()
@@ -136,6 +136,7 @@ sub onPlayTargetChanged()
     m.osdRow = 1
     m.osdIdx = 1
     m.pendingSeekSec = -1
+    m.remoteSeekSec = -1
     m.seekDeltaSec = 0
     m.seekTimer.control = "stop"
     m.osdSeekPreviewLbl.visible = false
@@ -181,12 +182,12 @@ sub requestStream(mediaId as integer, title as string, startSec as dynamic, audi
     m.seekDeltaSec = 0
     m.osdSeekPreviewLbl.visible = false
 
-    m.loadBg.visible = true
-    m.loadLbl.visible = true
+    m.loadView.failed = false
+    m.loadView.visible = true
     if customMsg <> ""
-        m.loadLbl.text = customMsg
+        m.loadView.text = customMsg
     else
-        m.loadLbl.text = "Preparando """ + title + """…"
+        m.loadView.text = "Preparando """ + title + """…"
     end if
 
     sharedSid = ""
@@ -367,8 +368,7 @@ sub onStreamReady(event as object)
         end if
         return
     end if
-    m.loadBg.visible = false
-    m.loadLbl.visible = false
+    m.loadView.visible = false
     hasPlayback = false
     if res <> invalid
         if boolVal(res.ok)
@@ -382,9 +382,9 @@ sub onStreamReady(event as object)
             if errTxt <> "" then err = errTxt
         end if
         print "[KrakenPlayer] onStreamReady FAIL: "; err
-        m.loadBg.visible = true
-        m.loadLbl.visible = true
-        m.loadLbl.text = err + " (presiona Atrás)"
+        m.loadView.failed = true
+        m.loadView.visible = true
+        m.loadView.text = err + " (presiona Atrás)"
         return
     end if
 
@@ -519,6 +519,10 @@ sub onVideoPosition()
 end sub
 
 sub onUiTick()
+    ' Salto pedido desde el teléfono mientras el video todavía cargaba.
+    if m.remoteSeekSec >= 0 and m.hasStartedPlaying and not m.streamLoading
+        remoteSeek(m.remoteSeekSec)
+    end if
     if not m.streamLoading
         p = intVal(m.video.position)
         if m.nativeSeekTo >= 0
@@ -902,8 +906,7 @@ sub onVideoState(event as object)
         end if
         m.hasStartedPlaying = true
         m.isPaused = false
-        m.loadBg.visible = false
-        m.loadLbl.visible = false
+        m.loadView.visible = false
         posNow = realPositionSec()
         if posNow > 0 then m.lastKnownPos = posNow
         updateOsdMeta()
@@ -934,13 +937,13 @@ sub onVideoState(event as object)
             wantForceHls = (keepAudio > 0 or m.manualAudioPicked or m.selectedQuality <> "original" or not boolVal(m.playback.direct))
             requestStream(intVal(m.playback.mediaId), asStr(m.playback.title), posSec, keepAudio, true, "", wantForceHls, m.selectedQuality)
         else
-            m.loadBg.visible = true
-            m.loadLbl.visible = true
+            m.loadView.failed = true
+            m.loadView.visible = true
             errDet = cleanText(m.video.errorMsg)
             if errDet <> ""
-                m.loadLbl.text = "Error de reproducción: " + errDet + " (Atrás)"
+                m.loadView.text = "Error de reproducción: " + errDet + " (Atrás)"
             else
-                m.loadLbl.text = "No se pudo reproducir este archivo en Roku (presiona Atrás)"
+                m.loadView.text = "No se pudo reproducir este archivo en Roku (presiona Atrás)"
             end if
         end if
     else if st = "finished"
@@ -1090,6 +1093,79 @@ sub onSeekGuard()
     target = m.nativeSeekTo
     m.nativeSeekTo = -1
     restartStreamAt(target)
+end sub
+
+' ---- control remoto desde el teléfono o la web
+sub onRemoteCmd()
+    c = m.top.remoteCmd
+    if c = invalid or m.closing then return
+    act = asStr(c.act)
+    if act = "stop"
+        closePlayer()
+        return
+    else if act = "seek"
+        remoteSeek(intVal(c.value))
+        return
+    end if
+    if m.playback = invalid then return
+    if act = "play"
+        if m.isPaused then togglePause()
+        showOsd()
+    else if act = "pause"
+        if not m.isPaused then togglePause()
+        showOsd()
+    else if act = "next"
+        if not roomLocked() then playNextEpisode(false)
+    else if act = "prev"
+        if roomLocked() then return
+        pv = invalid
+        for i = 1 to m.queue.Count() - 1
+            if m.curVideo <> invalid and intVal(m.queue[i].id) = intVal(m.curVideo.id) then pv = m.queue[i - 1]
+        end for
+        ' Como en un reproductor de música: pasado el principio, "anterior" vuelve a empezar.
+        if pv = invalid or realPositionSec() > 10
+            remoteSeek(0)
+        else
+            sendProgressNow(false)
+            m.top.playTarget = { video: pv, startSeconds: 0, audioIdx: m.selectedAudioIdx, quality: m.selectedQuality, queue: m.queue }
+            focusView()
+        end if
+    else if act = "mute"
+        m.video.mute = not m.video.mute
+    else if act = "audio"
+        if roomLocked() then return
+        idx = intVal(c.value)
+        if idx < 0 or idx >= arrCount(m.playback.audioTracks) then return
+        m.menuActions = [{ kind: "audio", index: idx, label: cleanText(m.playback.audioTracks[idx].title) }]
+        m.menuIdx = 0
+        confirmMenuSelection()
+    else if act = "sub"
+        idx = intVal(c.value)
+        pick = { kind: "sub", url: "", title: "" }
+        if idx >= 0
+            if idx >= arrCount(m.playback.subtitles) then return
+            pick.url = asStr(m.playback.subtitles[idx].url)
+            pick.title = cleanText(m.playback.subtitles[idx].title)
+        end if
+        m.menuActions = [pick]
+        m.menuIdx = 0
+        confirmMenuSelection()
+    end if
+end sub
+
+sub remoteSeek(target as integer)
+    if m.playback = invalid or m.streamLoading or not m.hasStartedPlaying
+        m.remoteSeekSec = target
+        return
+    end if
+    m.remoteSeekSec = -1
+    if roomLocked() then return
+    if target < 0 then target = 0
+    if m.knownDuration > 8 and target > m.knownDuration - 4 then target = m.knownDuration - 4
+    if Abs(realPositionSec() - target) < 2 then return
+    m.seekTimer.control = "stop"
+    m.pendingSeekSec = target
+    commitPendingSeek()
 end sub
 
 ' ---- mantener pulsado para avanzar o retroceder

@@ -211,6 +211,34 @@ def get_lan_ip():
         s.close()
 
 
+def serve_waitress(app, port, host='0.0.0.0'):
+    """
+    Arranca el servidor web (bloquea hasta que termina).
+    No usar send_bytes: retiene los avisos en vivo (/api/events) hasta juntar esos bytes y nunca
+    detecta que la pantalla se cerró, así que su hilo queda ocupado para siempre.
+    """
+    from waitress import serve
+    from state import SERVER_THREADS
+    try:
+        # macOS abre las apps con solo 256 archivos/conexiones permitidos.
+        import resource
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        wanted = 4096 if hard == resource.RLIM_INFINITY else min(4096, hard)
+        if soft < wanted:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (wanted, hard))
+    except (ImportError, ValueError, OSError):
+        pass
+    serve(
+        app,
+        host=host,
+        port=port,
+        threads=SERVER_THREADS,
+        channel_timeout=120,
+        connection_limit=400,  # por defecto son 100 y cada navegador abre varias
+        asyncore_use_poll=True,
+    )
+
+
 def resolve_port(preferred=7777, max_tries=10):
     """Devuelve un puerto libre empezando por `preferred`.
 

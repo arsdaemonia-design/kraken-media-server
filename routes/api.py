@@ -289,10 +289,61 @@ def _check_header_master_pin(candidate_pin):
 
 _KEEPAWAKE_STARTED = False
 _KEEPAWAKE_LOCK = threading.Lock()
+# Muchos gabinetes USB (Orico y similares) apagan el disco por su cuenta a los 3-10 minutos sin uso.
+_KEEPAWAKE_INTERVAL = 45
+
+
+class _SystemAwake:
+    """Evita que el equipo se duerma y que macOS frene a Kraken (App Nap) cuando su ventana está oculta."""
+
+    def __init__(self):
+        self._activity = None
+        self._helper = None
+        self.active = False
+        if sys.platform == 'darwin':
+            # Siempre: un servidor sin ventana visible debe seguir respondiendo a las TVs.
+            # 0x00EFFFFF = NSActivityUserInitiatedAllowingIdleSystemSleep
+            try:
+                from Foundation import NSProcessInfo
+                self._activity = NSProcessInfo.processInfo().beginActivityWithOptions_reason_(
+                    0x00EFFFFF, 'Kraken transmite a tus pantallas')
+            except Exception as e:
+                print(f"⚠️ No se pudo desactivar App Nap: {e}")
+
+    def set(self, wanted):
+        if sys.platform == 'darwin':
+            alive = bool(self._helper and self._helper.poll() is None)
+            if wanted and not alive:
+                # -i equipo, -m disco; -w: termina solo cuando Kraken se cierra, aunque sea de golpe.
+                self._helper = subprocess.Popen(
+                    ['/usr/bin/caffeinate', '-i', '-m', '-w', str(os.getpid())],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            elif not wanted and alive:
+                self._helper.terminate()
+                self._helper.wait(timeout=3)
+                self._helper = None
+        elif sys.platform == 'win32' and wanted != self.active:
+            import ctypes
+            # ES_CONTINUOUS | ES_SYSTEM_REQUIRED; vale mientras viva este hilo.
+            ctypes.windll.kernel32.SetThreadExecutionState(0x80000001 if wanted else 0x80000000)
+        self.active = wanted
+
+
+def _touch_disk(folder):
+    """Escribe unos bytes y espera a que lleguen al disco, no solo a la memoria."""
+    keep_file = os.path.join(folder, '.kraken_keepawake')
+    with open(keep_file, 'w', encoding='utf-8') as kf:
+        kf.write(f"{time.time():.0f}\n")
+        kf.flush()
+        try:
+            import fcntl
+            fcntl.fcntl(kf.fileno(), fcntl.F_FULLFSYNC)
+        except (ImportError, AttributeError, OSError):
+            os.fsync(kf.fileno())
 
 
 def start_disk_keepawake_worker():
-    """Hilo ligero que mantiene despiertos enclosures USB/Orico si el administrador activó el switch."""
+    """Con el interruptor activado, mantiene despiertos el equipo y el disco de la biblioteca."""
     global _KEEPAWAKE_STARTED
     import atexit
     with _KEEPAWAKE_LOCK:
@@ -311,26 +362,27 @@ def start_disk_keepawake_worker():
     atexit.register(_cleanup_keepawake_file)
 
     def _loop():
+        system = _SystemAwake()
+        last_error = None
         while True:
+            error = None
             try:
-                runtime = _load_runtime_config()
-                if runtime.get('keep_disk_awake'):
-                    target_dir = getattr(config, 'DOWNLOAD_FOLDER', '')
-                    if (
-                        target_dir
-                        and not config.is_unmounted_external_root(target_dir)
-                        and os.path.isdir(target_dir)
-                    ):
-                        keep_file = os.path.join(target_dir, '.kraken_keepawake')
-                        with open(keep_file, 'w', encoding='utf-8') as kf:
-                            kf.write(f"{time.time():.0f}\n")
-                            kf.flush()
-                            os.fsync(kf.fileno())
-            except OSError:
-                pass
-            except Exception:
-                pass
-            time.sleep(240)
+                wanted = bool(_load_runtime_config().get('keep_disk_awake'))
+                system.set(wanted)
+                target_dir = getattr(config, 'DOWNLOAD_FOLDER', '')
+                if (
+                    wanted
+                    and target_dir
+                    and not config.is_unmounted_external_root(target_dir)
+                    and os.path.isdir(target_dir)
+                ):
+                    _touch_disk(target_dir)
+            except Exception as e:
+                error = str(e)
+            if error and error != last_error:
+                print(f"⚠️ No se pudo mantener despierto el disco: {error}")
+            last_error = error
+            time.sleep(_KEEPAWAKE_INTERVAL)
 
     threading.Thread(target=_loop, daemon=True, name='kraken-disk-keepawake').start()
 
@@ -1358,29 +1410,23 @@ def stream_session_events():
             return jsonify({'ok': False, 'error': 'No autorizado para esta sesión'}), 403
 
     sub_q = state.subscribe_session_events(sid)
+    if sub_q is None:
+        return jsonify({'ok': False, 'error': 'Demasiadas pantallas con avisos en vivo'}), 503
 
     def _event_stream():
         try:
-            # Vaciar pendientes recientes que llegaron justo antes de abrir el EventSource
-            backlog = []
+            # Los pendientes se envían pero no se quitan de la cola: si esta conexión está caída,
+            # /status los entrega igual. El cliente descarta los repetidos por 'id'.
+            yield ": ok\n\n"
             now = time.time()
             with USERS_LOCK:
-                pending = PENDING_COMMANDS.pop(sid, [])
-                backlog = [cmd for cmd in pending if now - cmd.get('time', 0) < 30]
+                backlog = [cmd for cmd in PENDING_COMMANDS.get(sid, []) if now - cmd.get('time', 0) < 30]
             for cmd in backlog:
                 yield f"data: {json.dumps(cmd)}\n\n"
 
             while True:
                 try:
-                    cmd = sub_q.get(timeout=25)
-                    cmd_id = cmd.get('id')
-                    if cmd_id:
-                        with USERS_LOCK:
-                            cur_q = PENDING_COMMANDS.get(sid)
-                            if cur_q:
-                                PENDING_COMMANDS[sid] = [c for c in cur_q if c.get('id') != cmd_id]
-                                if not PENDING_COMMANDS[sid]:
-                                    PENDING_COMMANDS.pop(sid, None)
+                    cmd = sub_q.get(timeout=10)
                     yield f"data: {json.dumps(cmd)}\n\n"
                 except _queue.Empty:
                     yield ": keepalive\n\n"
@@ -1388,6 +1434,8 @@ def stream_session_events():
             state.unsubscribe_session_events(sid, sub_q)
 
     resp = Response(_event_stream(), mimetype='text/event-stream')
+    # También si la pantalla se fue antes de empezar a leer: ahí el generador no llega a su finally.
+    resp.call_on_close(lambda: state.unsubscribe_session_events(sid, sub_q))
     resp.headers['Cache-Control'] = 'no-cache, no-transform'
     resp.headers['X-Accel-Buffering'] = 'no'
     return resp

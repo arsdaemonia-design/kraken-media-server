@@ -1,5 +1,5 @@
 sub init()
-    for each id in ["focusAnchor", "homeGroup", "heroBackdropA", "heroBackdropB", "heroFadeInA", "heroFadeInB", "sectionDim", "heroGroup", "heroTitle", "heroMeta", "heroOverview", "heroPlayBg", "heroPlayIcon", "heroPlayLbl", "heroInfoBg", "heroInfoIcon", "heroInfoLbl", "heroWlBg", "heroWlLbl", "heroRandBg", "heroRandLbl", "sectionGroup", "gridTitleLbl", "gridInfoLbl", "filterClip", "filterTrack", "catalogGrid", "musicGrid", "emptyLbl", "homeRows", "navTrack", "navFocusLbl", "clockLbl", "loginView", "movieDetailView", "seriesDetailView", "searchView", "synapseView", "playerView", "musicPlayerView", "pickerModal", "pickerTitleLbl", "pickerSubLbl", "busyBg", "busyLbl", "radarTimer", "heroSpotTimer", "clockTimer"]
+    for each id in ["focusAnchor", "homeGroup", "heroBackdropA", "heroBackdropB", "heroFadeInA", "heroFadeInB", "sectionDim", "heroGroup", "heroTitle", "heroMeta", "heroOverview", "heroPlayBg", "heroPlayIcon", "heroPlayLbl", "heroInfoBg", "heroInfoIcon", "heroInfoLbl", "heroWlBg", "heroWlLbl", "heroRandBg", "heroRandLbl", "sectionGroup", "gridTitleLbl", "gridInfoLbl", "filterClip", "filterTrack", "catalogGrid", "musicGrid", "emptyLbl", "homeRows", "navTrack", "navFocusLbl", "clockLbl", "loginView", "movieDetailView", "seriesDetailView", "searchView", "synapseView", "playerView", "musicPlayerView", "pickerModal", "pickerTitleLbl", "pickerSubLbl", "busyView", "radarTimer", "heroSpotTimer", "clockTimer"]
         m[id] = m.top.findNode(id)
     end for
     m.pickerRows = []
@@ -405,12 +405,101 @@ sub sendRadarPing()
     task.control = "RUN"
 end sub
 
+' Con algo en pantalla el teléfono espera respuesta rápida; en los menús basta con menos.
+sub tuneRadar()
+    want = 4
+    if m.playerView.visible or m.musicPlayerView.visible or m.room <> invalid then want = 2
+    if m.radarTimer.duration <> want
+        m.radarTimer.duration = want
+        m.radarTimer.control = "start"
+    end if
+end sub
+
+' ---- órdenes del control remoto (teléfono o web)
+sub runRemoteCommands(cmds as object)
+    if arrCount(cmds) = 0 or m.loginView.visible then return
+    media = invalid
+    seekTo = -1
+    for each c in cmds
+        a = asStr(c.action)
+        print "[KrakenRemote] orden="; Left(a, 24)
+        if Left(a, 11) = "play_media_"
+            media = ParseJson(Mid(a, 12))
+            seekTo = -1
+        else if Left(a, 8) = "seek_to_"
+            seekTo = intVal(Mid(a, 9))
+            if media = invalid then sendToPlayer("seek", seekTo)
+        else if a = "toggle_shuffle"
+            sendToPlayer("shuffle", 0)
+        else if a = "toggle_loop"
+            sendToPlayer("loop", 0)
+        else if a = "toggle_mute"
+            sendToPlayer("mute", 0)
+        else if a = "play" or a = "pause" or a = "next" or a = "prev"
+            sendToPlayer(a, 0)
+        else if Left(a, 13) = "switch_audio_"
+            sendToPlayer("audio", intVal(Mid(a, 14)))
+        else if Left(a, 11) = "switch_sub_"
+            v = Mid(a, 12)
+            if v = "off" then sendToPlayer("sub", -1) else sendToPlayer("sub", intVal(v))
+        else if Left(a, 14) = "enqueue_media_"
+            q = ParseJson(Mid(a, 15))
+            if q <> invalid and intVal(q.id) > 0 and m.musicPlayerView.visible
+                m.musicPlayerView.remoteCmd = { act: "enqueue", track: remoteTrack(q) }
+            end if
+        else if Left(a, 17) = "admin_force_stop_"
+            media = invalid
+            sendToPlayer("stop", 0)
+        end if
+    end for
+    ' El teléfono manda el video y el minuto como dos órdenes: si llegan juntas, empieza ya ahí.
+    if media <> invalid then playRemoteMedia(media, seekTo)
+end sub
+
+sub sendToPlayer(act as string, value as integer)
+    if m.playerView.visible
+        m.playerView.remoteCmd = { act: act, value: value }
+    else if m.musicPlayerView.visible
+        m.musicPlayerView.remoteCmd = { act: act, value: value }
+    end if
+end sub
+
+function remoteTrack(j as object) as object
+    p = asStr(j.path)
+    mime = "audio/mpeg"
+    if LCase(Right(p, 5)) = ".flac" then mime = "audio/flac"
+    if LCase(Right(p, 4)) = ".m4a" or LCase(Right(p, 4)) = ".aac" then mime = "audio/mp4"
+    return { id: intVal(j.id), title: asStr(j.title), artist: asStr(j.artist), album: "", path: p, mime_type: mime, duration_seconds: intVal(j.duration), cover: "" }
+end function
+
+sub playRemoteMedia(j as object, startSec as integer)
+    isVideo = (LCase(asStr(j.type)) = "video")
+    if intVal(j.id) <= 0
+        openPicker("No se pudo abrir en la Roku", ["Entendido"], ["close"], "notice", "", "Solo se puede enviar contenido de tu biblioteca Kraken.")
+        return
+    end if
+    if startSec < 0 then startSec = 0
+    ' Se cierra lo que esté sonando para que no queden dos cosas a la vez.
+    if m.musicPlayerView.visible then m.musicPlayerView.remoteCmd = { act: "stop" }
+    if isVideo
+        startVideoPlayback({ video: { id: intVal(j.id), title: asStr(j.title), path: asStr(j.path), kind: "movie" }, startSeconds: startSec }, "home")
+    else
+        if m.playerView.visible then m.playerView.remoteCmd = { act: "stop" }
+        hideAllViews()
+        playMusicQueue([remoteTrack(j)], 0, "home")
+        if startSec > 0 then m.musicPlayerView.remoteCmd = { act: "seek", value: startSec }
+    end if
+    tuneRadar()
+end sub
+
 sub onRadarReply(res as object)
     if not m.radarLogged
         m.radarLogged = true
         print "[KrakenRadar] ping ok="; boolVal(res.ok); " code="; intVal(res.code); " sid="; m.radarSid
     end if
+    tuneRadar()
     if not boolVal(res.ok) or res.rooms = invalid then return
+    runRemoteCommands(res.cmds)
     m.rooms = []
     mine = invalid
     for each r in res.rooms
@@ -448,7 +537,7 @@ sub onRoomLeft()
     m.leaveTask = t
     t.control = "RUN"
     m.room = invalid
-    m.radarTimer.duration = 6
+    m.radarTimer.duration = 4
     m.radarTimer.control = "start"
 end sub
 
@@ -477,16 +566,15 @@ sub onMusicNowPlaying(event as object)
     sendRadarPing()
 end sub
 
-sub showBusy(msg as string)
-    m.busyBg.visible = true
-    m.busyLbl.visible = true
-    m.busyLbl.text = msg
+sub showBusy(msg as string, failed = false as boolean)
+    m.busyView.failed = failed
+    m.busyView.visible = true
+    m.busyView.text = msg
     m.focusAnchor.setFocus(true)
 end sub
 
 sub hideBusy()
-    m.busyBg.visible = false
-    m.busyLbl.visible = false
+    m.busyView.visible = false
 end sub
 
 ' ---------------------------------------------------------------- respuestas del servidor
@@ -520,7 +608,7 @@ sub onApiResponse(event as object)
                 showLogin()
             else
                 m.catalogFailed = true
-                showBusy("No se pudo conectar con " + m.serverUrl + " (" + cleanText(res.error) + "). Pulsa OK para reintentar.")
+                showBusy("No se pudo conectar con " + m.serverUrl + " (" + cleanText(res.error) + "). Pulsa OK para reintentar.", true)
             end if
             return
         end if
@@ -1452,8 +1540,7 @@ end function
 sub showLogin()
     m.radarTimer.control = "stop"
     m.pickerModal.visible = false
-    m.busyBg.visible = false
-    m.busyLbl.visible = false
+    m.busyView.visible = false
     m.homeGroup.visible = false
     m.loginView.serverUrl = m.serverUrl
     m.loginView.visible = true
@@ -1774,7 +1861,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
     if isAnyOverlayOpen() then return false
 
-    if m.busyBg.visible
+    if m.busyView.visible
         if key = "back" then return false
         if key = "OK" and m.catalogFailed then loadCatalogFirstPage()
         return true

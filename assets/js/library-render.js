@@ -479,7 +479,9 @@ function filterNetflixRows(category) {
 
             /**
              * `indexLibrarySearchFields(data)`
-             * Indexa campos normalizados de búsqueda (`_searchTitle`, `searchKey`, etc.) en el catálogo en memoria.
+             * Prepara lo imprescindible para mostrar la biblioteca y deja el índice de búsqueda
+             * (`_searchTitle`, `searchKey`, etc.) para ratos libres: hacerlo antes de dibujar
+             * congelaba el teléfono varios segundos. `finishLibraryIndex()` lo termina si alguien busca antes.
              */
             window.indexLibrarySearchFields = function (data) {
                 window.videoSearchEntityCache = new Map();
@@ -487,54 +489,78 @@ function filterNetflixRows(category) {
                 window.libByPathMap = byPath;
                 if (!data || !Array.isArray(data.files)) return;
                 data.files.forEach(f => {
-                    const normalizedPath = (f.path || '').replace(/\\/g, '/');
+                    f._normalizedPath = (f.path || '').replace(/\\/g, '/');
                     if (f.path) byPath.set(f.path, f);
-                    if (normalizedPath) byPath.set(normalizedPath, f);
-
-                    const title = f.title || '';
-                    const artist = f.artist || '';
-                    const album = f.album || '';
-                    const genre = f.genre || '';
-                    const folder = f.folder || '';
-                    const fullFolder = f.full_folder || '';
-                    const sig = `${f.id || 0}|${normalizedPath}|${title}|${artist}|${album}|${genre}|${f.tmdb_title || ''}|${f.tmdb_year || ''}|${f.tmdb_director || ''}|${f.tmdb_cast || ''}`;
-                    if (f._indexedSig === sig && typeof f.searchKey === 'string') {
-                        return;
-                    }
-                    f._indexedSig = sig;
-                    f._normalizedPath = normalizedPath;
-
-                    const pathParts = normalizedPath.split('/').filter(Boolean);
-                    const videoCategory = f.type === 'video' ? (pathParts[1] || '') : '';
-                    const videoShow = f.type === 'video' ? (pathParts[2] || '') : '';
-                    const videoSeason = f.type === 'video' ? (pathParts[3] || '') : '';
-                    const videoTokens = f.type === 'video'
-                        ? `${videoCategory} ${videoShow} ${videoSeason} ${normalizedPath} ${f.tmdb_title || ''} ${f.tmdb_title_original || ''} ${f.tmdb_title_en || ''} ${f.tmdb_alt_titles || ''} ${f.tmdb_director || ''} ${f.tmdb_cast || ''} ${f.tmdb_studio || ''} ${f.tmdb_collection_name || ''} ${f.tmdb_keywords || ''} ${f.tmdb_year || ''} ${f.video_resolution || ''}`
-                        : '';
-                    const rawFullText = `${title} ${artist} ${album} ${genre} ${folder} ${fullFolder} ${videoTokens}`;
-                    f._searchTitle = normalizeText(title);
-                    f._searchArtist = normalizeText(artist);
-                    f._searchAlbum = normalizeText(album);
-                    f._searchGenre = normalizeText(genre);
-                    f.searchKey = normalizeText(rawFullText);
-
-                    const pTitle = toPhoneticKey(title);
-                    const pArtist = toPhoneticKey(artist);
-                    const pAlbum = toPhoneticKey(album);
-                    const pGenre = toPhoneticKey(genre);
-                    const pKey = toPhoneticKey(rawFullText);
-                    f._phoneticTitle = pTitle;
-                    f._phoneticArtist = pArtist;
-                    f._phoneticAlbum = pAlbum;
-                    f._phoneticGenre = pGenre;
-                    f._phoneticKey = pKey;
-                    f._compactTitle = pTitle.replace(/\s+/g, '');
-                    f._compactArtist = pArtist.replace(/\s+/g, '');
-                    f._compactAlbum = pAlbum.replace(/\s+/g, '');
-                    f._compactKey = pKey.replace(/\s+/g, '');
-                    f._phoneticSourceLen = f.searchKey.length;
+                    if (f._normalizedPath) byPath.set(f._normalizedPath, f);
                 });
+
+                const job = { files: data.files, next: 0 };
+                window._krkIndexJob = job;
+                const step = () => {
+                    if (window._krkIndexJob !== job) return;
+                    const until = performance.now() + 8;
+                    while (job.next < job.files.length && performance.now() < until) {
+                        const end = Math.min(job.next + 40, job.files.length);
+                        while (job.next < end) _indexSearchFields(job.files[job.next++]);
+                    }
+                    if (job.next >= job.files.length) window._krkIndexJob = null;
+                    else setTimeout(step, 12);
+                };
+                setTimeout(step, 400);
             };
+
+            /** Termina de golpe el índice pendiente. Se llama al buscar. */
+            window.finishLibraryIndex = function () {
+                const job = window._krkIndexJob;
+                if (!job) return;
+                window._krkIndexJob = null;
+                while (job.next < job.files.length) _indexSearchFields(job.files[job.next++]);
+            };
+
+            function _indexSearchFields(f) {
+                const normalizedPath = f._normalizedPath;
+                const title = f.title || '';
+                const artist = f.artist || '';
+                const album = f.album || '';
+                const genre = f.genre || '';
+                const folder = f.folder || '';
+                const fullFolder = f.full_folder || '';
+                const sig = `${f.id || 0}|${normalizedPath}|${title}|${artist}|${album}|${genre}|${f.tmdb_title || ''}|${f.tmdb_year || ''}|${f.tmdb_director || ''}|${f.tmdb_cast || ''}`;
+                if (f._indexedSig === sig && typeof f.searchKey === 'string') {
+                    return;
+                }
+                f._indexedSig = sig;
+
+                const pathParts = normalizedPath.split('/').filter(Boolean);
+                const videoCategory = f.type === 'video' ? (pathParts[1] || '') : '';
+                const videoShow = f.type === 'video' ? (pathParts[2] || '') : '';
+                const videoSeason = f.type === 'video' ? (pathParts[3] || '') : '';
+                const videoTokens = f.type === 'video'
+                    ? `${videoCategory} ${videoShow} ${videoSeason} ${normalizedPath} ${f.tmdb_title || ''} ${f.tmdb_title_original || ''} ${f.tmdb_title_en || ''} ${f.tmdb_alt_titles || ''} ${f.tmdb_director || ''} ${f.tmdb_cast || ''} ${f.tmdb_studio || ''} ${f.tmdb_collection_name || ''} ${f.tmdb_keywords || ''} ${f.tmdb_year || ''} ${f.video_resolution || ''}`
+                    : '';
+                const rawFullText = `${title} ${artist} ${album} ${genre} ${folder} ${fullFolder} ${videoTokens}`;
+                f._searchTitle = normalizeText(title);
+                f._searchArtist = normalizeText(artist);
+                f._searchAlbum = normalizeText(album);
+                f._searchGenre = normalizeText(genre);
+                f.searchKey = normalizeText(rawFullText);
+
+                const pTitle = toPhoneticKey(title);
+                const pArtist = toPhoneticKey(artist);
+                const pAlbum = toPhoneticKey(album);
+                const pGenre = toPhoneticKey(genre);
+                const pKey = toPhoneticKey(rawFullText);
+                f._phoneticTitle = pTitle;
+                f._phoneticArtist = pArtist;
+                f._phoneticAlbum = pAlbum;
+                f._phoneticGenre = pGenre;
+                f._phoneticKey = pKey;
+                f._compactTitle = pTitle.replace(/\s+/g, '');
+                f._compactArtist = pArtist.replace(/\s+/g, '');
+                f._compactAlbum = pAlbum.replace(/\s+/g, '');
+                f._compactKey = pKey.replace(/\s+/g, '');
+                f._phoneticSourceLen = f.searchKey.length;
+            }
 
             /**
              * `cargarLib()`
@@ -547,7 +573,7 @@ function filterNetflixRows(category) {
                 if (window.libData && libEl.children.length > 0 && !document.getElementById('krk-lib-loading-state')) return;
                 libEl.innerHTML = `
                     <div id="krk-lib-loading-state" class="col-span-full w-full min-h-[55vh] flex flex-col items-center justify-center text-center px-6 py-12 gap-4">
-                        <div class="w-12 h-12 rounded-full border-4 border-emerald-500/20 border-t-emerald-400 animate-spin"></div>
+                        <div class="relative w-64 h-36 rounded-2xl overflow-hidden"><div class="krk-sea !h-full" data-tentacles="3"></div></div>
                         <div class="space-y-1.5 max-w-sm">
                             <h3 class="text-base sm:text-lg font-bold text-white">${isSlow ? 'Está tardando más de lo normal' : 'Cargando tu biblioteca...'}</h3>
                             <p class="text-xs sm:text-sm text-zinc-400">${isSlow ? 'Tu conexión móvil o el servidor está tardando en responder. Puedes reintentar o recargar la página.' : 'Sincronizando música, películas, series y carátulas...'}</p>
@@ -563,6 +589,7 @@ function filterNetflixRows(category) {
                         </div>` : ''}
                     </div>
                 `;
+                window.krkTentacles?.(libEl);
             }
 
             async function cargarLib(forceFresh = false) {
@@ -1318,6 +1345,7 @@ function filterNetflixRows(category) {
                     for (let i = 0; i < baseCandidates.length; i++) baseCandidates[i]._searchScore = 0;
                     filtered = baseCandidates;
                 } else {
+                    window.finishLibraryIndex();
                     filtered = [];
                     const matchedSet = new Set();
                     let exactHitCount = 0;

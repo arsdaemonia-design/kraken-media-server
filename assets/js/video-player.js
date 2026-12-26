@@ -9,7 +9,22 @@
              * `playVideoMode(file)`
              * Inicializa el reproductor de video (ArtPlayer + HLS / DirectPlay), tokens de stream, subtítulos y Chromecast.
              */
+            // Cada apertura o cierre cambia este número: una respuesta que llega tarde ya no abre nada.
+            let _videoOpenSeq = 0;
+            function _startVideoLoaderText(seq) {
+                const text = document.getElementById('video-load-text');
+                const pct = document.getElementById('video-load-percent');
+                const circle = document.getElementById('video-load-progress');
+                if (pct) pct.innerText = '';
+                if (circle) circle.style.strokeDashoffset = '264';
+                if (!text) return;
+                text.innerText = 'Preparando el video…';
+                [[6000, 'El servidor está convirtiendo el video…'], [16000, 'Sigue trabajando. Los archivos grandes tardan un poco más…']]
+                    .forEach(([ms, msg]) => setTimeout(() => { if (seq === _videoOpenSeq) text.innerText = msg; }, ms));
+            }
+
             async function playVideoMode(file) {
+                const openSeq = ++_videoOpenSeq;
                 if (window.currentVideoFile && typeof window.flushVideoProgressNow === 'function') {
                     window.flushVideoProgressNow({ keepalive: true });
                 }
@@ -91,6 +106,7 @@
                 const loader = document.getElementById('video-loader');
                 if (loader) {
                     loader.classList.remove('hidden', 'opacity-0');
+                    _startVideoLoaderText(openSeq);
                 }
 
                 // Título y meta
@@ -112,10 +128,11 @@
                 // Preparar container para ArtPlayer
                 if (screenEl) {
                     screenEl.innerHTML = `
-                        <button id="krk-video-back-btn" onclick="exitVideoMode()" class="absolute top-4 left-4 z-[9999] bg-black/50 hover:bg-black/80 text-white rounded-full w-10 h-10 flex items-center justify-center transition-all duration-300 backdrop-blur border border-white/10 shadow-lg group">
+                        <button id="krk-video-back-btn" type="button" onclick="exitVideoMode()" aria-label="Volver" title="Volver" class="absolute z-[9999] bg-black/60 hover:bg-black/85 text-white rounded-full h-11 px-4 gap-2 text-sm font-bold flex items-center justify-center transition-all duration-300 backdrop-blur border border-white/10 shadow-lg group">
                             <i class="fa-solid fa-arrow-left transition-transform group-hover:-translate-x-1"></i>
+                            <span>Volver</span>
                         </button>
-                        <div id="krk-video-top-right-controls" class="absolute top-4 right-4 z-[9999] flex items-center gap-2.5 transition-all duration-300">
+                        <div id="krk-video-top-right-controls" class="absolute z-[9999] flex items-center gap-2.5 transition-all duration-300">
                             <button id="krk-watch-party-chat-btn" onclick="if(typeof toggleWatchPartyChat==='function') toggleWatchPartyChat();" class="bg-black/80 hover:bg-black/95 text-emerald-300 hover:text-emerald-200 rounded-full px-4 py-2.5 ${window.KRAKEN_SYNC_WATCH_PARTY ? 'flex' : 'hidden'} items-center gap-2.5 transition-all duration-300 backdrop-blur border border-emerald-500/40 shadow-xl text-xs sm:text-sm font-bold" title="Chat de Watch Party">
                                 <i class="fa-solid fa-comments text-emerald-400 text-sm"></i>
                                 <span>Chat</span>
@@ -154,6 +171,7 @@
                     body: JSON.stringify({ id: file.id, path: file.path, session_id: sharedHlsSidOnStart || sid, caller_sid: sid })
                 });
                 const tokenData = await tokenRes.json();
+                if (openSeq !== _videoOpenSeq) return;
 
                 if (!tokenData.token) {
                     showToast("Error de Token: " + (tokenData.error || "No autorizado"), "error");
@@ -237,6 +255,14 @@
                     .then(r => r.json())
                     .then(data => {
                         console.log("HLS API response:", data);
+                        if (openSeq !== _videoOpenSeq) {
+                            // Se salió mientras cargaba: el servidor no debe seguir convirtiendo para nadie.
+                            // Si ya hay otro video abierto no se detiene: comparten el identificador de sesión.
+                            if (!window.currentVideoFile && data.session_id && !data.shared_stream && !sharedHlsSidOnStart) {
+                                fetch(`/api/hls/stop?sid=${encodeURIComponent(data.session_id)}&caller_sid=${encodeURIComponent(sid)}`, { method: 'POST' }).catch(() => {});
+                            }
+                            return;
+                        }
 
                         if (data.error) {
                             showToast("Error HLS: " + data.error, "error");
@@ -976,6 +1002,8 @@
                                 const backBtn = document.getElementById('krk-video-back-btn');
                                 const topControls = document.getElementById('krk-video-top-right-controls');
                                 const quickEmojis = document.getElementById('krk-watch-party-quick-emojis');
+                                // A pantalla completa solo se ve lo que está dentro del reproductor.
+                                if (backBtn) playerEl.appendChild(backBtn);
                                 let _artControlsTimeout = null;
                                 let _lastTouchTime = 0;
                                 const ART_CONTROLS_DURATION = 3000;
@@ -994,7 +1022,7 @@
                                     }
                                     playerEl.classList.remove('art-control-show', 'art-hover');
                                     playerEl.classList.add('art-hide-cursor');
-                                    if (backBtn) {
+                                    if (backBtn && art.playing) {
                                         backBtn.classList.add('opacity-0', 'pointer-events-none');
                                     }
                                     if (topControls && !isChatDrawerOpen()) {
@@ -1046,11 +1074,15 @@
                                         if (_artControlsTimeout) clearTimeout(_artControlsTimeout);
                                         playerEl.classList.remove('art-control-show', 'art-hover');
                                         playerEl.classList.add('art-hide-cursor');
-                                        if (backBtn) backBtn.classList.add('opacity-0', 'pointer-events-none');
+                                        if (backBtn && art.playing) backBtn.classList.add('opacity-0', 'pointer-events-none');
                                         if (topControls && !isChatDrawerOpen()) topControls.classList.add('opacity-0', 'pointer-events-none');
                                         if (quickEmojis) quickEmojis.classList.add('opacity-0', 'pointer-events-none');
                                     }
                                 });
+
+                                // En pausa el botón de volver se queda a la vista.
+                                art.on('pause', () => { if (backBtn) backBtn.classList.remove('opacity-0', 'pointer-events-none'); });
+                                art.on('play', () => scheduleAutoHide(ART_CONTROLS_DURATION));
 
                                 // Al entrar/salir de fullscreen, limpiar isHover pegado y ocultar rápido
                                 art.on('fullscreen', () => {
@@ -1998,6 +2030,7 @@ art.on('ended', () => {
                     })
                     .catch(err => {
                         console.error("Error con HLS:", err);
+                        if (openSeq !== _videoOpenSeq) return;
                         showFallbackPlayer(screenEl, videoPath, file);
                     });
 
@@ -2542,6 +2575,7 @@ art.on('ended', () => {
              * Cierra el reproductor de video, guarda el progreso de visualización y libera la sesión HLS en el servidor.
              */
             function exitVideoMode() {
+                _videoOpenSeq++;
                 if (typeof flushVideoProgressNow === 'function') {
                     flushVideoProgressNow({ keepalive: true });
                 }

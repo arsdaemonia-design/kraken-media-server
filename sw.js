@@ -6,7 +6,7 @@
  * ============================================================================
  */
 const _SW_PARAMS = new URL(self.location.href).searchParams;
-const VERSION = _SW_PARAMS.get('v') || '5.0.2.44.20';
+const VERSION = _SW_PARAMS.get('v') || '5.0.2.44.21';
 const OFFLINE_MEDIA_CACHE = 'kraken-offline-media-v1';
 const APP_CACHE = `kraken-app-${VERSION}`;
 const THUMBS_CACHE = 'kraken-thumbs-v2';

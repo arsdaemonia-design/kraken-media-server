@@ -895,6 +895,96 @@
             opacity: 0.9;
         }
 
+        /* ── Tentáculos de las pantallas de carga ──
+           Cada tramo va dentro del anterior y solo se gira: lo anima el compositor
+           del navegador, así que no se congela mientras se procesa la biblioteca. */
+        .krk-sea {
+            position: absolute;
+            inset: auto 0 0 0;
+            height: 44%;
+            overflow: hidden;
+            pointer-events: none;
+            opacity: 0;
+            animation: krk-sea-in .7s ease-out .12s forwards;
+        }
+
+        .krk-sea::after {
+            content: '';
+            position: absolute;
+            inset: auto 0 0 0;
+            height: 45%;
+            background: linear-gradient(to top, #050505 8%, transparent);
+        }
+
+        .krk-tent {
+            position: absolute;
+            bottom: -2.2rem;
+            width: var(--w, 3.4rem);
+            height: var(--w, 3.4rem);
+        }
+
+        .krk-tent i {
+            position: absolute;
+            left: 5.5%;
+            bottom: 47%;
+            width: 89%;
+            height: 93%;
+            border-radius: 50% / 34%;
+            background: linear-gradient(90deg, #0e1114 4%, #171b1f 34%, #22272c 66%, #2f363c 96%);
+            transform-origin: 50% 78%;
+            transform: rotate(var(--m, 3deg));
+            animation: krk-tent-wave var(--t, 3.4s) ease-in-out var(--d, 0s) infinite alternate;
+        }
+
+        .krk-tent > i {
+            left: 0;
+            bottom: 0;
+            width: 100%;
+        }
+
+        .krk-tent i::after {
+            content: '';
+            position: absolute;
+            left: 9%;
+            top: 14%;
+            width: 33%;
+            height: 33%;
+            border-radius: 50%;
+            background: #090b0d;
+            box-shadow: inset 0 0 0 .13em #343b42;
+            font-size: calc(var(--w, 3.4rem) * .42);
+        }
+
+        .krk-tent.back { opacity: .55; }
+
+        @keyframes krk-tent-wave {
+            from { transform: rotate(var(--a, -8deg)); }
+            to { transform: rotate(var(--b, 12deg)); }
+        }
+
+        @keyframes krk-sea-in {
+            from { opacity: 0; transform: translateY(30%); }
+            to { opacity: 1; transform: none; }
+        }
+
+        @keyframes loading-bar {
+            from { transform: translateX(-100%); }
+            to { transform: translateX(100%); }
+        }
+
+        /* Botones del reproductor fuera de la muesca y de la barra de estado */
+        .art-video-player .art-notice { padding-top: calc(4rem + env(safe-area-inset-top, 0px)); }
+
+        .krk-back-pos,
+        #krk-video-back-btn,
+        #krk-video-top-right-controls {
+            top: max(1rem, env(safe-area-inset-top, 0px));
+        }
+
+        .krk-back-pos,
+        #krk-video-back-btn { left: max(1rem, env(safe-area-inset-left, 0px)); }
+        #krk-video-top-right-controls { right: max(1rem, env(safe-area-inset-right, 0px)); }
+
         .krk-spin {
             animation: spin 1s linear infinite;
             transform-origin: 50% 50%;

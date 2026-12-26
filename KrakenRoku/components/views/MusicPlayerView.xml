@@ -6,6 +6,7 @@
         <field id="playQueue" type="assocarray" alwaysNotify="true" onChange="onQueueChanged" />
         <field id="closeRequested" type="boolean" alwaysNotify="true" />
         <field id="nowPlaying" type="assocarray" />
+        <field id="remoteCmd" type="assocarray" alwaysNotify="true" onChange="onRemoteCmd" />
         <function name="focusView" />
     </interface>
     <script type="text/brightscript" uri="pkg:/source/utils.brs" />

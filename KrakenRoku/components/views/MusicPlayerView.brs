@@ -390,6 +390,37 @@ sub togglePause()
     updateButtons()
 end sub
 
+' Control remoto desde el teléfono o la web
+sub onRemoteCmd()
+    c = m.top.remoteCmd
+    if c = invalid or m.tracks.Count() = 0 then return
+    act = asStr(c.act)
+    if act = "stop"
+        stopAndClose()
+    else if act = "play"
+        if m.isPaused then togglePause()
+    else if act = "pause"
+        if not m.isPaused then togglePause()
+    else if act = "next"
+        playIndex(m.curIdx + 1)
+    else if act = "prev"
+        if intVal(m.audio.position) > 3 then playIndex(m.curIdx) else playIndex(m.curIdx - 1)
+    else if act = "seek"
+        m.audio.seek = intVal(c.value)
+    else if act = "shuffle"
+        toggleShuffle()
+        updateUpNext()
+        updateButtons()
+    else if act = "loop"
+        m.repeatAll = not m.repeatAll
+        updateUpNext()
+        updateButtons()
+    else if act = "enqueue" and c.track <> invalid
+        m.tracks.Push(c.track)
+        updateUpNext()
+    end if
+end sub
+
 sub stopAndClose()
     m.tickTimer.control = "stop"
     m.audio.control = "stop"

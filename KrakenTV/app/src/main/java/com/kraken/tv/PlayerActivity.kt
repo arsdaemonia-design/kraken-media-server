@@ -580,6 +580,8 @@ class PlayerActivity : AppCompatActivity(), RadarCommandListener {
             .setReadTimeoutMs(30_000)
         val sourceFactory = DefaultMediaSourceFactory(this).setDataSourceFactory(dataSource)
         val renderers = DefaultRenderersFactory(this).setEnableDecoderFallback(false)
+        val loading = findViewById<TentacleLoadingView>(R.id.player_loading)
+        if (!isAudio) loading.show("Preparando el video…", "El servidor está convirtiendo el video. Puede tardar un poco…")
         player = ExoPlayer.Builder(this, renderers).setMediaSourceFactory(sourceFactory).setLoadControl(loadControl)
             .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build().also { p ->
                 playerView.player = p
@@ -599,6 +601,8 @@ class PlayerActivity : AppCompatActivity(), RadarCommandListener {
                     override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                         if (!isAudio && reason == Player.DISCONTINUITY_REASON_SEEK) sendRoomSync("seek")
                     }
+
+                    override fun onRenderedFirstFrame() = loading.hide()
 
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (playbackState == Player.STATE_READY) audioFailures = 0
@@ -665,6 +669,7 @@ class PlayerActivity : AppCompatActivity(), RadarCommandListener {
                             return
                         }
                         runOnUiThread {
+                            loading.hide()
                             if (!isAudio) {
                                 ToastMessage.show(this@PlayerActivity, "No se pudo reproducir este video")
                             } else if (++audioFailures < 3 && PlayerQueue.hasNext()) {

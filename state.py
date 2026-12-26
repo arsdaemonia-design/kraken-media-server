@@ -57,6 +57,11 @@ TOKEN_BLACKLIST = set()  # JTI blacklist para logout seguro
 _TOKEN_BLACKLIST_ORDER = deque()
 _MAX_TOKEN_BLACKLIST = 10000
 REVOKED_USERS = {}  # email_lower -> timestamp de revocación/eliminación
+# Cada pantalla con avisos en vivo ocupa un hilo del servidor mientras está abierta.
+# El tope deja siempre hilos libres para el resto; las que no caben usan la consulta a /status.
+SERVER_THREADS = 64
+MAX_EVENT_STREAMS = 40
+
 USERS_LOCK = threading.Lock()
 BLACKLIST_LOCK = threading.Lock()
 HLS_LOCK = threading.RLock()
@@ -117,9 +122,11 @@ def enqueue_session_command(target_sid, command, dedup_tail_action=None):
 
 
 def subscribe_session_events(session_id):
-    """Registra una cola SSE para recibir comandos en tiempo real."""
+    """Registra una cola SSE para recibir comandos en tiempo real. None si ya hay demasiadas pantallas."""
     sub_q = queue.Queue(maxsize=100)
     with USERS_LOCK:
+        if sum(len(subs) for subs in EVENT_SUBSCRIBERS.values()) >= MAX_EVENT_STREAMS:
+            return None
         EVENT_SUBSCRIBERS.setdefault(session_id, set()).add(sub_q)
     return sub_q
 

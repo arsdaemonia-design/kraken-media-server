@@ -47,6 +47,14 @@
         <item name="android:navigationBarColor">@color/kraken_bg</item>
     </style>
 
+    <!-- Arranque: logo en vez de pantalla negra -->
+    <style name="Theme.Kraken.Leanback.Start">
+        <item name="android:windowBackground">@drawable/bg_start</item>
+    </style>
+    <style name="Theme.Kraken.Mobile.Start">
+        <item name="android:windowBackground">@drawable/bg_start</item>
+    </style>
+
     <style name="Kraken.PillButton" parent="">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>

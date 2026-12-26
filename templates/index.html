@@ -10,22 +10,22 @@
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#10b981">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <script>window.APP_VERSION = "5.0.2"; window.OFFLINE_VERSION = "5.0.2.44.20"; window.OFFLINE_LIMIT = 500; window.GITHUB_REPO = "arsdaemonia-design/kraken-media-server";</script>
+    <script>window.APP_VERSION = "5.0.2"; window.OFFLINE_VERSION = "5.0.2.44.21"; window.OFFLINE_LIMIT = 500; window.GITHUB_REPO = "arsdaemonia-design/kraken-media-server";</script>
     <script src="/assets/tailwind.min.js"></script>
     <!-- Chromecast: SDK + Plugin (el plugin maneja la inicialización) -->
     <script>window.__krakenCastReady = false;</script>
     <script async defer src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
     <script src="/assets/artplayer-plugin-chromecast.js"></script>
     <!-- Inicialización de Google Cast y configuración de Tailwind -->
-    <script src="/assets/js/head-config.js?v=5.0.2.44.20"></script>
+    <script src="/assets/js/head-config.js?v=5.0.2.44.21"></script>
     <link rel="stylesheet" href="/assets/fontawesome.min.css">
-    <link rel="stylesheet" href="/assets/css/kraken.css?v=5.0.2.44.20">
-    <link rel="stylesheet" href="/assets/css/seasonal.css?v=5.0.2.44.20">
+    <link rel="stylesheet" href="/assets/css/kraken.css?v=5.0.2.44.21">
+    <link rel="stylesheet" href="/assets/css/seasonal.css?v=5.0.2.44.21">
     <!-- Modo TV Lite y Sistema de Autenticación JWT -->
     <script src="/assets/qrcode.min.js"></script>
-    <script src="/assets/js/tv-lite.js?v=5.0.2.44.20"></script>
-    <script src="/assets/js/auth.js?v=5.0.2.44.20"></script>
-    <script src="/assets/js/seasonal.js?v=5.0.2.44.20" defer></script>
+    <script src="/assets/js/tv-lite.js?v=5.0.2.44.21"></script>
+    <script src="/assets/js/auth.js?v=5.0.2.44.21"></script>
+    <script src="/assets/js/seasonal.js?v=5.0.2.44.21" defer></script>
 </head>
 
 <body
@@ -246,16 +246,45 @@
 
     <div id="top-spacer" class="h-0 transition-all duration-300"></div>
 
-    <div id="loader" class="fixed inset-0 z-[100000] bg-[#050505] flex flex-col items-center justify-center gap-7 px-6">
+    <div id="loader" class="fixed inset-0 z-[100000] bg-[#050505] flex flex-col items-center justify-center gap-7 px-6 pb-[18vh] overflow-hidden">
+        <div class="krk-sea" data-tentacles="5"></div>
+        <script>
+            // Dibuja los tentáculos en los contenedores .krk-sea que aún estén vacíos.
+            window.krkTentacles = function (root) {
+                (root || document).querySelectorAll('.krk-sea:empty').forEach(function (sea) {
+                    var count = Number(sea.dataset.tentacles) || 3, big = count > 3;
+                    for (var n = 0; n < count; n++) {
+                        var t = document.createElement('div'), side = n < count / 2 ? 1 : -1, parent = t;
+                        var middle = Math.abs(n - (count - 1) / 2) < 1;
+                        t.className = 'krk-tent' + (n % 2 ? ' back' : '');
+                        t.style.left = (count > 1 ? 4 + n * (82 / (count - 1)) : 44) + '%';
+                        t.style.setProperty('--w', big ? (n % 2 ? 'min(2.7rem, 9vw)' : 'min(3.8rem, 12.5vw)') : '1.5rem');
+                        t.style.setProperty('--t', (2.9 + (n * 0.37) % 1.1) + 's');
+                        for (var k = 0; k < (middle ? 13 : 16); k++) {
+                            var seg = document.createElement('i'), bend = side * (middle ? 1 + k * 0.7 : 0.6 + k * 1.15), swing = 2.5 + k * 0.6;
+                            seg.style.setProperty('--a', (bend - swing) + 'deg');
+                            seg.style.setProperty('--b', (bend + swing) + 'deg');
+                            seg.style.setProperty('--m', bend + 'deg');
+                            seg.style.setProperty('--d', (-6 + k * 0.17 - n * 0.7) + 's');
+                            parent.appendChild(seg);
+                            parent = seg;
+                        }
+                        sea.appendChild(t);
+                    }
+                });
+            };
+            window.krkTentacles();
+            document.addEventListener('DOMContentLoaded', function () { window.krkTentacles(); });
+        </script>
         <div class="relative">
             <img src="/assets/kraken-512.png?v=5.0.2.35" class="w-40 h-40 sm:w-48 sm:h-48 object-contain drop-shadow-[0_0_24px_rgba(16,185,129,0.35)] select-none pointer-events-none" alt="Kraken">
             <div class="absolute -bottom-4 left-1/2 -translate-x-1/2 w-32 h-1 bg-emerald-500/20 rounded-full overflow-hidden">
                 <div class="h-full bg-emerald-500 animate-[loading-bar_2s_infinite_ease-in-out]"></div>
             </div>
         </div>
-        <div class="text-center max-w-sm">
+        <div class="relative text-center max-w-sm">
             <h1 class="text-3xl sm:text-4xl font-bold text-white tracking-tighter mb-1">KRAKEN</h1>
-            <p class="text-emerald-500/80 text-[10px] font-mono uppercase tracking-[0.35em]" id="loader-text">Iniciando Protocolo Deep...</p>
+            <p class="text-emerald-500/80 text-[10px] font-mono uppercase tracking-[0.35em]" id="loader-text" role="status">Despertando al Kraken…</p>
             <div id="loader-slow-actions" class="hidden mt-5 space-y-2.5">
                 <p class="text-xs text-zinc-400">Está tardando más de lo normal en tu red...</p>
                 <div class="flex flex-wrap items-center justify-center gap-2">
@@ -915,7 +944,11 @@
 
                     <!-- LOADER -->
                     <div id="video-loader"
-                        class="absolute inset-0 bg-black flex flex-col items-center justify-center z-50 transition-opacity duration-300">
+                        class="absolute inset-0 bg-[#050505] flex flex-col items-center justify-center z-50 transition-opacity duration-300 overflow-hidden">
+                        <div class="krk-sea" data-tentacles="4"></div>
+                        <button type="button" onclick="exitVideoMode()" class="krk-back-pos absolute z-10 bg-black/60 hover:bg-black/85 text-white rounded-full h-11 px-4 gap-2 text-sm font-bold flex items-center justify-center border border-white/10">
+                            <i class="fa-solid fa-arrow-left"></i><span>Volver</span>
+                        </button>
                         <div class="w-24 h-24 relative">
                             <svg class="absolute inset-0 w-full h-full -rotate-90" viewBox="0 0 100 100">
                                 <circle cx="50" cy="50" r="42" fill="none" stroke="rgba(16, 185, 129, 0.15)"
@@ -929,8 +962,9 @@
                                     stroke-linecap="round" stroke-dasharray="70 195" />
                             </svg>
                         </div>
+                        <p id="video-load-text" role="status" class="relative text-white text-sm font-semibold mt-5 px-6 text-center">Preparando el video…</p>
                         <p id="video-load-percent"
-                            class="text-emerald-300 text-sm font-mono mt-5 font-bold tracking-widest">0%</p>
+                            class="relative text-emerald-300 text-sm font-mono mt-1.5 font-bold tracking-widest min-h-[1.25rem]"></p>
                     </div>
 
                     <!-- VIDEO PRINCIPAL -->
@@ -1472,8 +1506,8 @@
             <div class="w-full max-w-md flex flex-col items-center">
 
                 <!-- Botón cerrar (arriba) -->
-                <button onclick="closeFullScreenPlayer()"
-                    class="fixed md:absolute top-4 md:top-6 right-4 md:right-6 z-[10000] w-10 h-10 bg-black/50 backdrop-blur rounded-full flex items-center justify-center text-white hover:bg-black/70 transition">
+                <button onclick="closeFullScreenPlayer()" aria-label="Volver" title="Volver"
+                    class="fixed md:absolute top-[max(1rem,env(safe-area-inset-top))] md:top-6 right-4 md:right-6 z-[10000] w-10 h-10 bg-black/50 backdrop-blur rounded-full flex items-center justify-center text-white hover:bg-black/70 transition">
                     <i class="fa-solid fa-chevron-down"></i>
                 </button>
 
@@ -1905,36 +1939,36 @@
         <!-- 1. Dependencias externas de video y componente Hero -->
         <script src="/assets/hls.min.js"></script>
         <script src="/assets/artplayer.js"></script>
-        <script src="/assets/js/hero_series.js?v=5.0.2.44.20"></script>
+        <script src="/assets/js/hero_series.js?v=5.0.2.44.21"></script>
 
         <!-- 2. Estado global centralizado y utilidades base -->
-        <script src="/assets/js/state.js?v=5.0.2.44.20"></script>
+        <script src="/assets/js/state.js?v=5.0.2.44.21"></script>
 
         <!-- 3. Catálogo, vistas y administración -->
-        <script src="/assets/js/video-synapse.js?v=5.0.2.44.20"></script>
-        <script src="/assets/js/video-catalog.js?v=5.0.2.44.20"></script>
-        <script src="/assets/js/admin-settings.js?v=5.0.2.44.20"></script>
-        <script src="/assets/js/playlists-batch.js?v=5.0.2.44.20"></script>
-        <script src="/assets/js/tag-editor.js?v=5.0.2.44.20"></script>
+        <script src="/assets/js/video-synapse.js?v=5.0.2.44.21"></script>
+        <script src="/assets/js/video-catalog.js?v=5.0.2.44.21"></script>
+        <script src="/assets/js/admin-settings.js?v=5.0.2.44.21"></script>
+        <script src="/assets/js/playlists-batch.js?v=5.0.2.44.21"></script>
+        <script src="/assets/js/tag-editor.js?v=5.0.2.44.21"></script>
 
         <!-- 4. Motores de reproducción (Audio, Podcasts RSS, Video HLS y Renderizador de Biblioteca) -->
-        <script src="/assets/js/audio-player.js?v=5.0.2.44.20"></script>
-        <script src="/assets/js/podcasts.js?v=5.0.2.44.20"></script>
-        <script src="/assets/js/video-player.js?v=5.0.2.44.20"></script>
-        <script src="/assets/js/dynamic-music.js?v=5.0.2.44.20"></script>
-        <script src="/assets/js/library-render.js?v=5.0.2.44.20"></script>
+        <script src="/assets/js/audio-player.js?v=5.0.2.44.21"></script>
+        <script src="/assets/js/podcasts.js?v=5.0.2.44.21"></script>
+        <script src="/assets/js/video-player.js?v=5.0.2.44.21"></script>
+        <script src="/assets/js/dynamic-music.js?v=5.0.2.44.21"></script>
+        <script src="/assets/js/library-render.js?v=5.0.2.44.21"></script>
 
         <!-- 5. Descargador, duplicados, radar remoto, letras y arranque -->
-        <script src="/assets/js/downloader-tools.js?v=5.0.2.44.20"></script>
-        <script src="/assets/js/radar-remote.js?v=5.0.2.44.20"></script>
-        <script src="/assets/js/lyrics-share.js?v=5.0.2.44.20"></script>
-        <script src="/assets/js/app-init.js?v=5.0.2.44.20"></script>
+        <script src="/assets/js/downloader-tools.js?v=5.0.2.44.21"></script>
+        <script src="/assets/js/radar-remote.js?v=5.0.2.44.21"></script>
+        <script src="/assets/js/lyrics-share.js?v=5.0.2.44.21"></script>
+        <script src="/assets/js/app-init.js?v=5.0.2.44.21"></script>
         <script>
             // Punto de arranque principal (conservado en index.html para compatibilidad con inyección de app_offline.py)
             initApp();
         </script>
 
-        <script src="/assets/js/console.js?v=5.0.2.44.20"></script>
+        <script src="/assets/js/console.js?v=5.0.2.44.21"></script>
 </body>
 
 </html>

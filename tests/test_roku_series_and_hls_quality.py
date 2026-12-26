@@ -186,6 +186,20 @@ class TestRokuSeriesAndHlsQuality(unittest.TestCase):
         self.assertEqual(akira['kind'], 'movie')
         self.assertEqual(akira['duration_seconds'], 7440)
 
+    def test_tv_library_returns_whole_catalog_in_one_request(self):
+        conn = db_mod.get_db()
+        for i in range(150):
+            conn.execute(
+                "INSERT INTO media (rel_path, folder, full_folder, filename, title, media_type, folder_type, duration_sec, is_adult, is_hidden) "
+                "VALUES (?, 'Video', 'Video', ?, ?, 'video', 'movie', 5400, 0, 0)",
+                (f'Video/Peliculas/Extra {i}.mkv', f'Extra {i}.mkv', f'Extra {i}'),
+            )
+        conn.commit()
+        conn.close()
+        data = self.client.get('/api/tv/library?offset=0&limit=1000', headers=self.hdr).get_json()
+        self.assertGreaterEqual(len(data['items']), 150)
+        self.assertIsNone(data['next_offset'])
+
     def test_tv_episodes_tmdb_id_fallback(self):
         r = self.client.get('/api/tv/episodes?path=Video/Series/MovedName&tmdb_id=1001', headers=self.hdr)
         self.assertEqual(r.status_code, 200)

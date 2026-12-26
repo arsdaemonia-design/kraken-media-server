@@ -4,6 +4,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from urllib.parse import urlparse, parse_qs
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -228,17 +229,35 @@ class TestBetaSocialAndRealtimeRemote(unittest.TestCase):
         self.assertEqual(resp.headers.get('X-Accel-Buffering'), 'no')
 
         it = iter(resp.response)
-        first_chunk = next(it).decode('utf-8')
+        # Lo primero es un saludo: así la pantalla sabe al instante que la conexión sirve.
+        self.assertTrue(next(it).decode('utf-8').startswith(':'))
+        chunk = next(it).decode('utf-8')
         resp.close()
 
-        self.assertTrue(first_chunk.startswith('data: '))
-        payload = json.loads(first_chunk[len('data: '):].strip())
+        self.assertTrue(chunk.startswith('data: '))
+        payload = json.loads(chunk[len('data: '):].strip())
         self.assertEqual(payload['action'], 'emoji_🎉')
         self.assertIn('id', payload)
 
         with state.USERS_LOCK:
-            self.assertNotIn('sid_sse_test', state.PENDING_COMMANDS)
+            # La orden sigue pendiente para /status: si el aviso en vivo se pierde, llega igual.
+            pending = state.PENDING_COMMANDS.get('sid_sse_test', [])
+            self.assertEqual([c['id'] for c in pending], [payload['id']])
             self.assertNotIn('sid_sse_test', state.EVENT_SUBSCRIBERS)
+
+    def test_event_streams_are_capped_and_released(self):
+        with mock.patch.object(state, 'MAX_EVENT_STREAMS', 2):
+            opened = [self.client.get(f'/api/events?sid=sid_cap_{i}') for i in range(2)]
+            self.assertEqual([r.status_code for r in opened], [200, 200])
+            self.assertEqual(self.client.get('/api/events?sid=sid_cap_x').status_code, 503)
+            # Cerrar sin haber leído nada también debe liberar el sitio.
+            opened[0].close()
+            again = self.client.get('/api/events?sid=sid_cap_x')
+            self.assertEqual(again.status_code, 200)
+            again.close()
+            opened[1].close()
+        with state.USERS_LOCK:
+            self.assertFalse([k for k in state.EVENT_SUBSCRIBERS if k.startswith('sid_cap_')])
 
     def test_deleted_user_jwt_immediately_blocked_and_no_ghost_session(self):
         # User holds a freshly issued JWT before being deleted

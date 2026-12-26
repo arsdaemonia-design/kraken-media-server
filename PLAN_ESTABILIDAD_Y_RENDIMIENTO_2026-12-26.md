@@ -3,6 +3,14 @@
 Punto de partida: v5.0.2.44.20 (Roku build 47), sin commit. **En esta revisión no se cambió código.**
 Versión propuesta para las correcciones: **5.0.2.44.21**.
 
+> **Actualización (26-12-2026), v5.0.2.44.21 y Roku build 48:**
+> - **Hecho 1.1:** bloqueo del servidor y avisos en vivo. En la prueba, 100 recargas ya no lo bloquean y la orden llega en 1 ms. También había un límite de 100 conexiones; ahora son 400.
+> - **Corrección:** las órdenes a la web no "funcionaban por la consulta de respaldo": se perdían, porque el aviso en vivo las sacaba de la cola. Ahora llegan por las dos vías y no se ejecutan dos veces.
+> - **Hecho:** catálogo de TV en una sola petición (antes, 60 títulos por vez) e índice de búsqueda web en segundo plano (de unos 460 ms de congelamiento a 10 ms, con 20.000 archivos).
+> - **Hecho:** la Roku obedece al control remoto. Antes descartaba todo menos la sincronía de Salas. Falta probarlo en la TV.
+> - **Hecho:** Mac y disco despiertos, pantallas de carga con tentáculos y botón "Volver" en el reproductor web. Falta probar lo del disco con el Orico real y sin Amphetamine.
+> - **Pendiente:** 1.2 (Roku en Salas a media película), 1.3 y el resto del plan.
+
 ## 1. Lo más importante
 
 1. **El servidor se queda bloqueado hasta reiniciarlo.** Cada pestaña o app web que se abre y se cierra deja ocupado uno de los 32 puestos de trabajo del servidor. Al agotarse, deja de responder a todos, incluidas las TVs.
@@ -87,7 +95,7 @@ Es una sola pasada. En ese momento otra app de la TV (`com.overdevs.at4k`) usaba
 
 ### Fase 1. Estabilidad (versión .21)
 
-**1.1 Bloqueo del servidor y avisos en vivo** · pequeño · riesgo bajo
+**1.1 Bloqueo del servidor y avisos en vivo (HECHO en .21)** · pequeño · riesgo bajo
 - **Causa:** `send_bytes=65536` en `app.py:113` y `app_offline.py:130` retiene todo aviso hasta juntar 64 KB. Tampoco se detecta que la pantalla se fue. Está desde la .17 como mínimo.
 - **Cambio:** quitar esa opción, enviar la señal de vida cada 10 s en vez de 25, y subir de 32 a 64 puestos.
 - **Tope:** como máximo un tercio de los puestos para avisos en vivo, y uno por sesión. Si se llena, esa pantalla sigue con la consulta de respaldo.

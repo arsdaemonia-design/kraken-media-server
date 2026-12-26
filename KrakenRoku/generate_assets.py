@@ -324,6 +324,44 @@ def generate_icons():
     draw_icon_4x("ic_close.png", 22, close_ic)
 
 
+def make_tentacle():
+    """Tramo de tentáculo (se repite cada vez más pequeño) y el velo que tapa la base."""
+    n = 384
+    grad = Image.new("RGBA", (n, n))
+    stops = [(0.0, (14, 17, 20)), (0.34, (23, 27, 31)), (0.68, (34, 39, 44)), (1.0, (47, 54, 60))]
+    d = ImageDraw.Draw(grad)
+    for x in range(n):
+        t = x / (n - 1)
+        for (a, ca), (b, cb) in zip(stops, stops[1:]):
+            if a <= t <= b:
+                f = (t - a) / (b - a)
+                d.line([(x, 0), (x, n)], fill=tuple(int(ca[i] + (cb[i] - ca[i]) * f) for i in range(3)) + (255,))
+                break
+    # Cónico: arriba mide lo mismo que la base del tramo siguiente (0.885), así no se ven juntas.
+    mask = Image.new("L", (n, n), 0)
+    md = ImageDraw.Draw(mask)
+    pivot = n * 0.78
+    for y in range(n):
+        half = n * 0.49 * (1 - 0.115 * (pivot - y) / (n * 0.54))
+        if y > pivot:
+            half = n * 0.49 * max(0.0, 1 - ((y - pivot) / (n * 0.22)) ** 2) ** 0.5
+        elif y < n * 0.24:
+            half *= max(0.0, 1 - ((n * 0.24 - y) / (n * 0.24)) ** 2) ** 0.5
+        md.line([(n / 2 - half, y), (n / 2 + half, y)], fill=255)
+    seg = grad
+    seg.putalpha(mask)
+    d = ImageDraw.Draw(seg)
+    d.ellipse([int(n * .08), int(n * .50), int(n * .38), int(n * .80)], fill=(9, 11, 13, 255), outline=(52, 59, 66, 255), width=int(n * .05))
+    seg.resize((96, 96), Image.Resampling.LANCZOS).save(os.path.join(IMAGES, "tentacle_seg.png"))
+    logo = Image.open(LOGO_SRC).convert("RGBA")
+    logo.crop(logo.getbbox()).resize((240, 240), Image.Resampling.LANCZOS).save(os.path.join(IMAGES, "loader_logo.png"))
+    fade = Image.new("RGBA", (8, 200))
+    for y in range(200):
+        for x in range(8):
+            fade.putpixel((x, y), (5, 7, 11, int(255 * min(1.0, (y / 185) ** 1.3))))
+    fade.save(os.path.join(IMAGES, "tentacle_fade.png"))
+
+
 def main():
     logo = Image.open(LOGO_SRC).convert("RGBA")
 
@@ -456,6 +494,8 @@ def main():
             clear = (1.0 - min(0.90, 0.92 * side)) * (1.0 - min(0.965, down)) * (1.0 - top) * 0.92
             px[x, y] = (5, 7, 11, int(255 * (1.0 - clear)))
     shade.save(os.path.join(IMAGES, "page_shade.png"))
+
+    make_tentacle()
 
     print("KrakenRoku assets generated in", IMAGES)
 
