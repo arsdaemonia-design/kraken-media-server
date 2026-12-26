@@ -4,10 +4,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>🎉 Modo Fiesta · Kraken Media</title>
-    <link rel="icon" type="image/png" href="/static/favicon.png">
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="icon" type="image/x-icon" href="/assets/kraken.ico?v=5.0.2.44">
+    <script src="/assets/tailwind.min.js"></script>
+    <link rel="stylesheet" href="/assets/fontawesome.min.css">
     <style>
+        .hidden { display: none !important; }
+        img { max-width: 100%; }
         body {
             background: #09090b;
             color: #f4f4f5;
@@ -78,8 +80,9 @@
                 <!-- Search Box -->
                 <div class="relative">
                     <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 text-sm"></i>
-                    <input type="text" id="party-search-input" placeholder="Buscar canción, artista o álbum..."
+                    <input type="text" id="party-search-input" placeholder="Buscar canción, artista o pega link de Spotify..."
                         oninput="onSearchInput(this.value)"
+                        onkeydown="if(event.key==='Enter'){event.preventDefault();doWebSearch(this.value.trim());}"
                         class="w-full pl-10 pr-10 py-3 bg-zinc-900/90 border border-white/10 rounded-2xl text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500 transition shadow-inner">
                     <button onclick="clearSearch()" id="clear-search-btn" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white p-1">
                         <i class="fa-solid fa-circle-xmark"></i>
@@ -138,6 +141,8 @@
 
     <script>
         let currentTab = 'search';
+        const partyCode = "{{ code or '' }}";
+        let lastSearchSeq = 0;
         let guestId = localStorage.getItem('krk_party_guest_id') || ('guest_' + Math.random().toString(36).slice(2, 9));
         let guestName = localStorage.getItem('krk_party_guest_name') || 'Invitado';
         localStorage.setItem('krk_party_guest_id', guestId);
@@ -243,20 +248,43 @@
                 titleEl.innerHTML = `<i class="fa-solid fa-sparkles text-emerald-400"></i> Canciones populares`;
             }
 
+            const mySeq = ++lastSearchSeq;
+            const isSpotifyLink = /open\.spotify\.com\/|^spotify:/i.test(query);
+            if (isSpotifyLink) {
+                doWebSearch(query, true);
+                return;
+            }
+
             try {
                 const res = await fetch(`/api/party/search?q=${encodeURIComponent(query)}`);
                 const data = await res.json();
+                if (mySeq !== lastSearchSeq) return;
                 if (!data.ok || !data.items || data.items.length === 0) {
-                    container.innerHTML = `<div class="p-8 text-center text-zinc-500 text-xs bg-zinc-900/40 rounded-2xl border border-white/5">No se encontraron canciones.</div>`;
-                    countEl.innerText = '0 canciones';
+                    if (query && query.length >= 2) {
+                        countEl.innerText = 'Buscando en web…';
+                        container.innerHTML = `
+                            <div class="p-4 rounded-2xl bg-zinc-900/60 border border-emerald-500/30 flex flex-col gap-2">
+                                <div class="text-xs font-bold text-emerald-300 flex items-center gap-2">
+                                    <i class="fa-solid fa-globe"></i> No la tengo en el server, bro 😅 — buscando en la web…
+                                </div>
+                                <div class="text-[11px] text-zinc-400">Puedes agregarla desde YouTube o Spotify para que suene ahorita en la fiesta.</div>
+                                <div class="flex items-center gap-2 text-xs text-zinc-400 pt-1">
+                                    <i class="fa-solid fa-circle-notch fa-spin text-emerald-400"></i> Buscando "${escapeHtml(query)}"...
+                                </div>
+                            </div>`;
+                        doWebSearch(query, true);
+                    } else {
+                        container.innerHTML = `<div class="p-8 text-center text-zinc-500 text-xs bg-zinc-900/40 rounded-2xl border border-white/5">No se encontraron canciones.</div>`;
+                        countEl.innerText = '0 canciones';
+                    }
                     return;
                 }
 
                 countEl.innerText = `${data.items.length} canciones`;
-                container.innerHTML = data.items.map(item => `
+                const localHtml = data.items.map(item => `
                     <div class="bg-zinc-900/60 hover:bg-zinc-800/80 p-2.5 rounded-2xl border border-white/5 flex items-center justify-between gap-3 transition">
                         <div class="w-12 h-12 rounded-xl overflow-hidden bg-black/40 shrink-0 border border-white/10">
-                            <img src="${item.cover}" class="w-full h-full object-cover" onerror="this.src='/static/favicon.png'">
+                            <img src="${item.cover}" class="w-full h-full object-cover" onerror="this.src='/assets/kraken-512.png'">
                         </div>
                         <div class="flex-1 min-w-0">
                             <div class="text-xs font-bold text-white truncate">${escapeHtml(item.title)}</div>
@@ -269,8 +297,115 @@
                         </button>
                     </div>
                 `).join('');
+                const webPromptHtml = (query && query.length >= 2) ? `
+                    <div id="party-web-fallback-box" class="mt-2 p-3 rounded-2xl bg-zinc-900/40 border border-white/10 flex items-center justify-between gap-3">
+                        <div class="text-[11px] text-zinc-400 min-w-0">¿No es la que buscas? Agrégala desde la web para que suene ahorita.</div>
+                        <button type="button" data-q="${escapeAttr(query)}" onclick="doWebSearch(this.dataset.q, false)"
+                            class="shrink-0 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold flex items-center gap-1.5 transition">
+                            <i class="fa-solid fa-globe text-cyan-400"></i> Buscar en Web
+                        </button>
+                    </div>` : '';
+                container.innerHTML = localHtml + webPromptHtml;
             } catch (e) {
                 container.innerHTML = `<div class="p-8 text-center text-rose-400 text-xs">Error al buscar canciones</div>`;
+            }
+        }
+
+        async function doWebSearch(query, notFoundLocal = false) {
+            if (!query || query.length < 2) return;
+            const container = document.getElementById('search-results-list');
+            const countEl = document.getElementById('search-results-count');
+            const mySeq = lastSearchSeq;
+            const fallbackBox = document.getElementById('party-web-fallback-box');
+            if (!notFoundLocal && fallbackBox) {
+                fallbackBox.innerHTML = `<div class="text-xs text-zinc-400 flex items-center gap-2 py-1"><i class="fa-solid fa-circle-notch fa-spin text-cyan-400"></i> Buscando en YouTube / Spotify...</div>`;
+            }
+
+            try {
+                const res = await fetch(`/api/party/search-web?q=${encodeURIComponent(query)}&code=${encodeURIComponent(partyCode)}`);
+                const data = await res.json();
+                if (mySeq !== lastSearchSeq) return;
+                const items = (data && Array.isArray(data.items)) ? data.items : [];
+                if (!data.ok || items.length === 0) {
+                    const msg = data.error || 'No se encontraron coincidencias en YouTube / Spotify.';
+                    if (notFoundLocal) {
+                        countEl.innerText = '0 canciones';
+                        container.innerHTML = `<div class="p-6 text-center text-zinc-400 text-xs bg-zinc-900/40 rounded-2xl border border-white/5">${escapeHtml(msg)}</div>`;
+                    } else if (fallbackBox) {
+                        fallbackBox.innerHTML = `<div class="text-[11px] text-zinc-500">${escapeHtml(msg)}</div>`;
+                    }
+                    return;
+                }
+
+                const headerHtml = notFoundLocal ? `
+                    <div class="p-3.5 rounded-2xl bg-cyan-950/35 border border-cyan-500/30 mb-1">
+                        <div class="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
+                            <i class="fa-solid fa-globe"></i> No la tengo en el server, bro 😅
+                        </div>
+                        <div class="text-[11px] text-zinc-300 mt-0.5">Pero puedes agregarla desde la web para que suene ahorita en la fiesta:</div>
+                    </div>` : `<div class="text-[11px] font-bold uppercase tracking-wider text-cyan-300 px-1 pt-2 pb-1 flex items-center gap-1.5"><i class="fa-solid fa-globe"></i> Resultados desde la web</div>`;
+
+                const cardsHtml = items.map(item => {
+                    const isSp = item.source === 'spotify';
+                    const badge = isSp
+                        ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[9px] font-bold">Spotify</span>'
+                        : '<span class="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[9px] font-bold">YouTube</span>';
+                    return `
+                        <div class="bg-zinc-900/75 hover:bg-zinc-800/90 p-2.5 rounded-2xl border border-cyan-500/20 flex items-center justify-between gap-3 transition">
+                            <div class="w-12 h-12 rounded-xl overflow-hidden bg-black/40 shrink-0 border border-white/10">
+                                <img src="${escapeHtml(item.cover || '/assets/kraken-512.png')}" class="w-full h-full object-cover" onerror="this.src='/assets/kraken-512.png'">
+                            </div>
+                            <div class="flex-1 min-w-0">
+                                <div class="text-xs font-bold text-white truncate">${escapeHtml(item.title)}</div>
+                                <div class="text-[11px] text-zinc-400 truncate">${escapeHtml(item.artist)}</div>
+                                <div class="flex items-center gap-1.5 text-[10px] text-zinc-500 font-mono mt-0.5">${badge}<span>${escapeHtml(item.duration || '')}</span></div>
+                            </div>
+                            <button onclick="requestAddExternalTrack(this)" data-ext='${escapeAttr(JSON.stringify(item))}'
+                                class="shrink-0 px-3 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 active:scale-95 text-black text-xs font-black transition flex items-center gap-1.5 shadow-md shadow-cyan-500/20">
+                                <i class="fa-solid fa-cloud-arrow-down"></i> Pedir
+                            </button>
+                        </div>`;
+                }).join('');
+
+                if (notFoundLocal) {
+                    countEl.innerText = `${items.length} en web`;
+                    container.innerHTML = headerHtml + cardsHtml;
+                } else {
+                    if (fallbackBox) fallbackBox.remove();
+                    container.insertAdjacentHTML('beforeend', headerHtml + cardsHtml);
+                }
+            } catch (e) {
+                if (notFoundLocal) {
+                    container.innerHTML = `<div class="p-6 text-center text-rose-400 text-xs">No se pudo buscar en línea.</div>`;
+                }
+            }
+        }
+
+        async function requestAddExternalTrack(btn) {
+            btn.disabled = true;
+            btn.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin"></i>`;
+            try {
+                const ext = JSON.parse(btn.dataset.ext);
+                const res = await fetch('/api/party/add-external', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ...ext, guest_name: guestName, guest_id: guestId, code: partyCode })
+                });
+                const data = await res.json();
+                if (data.ok) {
+                    showToast(data.message || `¡"${ext.title}" pedida desde la web! Ya se está preparando 🎶`);
+                    refreshQueue();
+                    btn.innerHTML = `<i class="fa-solid fa-check text-xs"></i> En fila`;
+                    btn.className = 'shrink-0 px-3 py-2 rounded-xl bg-cyan-950/60 text-cyan-300 text-xs font-bold border border-cyan-500/40 cursor-default';
+                } else {
+                    showToast(data.error || "No se pudo agregar", false);
+                    btn.disabled = false;
+                    btn.innerHTML = `<i class="fa-solid fa-cloud-arrow-down"></i> Pedir`;
+                }
+            } catch (e) {
+                showToast("Error de conexión", false);
+                btn.disabled = false;
+                btn.innerHTML = `<i class="fa-solid fa-cloud-arrow-down"></i> Pedir`;
             }
         }
 
@@ -347,7 +482,7 @@
                             ${index === 0 ? '👑' : '#' + (index + 1)}
                         </div>
                         <div class="w-11 h-11 rounded-xl overflow-hidden bg-black/40 shrink-0 border border-white/10">
-                            <img src="${item.cover}" class="w-full h-full object-cover" onerror="this.src='/static/favicon.png'">
+                            <img src="${item.cover}" class="w-full h-full object-cover" onerror="this.src='/assets/kraken-512.png'">
                         </div>
                         <div class="flex-1 min-w-0">
                             <div class="text-xs font-bold text-white truncate">${escapeHtml(item.title)}</div>
@@ -355,6 +490,7 @@
                             <div class="flex items-center gap-2 text-[10px] text-zinc-500 mt-0.5">
                                 <span>Por <b class="text-zinc-300">${escapeHtml(item.guest_name)}</b></span>
                                 ${isMine ? '<span class="text-emerald-400 font-bold">(Tuya)</span>' : ''}
+                                ${item.source && item.source !== 'local' ? `<span class="px-1.5 py-0.2 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/25 font-bold">${item.status === 'preparing' ? '🌐 Preparando…' : '🌐 Web'}</span>` : ''}
                             </div>
                         </div>
                         <button onclick="voteTrack('${item.id}')"

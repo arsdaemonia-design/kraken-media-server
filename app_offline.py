@@ -1,6 +1,8 @@
 import os
 import threading
 import sys
+import traceback
+import tempfile
 import webbrowser
 import shutil
 import time
@@ -22,139 +24,28 @@ from flask import send_file, render_template_string
 import config
 from app import app
 from services import library, database
+from services.offline_template import (
+    APP_VERSION, OFFLINE_VERSION, OFFLINE_LIMIT, GITHUB_REPO,
+    inject_offline_template as _inject_template,
+)
 from state import cleanup_inactive_users, cleanup_old_hls_sessions
-from utils import check_ffmpeg
+from utils import check_ffmpeg, resolve_port
 import alexa_handlers
-
-APP_VERSION = "5.0.2"
-OFFLINE_VERSION = "5.0.2"
-OFFLINE_LIMIT = 500
-GITHUB_REPO = "arsdaemonia-design/kraken-media-server"
-
-# Nota: El blueprint hls_bp ya estÃ¡ registrado en app.py al importar
-
-
-def _inject_template(template: str) -> str:
-    import re
-    
-    # 1. Viewport & JS Variables
-    template = re.sub(
-        r'(<meta name=\"viewport\"[^>]+>)', 
-        r'\1\n<script>const APP_VERSION="' + APP_VERSION + '"; const OFFLINE_VERSION="' + OFFLINE_VERSION + '"; const OFFLINE_LIMIT=' + str(OFFLINE_LIMIT) + '; const GITHUB_REPO="' + GITHUB_REPO + '";</script>', 
-        template
-    )
-
-    # 2. Body toggle
-    template = re.sub(r'(<body[^>]*>)', r'\1', template)
-
-    # 3. Zoom -> add toggle (REMOVED: Now handled exclusively in sidebar)
-    # template = re.sub(r'(class=\"w-12 accent-emerald-500\"[^>]*oninput=\"changeZoom\(this\.value\)\">.*?</div>)', r'\1 ' + offline_toggle, template, flags=re.DOTALL)
-
-    # 4. Mobile search + Wifi Toggle (REMOVED: Now handled exclusively in sidebar)
-    # template = re.sub(r'(<input type=\"text\" id=\"lib-search-mobile\"[^>]+>)', r'\1 ' + mobile_btn, template, flags=re.DOTALL)
-
-    # 5. Sidebar Nav (Historial -> Offline Files)
-    nav_offline = """        <div onclick="ver('offline')" id="nav-offline" class="sidebar-link"><i class="fa-solid fa-download w-4 text-center"></i> Offline Files</div>"""
-    template = re.sub(r'(<div onclick=\"ver\(\'history\'\)\"[^>]*>.*?</div>)', r'\1\n' + nav_offline, template, flags=re.DOTALL)
-
-    # 6. View Offline Container
-    view_offline_block = """
-              <div id="view-offline" class="hidden animate-fade-in pb-32 pt-10">
-                <div class="flex justify-between items-start mb-4 ml-2 gap-3 flex-wrap">
-                  <div class="flex items-center gap-3 min-w-[220px]">
-                    <button onclick="ver('library')" class="md:hidden shrink-0 w-10 h-10 rounded-full bg-emerald-900/30 hover:bg-emerald-900/50 border border-emerald-700/50 flex items-center justify-center transition">
-                      <i class="fa-solid fa-arrow-left text-emerald-400 text-sm"></i>
-                    </button>
-                    <div>
-                      <h2 class="text-2xl font-bold text-white">Offline Files</h2>
-                      <div id="offline-version" class="text-[10px] text-emerald-400/70 tracking-widest uppercase mt-1"></div>
-                    </div>
-                  </div>
-                  <div class="flex items-center gap-2 flex-wrap">
-                    <button onclick="refreshOfflineList()" class="bg-emerald-900/30 text-emerald-400 border border-emerald-900/50 hover:bg-emerald-900/50 px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-2 transition">
-                      <i class="fa-solid fa-arrows-rotate"></i> Actualizar
-                    </button>
-                    <button onclick="updateServiceWorker()" class="bg-blue-900/30 text-blue-300 border border-blue-900/50 hover:bg-blue-900/50 px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-2 transition">
-                      <i class="fa-solid fa-rotate-right"></i> Actualizar SW
-                    </button>
-                    <button onclick="clearOfflineCache()" class="bg-red-900/30 text-red-300 border border-red-900/50 hover:bg-red-900/50 px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-2 transition">
-                      <i class="fa-solid fa-trash-can"></i> Limpiar Offline
-                    </button>
-                  </div>
-                </div>
-                <div class="glass p-4 rounded-xl mb-4">
-                  <div class="flex items-center justify-between flex-wrap gap-2">
-                    <div class="text-xs text-emerald-300 font-bold tracking-widest uppercase">Capacidad Offline</div>
-                    <div id="offline-quota-badge" class="text-xs font-bold px-2 py-1 rounded-full border border-emerald-700/50 bg-emerald-900/30">0 / 0</div>
-                  </div>
-                  <div class="w-full h-2 bg-black/40 rounded-full overflow-hidden mt-3">
-                    <div id="offline-quota-bar" class="h-full w-0 bg-emerald-500 transition-all"></div>
-                  </div>
-                  <div id="offline-saver-status" class="text-[10px] text-emerald-400/60 mt-2"></div>
-                </div>
-                <div class="glass p-4 rounded-xl mb-4">
-                  <div class="flex items-center justify-between flex-wrap gap-2 mb-2">
-                    <div class="text-xs text-emerald-300 font-bold tracking-widest uppercase">Offline Playlists</div>
-                    <div id="offline-playlist-count" class="text-[10px] text-emerald-400/70">0</div>
-                  </div>
-                  <div id="offline-playlists" class="space-y-2"></div>
-                </div>
-                <div class="glass p-4 rounded-xl" id="offline-list"></div>
-              </div>
-    """
-    template = re.sub(r'(<div id=\"view-history\"[^>]*>)', view_offline_block + r'\n\1', template)
-
-    # 7. Lyrics btn Mobile
-    template = re.sub(r'(<button onclick=\"toggleLyrics\(\)\"[^>]*>.*?</button>)', r'\1\n            <button onclick="toggleOfflineSave()" id="btn-offline-save" class="text-zinc-600 px-2 transition" title="Guardar offline"><i class="fa-solid fa-arrow-down"></i></button>', template, count=1, flags=re.DOTALL)
-
-    # 8. Lyrics btn Desktop
-    template = re.sub(r'(id=\"btn-lyrics-bar\"[^>]*>.*?</button>)', r'\1\n            <button onclick="toggleOfflineSave()" id="btn-offline-save-desktop" class="text-zinc-400 hover:text-emerald-400 transition p-2" title="Guardar offline"><i class="fa-solid fa-arrow-down"></i></button>', template, count=1, flags=re.DOTALL)
-
-    # 9. Offline Download Modal
-    offline_modal = """
-<div id="offline-batch-modal" class="fixed inset-0 z-[130] bg-black/80 hidden flex items-center justify-center p-4 backdrop-blur-sm">
-    <div class="bg-[#0f172a] p-6 rounded-2xl w-full max-w-sm border border-emerald-700 shadow-2xl">
-        <div id="offline-batch-title" class="font-bold text-lg mb-2 text-emerald-400">Descargando</div>
-        <div class="flex items-center justify-between text-xs text-emerald-200 mb-2">
-            <span><span id="offline-batch-count">0</span>/<span id="offline-batch-total">0</span> items</span>
-            <span id="offline-batch-quota">0 / 0</span>
-        </div>
-        <div class="w-full h-2 bg-black/50 rounded-full overflow-hidden mb-4">
-            <div id="offline-batch-bar" class="h-full w-0 bg-emerald-500 transition-all"></div>
-        </div>
-        <button onclick="cancelOfflineBatch()" class="w-full bg-red-900/40 text-red-300 border border-red-900/60 hover:bg-red-900/60 py-2 rounded-xl text-xs font-bold transition">Cancelar</button>
-    </div>
-</div>
-"""
-    template = re.sub(r'(</body>)', offline_modal + r'\n\1', template, flags=re.IGNORECASE)
-
-    # 10. Service worker bootstrap
-    init_call_with_offline = """
-        initApp();
-        (function() {
-            const version = (typeof OFFLINE_VERSION !== 'undefined' && OFFLINE_VERSION) ? OFFLINE_VERSION : 'v2';
-            const script = document.createElement('script');
-            script.src = `/assets/offline.js?v=${encodeURIComponent(version)}`;
-            script.onload = () => { if (typeof initOfflineBootstrap === 'function') initOfflineBootstrap(); };
-            document.body.appendChild(script);
-        })();
-"""
-    template = re.sub(r'(initApp\(\);)', init_call_with_offline, template)
-
-    return template
-
 from flask import make_response
+
+# Nota: El blueprint hls_bp ya está registrado en app.py al importar
+
 
 def offline_index():
     template_path = os.path.join(config.BASE_DIR, 'templates', 'index.html')
     with open(template_path, 'r', encoding='utf-8') as f:
         html = f.read()
-    
-    # INYECTAR SUPERADMIN DENTRO DE INDEX.HTML DIRECTAMENTE AL INICIO
-    html = html.replace('<head>', '<head>\n<script>window.MY_EMAIL = "' + config.SUPERADMIN_EMAIL + '";</script>')
+
+    # Inicializar MY_EMAIL vacío por defecto hasta que auth.js verifique sesión válida
+    html = html.replace('<head>', '<head>\n<script>window.MY_EMAIL = window.MY_EMAIL || "";</script>', 1)
 
     html = _inject_template(html)
-    response = make_response(render_template_string(html))
+    response = make_response(html)
     response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
     response.headers['Pragma'] = 'no-cache'
     response.headers['Expires'] = '0'
@@ -196,8 +87,20 @@ def main(open_browser: bool = True):
     except Exception as e:
         print(f"No se pudo iniciar enriquecimiento TMDB en segundo plano: {e}")
 
+    try:
+        threading.Thread(target=library.backfill_audio_bitrates_async, daemon=True).start()
+    except Exception as e:
+        print(f"No se pudo iniciar análisis de bitrate de audio: {e}")
+
     radar_thread = threading.Thread(target=cleanup_inactive_users, daemon=True)
     radar_thread.start()
+
+    try:
+        from routes.api import start_disk_keepawake_worker, _start_auto_enrich_worker
+        start_disk_keepawake_worker()
+        _start_auto_enrich_worker()
+    except Exception as e:
+        print(f"No se pudo iniciar workers en segundo plano: {e}")
 
     print("ðŸ§¹ Iniciando limpiador de sesiones HLS...")
     if os.path.exists(config.HLS_TEMP_DIR):
@@ -210,16 +113,39 @@ def main(open_browser: bool = True):
     hls_cleanup_thread = threading.Thread(target=cleanup_old_hls_sessions, daemon=True)
     hls_cleanup_thread.start()
 
-    port = int(os.environ.get('PORT', os.environ.get('KRAKEN_PORT', 5000)))
+    port = resolve_port(int(os.environ.get('PORT', os.environ.get('KRAKEN_PORT', config.SERVER_PORT))))
+    os.environ['PORT'] = str(port)
+    os.environ['KRAKEN_PORT'] = str(port)
+    headless = os.environ.get('KRAKEN_HEADLESS', '').lower() in ('1', 'true', 'yes')
 
-    if PYWEBVIEW_AVAILABLE:
-        # Arrancar Flask en un hilo daemon
+    def _serve_http():
+        try:
+            from waitress import serve
+            serve(
+                app,
+                host='0.0.0.0',
+                port=port,
+                threads=32,
+                channel_timeout=120,
+                send_bytes=65536,
+            )
+            return
+        except Exception as exc:
+            print(f"Waitress no disponible ({exc}); usando servidor Flask integrado.")
+        app.run(host='0.0.0.0', port=port, debug=False, use_reloader=False)
+
+    if headless:
+        # Modo servidor (LaunchAgent / pruebas de CI): sin ventana, sin navegador.
+        print(f"Kraken headless escuchando en http://0.0.0.0:{port}")
+        _serve_http()
+    elif PYWEBVIEW_AVAILABLE:
+        # Arrancar WSGI Waitress en un hilo daemon
         flask_thread = threading.Thread(
-            target=lambda: app.run(host='0.0.0.0', port=port, debug=False, use_reloader=False),
+            target=_serve_http,
             daemon=True
         )
         flask_thread.start()
-        # Esperar a que Flask levante
+        # Esperar a que el servidor levante
         time.sleep(1.5)
         # Abrir ventana nativa pywebview
         window = webview.create_window(
@@ -236,7 +162,35 @@ def main(open_browser: bool = True):
         # Fallback: abrir en navegador externo
         if open_browser:
             _open_browser_soon(f'http://127.0.0.1:{port}')
-        app.run(host='0.0.0.0', port=port, debug=True, use_reloader=False)
+        _serve_http()
+
+def _write_startup_error_log(exc: Exception):
+    """Guarda el traceback completo de un fallo crítico de arranque para diagnóstico."""
+    tb_text = traceback.format_exc()
+    candidate_dirs = [
+        getattr(config, 'app_data_dir', '') or getattr(config, 'APP_DATA_DIR', ''),
+        os.path.expanduser('~/Library/Logs') if sys.platform == 'darwin' else '',
+        tempfile.gettempdir(),
+    ]
+    for base_dir in candidate_dirs:
+        if not base_dir:
+            continue
+        try:
+            os.makedirs(base_dir, exist_ok=True)
+            log_path = os.path.join(base_dir, 'startup_error.log')
+            with open(log_path, 'a', encoding='utf-8') as lf:
+                lf.write(f"\n[{time.strftime('%Y-%m-%d %H:%M:%S')}] STARTUP CRASH: {exc}\n{tb_text}\n")
+            print(f"❌ Error crítico al iniciar Kraken. Registro guardado en: {log_path}")
+            return log_path
+        except Exception:
+            continue
+    print(f"❌ Error crítico al iniciar Kraken:\n{tb_text}")
+    return None
+
 
 if __name__ == '__main__':
-    main(open_browser=True)
+    try:
+        main(open_browser=True)
+    except Exception as exc:
+        _write_startup_error_log(exc)
+        sys.exit(1)

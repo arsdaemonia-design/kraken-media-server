@@ -1,0 +1,57 @@
+/* ============================================================================
+ * KRAKEN MEDIA SERVER — Temas de Temporada OLED (compacto con CSS variables)
+ * Solo se activa en ventanas cortas de evento (~14% del año).
+ * ============================================================================ */
+
+body[data-krk-season] .fixed.top-0.h-10,
+body[data-krk-season] .krk-topbar-demo {
+    background: linear-gradient(90deg, #070a0f 0%, var(--season-tint, #0a1620) 50%, #070a0f 100%) !important;
+    border-bottom: 1px solid var(--season-border, rgba(125, 211, 252, 0.28)) !important;
+    box-shadow: 0 1px 18px var(--season-glow, rgba(56, 189, 248, 0.14));
+    overflow: hidden;
+}
+
+body[data-krk-season="winter"]    { --season-tint: #0a1620; --season-border: rgba(125, 211, 252, 0.30); --season-glow: rgba(56, 189, 248, 0.15); }
+body[data-krk-season="halloween"] { --season-tint: #170c22; --season-border: rgba(251, 146, 60, 0.32);  --season-glow: rgba(168, 85, 247, 0.16); }
+body[data-krk-season="muertos"]   { --season-tint: #1d0c19; --season-border: rgba(236, 72, 153, 0.32);  --season-glow: rgba(245, 158, 11, 0.16); }
+body[data-krk-season="spring"]    { --season-tint: #091a16; --season-border: rgba(244, 114, 182, 0.28); --season-glow: rgba(52, 211, 153, 0.15); }
+body[data-krk-season="summer"]    { --season-tint: #081822; --season-border: rgba(251, 191, 36, 0.30);  --season-glow: rgba(56, 189, 248, 0.16); }
+body[data-krk-season="autumn"]    { --season-tint: #1a1009; --season-border: rgba(249, 115, 22, 0.30);  --season-glow: rgba(234, 179, 8, 0.14); }
+
+.krk-frost-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+    z-index: 0;
+}
+
+.krk-flake {
+    position: absolute;
+    top: -14px;
+    will-change: transform, opacity;
+    animation: krk-season-drift var(--dur, 9s) linear var(--delay, 0s) infinite;
+}
+
+@keyframes krk-season-drift {
+    0%   { transform: translate3d(0, -10px, 0) rotate(0deg); opacity: 0; }
+    15%  { opacity: var(--op, 0.58); }
+    85%  { opacity: var(--op, 0.58); }
+    100% { transform: translate3d(var(--drift, 18px), var(--fall-y, 56px), 0) rotate(110deg); opacity: 0; }
+}
+
+.krk-season-hat {
+    position: absolute;
+    top: -7px;
+    left: -5px;
+    transform: rotate(-15deg);
+    pointer-events: none;
+    z-index: 5;
+}
+
+body.tv-mode .krk-frost-layer,
+body.tv-mode .krk-season-hat { display: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+    .krk-flake { animation: none !important; opacity: 0.25; }
+}

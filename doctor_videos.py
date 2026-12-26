@@ -6,11 +6,15 @@ from pathlib import Path
 # Añadimos la ruta base para que pueda importar 'config'
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 import config
+import utils
 
 def optimizar_mp4_seguro(carpeta_raiz):
     print(f"🎬 Iniciando Kraken Media Doctor en: {carpeta_raiz}")
-    # Buscar todos los .mp4 recursivamente (incluyendo subcarpetas)
-    rutas = list(Path(carpeta_raiz).rglob("*.mp4"))
+    # Buscar todos los .mp4 recursivamente (incluyendo subcarpetas), ignorando AppleDouble/basura del SO
+    rutas = [
+        r for r in Path(carpeta_raiz).rglob("*.mp4")
+        if not any(utils.is_ignored_os_entry(p) for p in r.parts)
+    ]
     total = len(rutas)
     
     if total == 0:

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="EpisodeItem" extends="Group">
+    <interface>
+        <field id="itemContent" type="node" onChange="onContentChanged" />
+        <field id="focusPercent" type="float" onChange="onFocusChanged" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/source/utils.brs" />
+    <script type="text/brightscript" uri="pkg:/components/items/EpisodeItem.brs" />
+    <children>
+        <Rectangle id="border" width="1440" height="118" translation="[0, 0]" color="0x1F2937FF" />
+        <Rectangle id="bg" width="1436" height="114" translation="[2, 2]" color="0x0B101BFF" />
+        <Rectangle width="176" height="98" translation="[12, 10]" color="0x0F172AFF" />
+        <Poster id="thumb" width="176" height="98" translation="[12, 10]" loadWidth="176" loadHeight="98" loadDisplayMode="scaleToZoom" loadingBitmapUri="pkg:/images/poster_placeholder.png" failedBitmapUri="pkg:/images/poster_placeholder.png" />
+        <Label id="titleLbl" width="1020" height="34" translation="[208, 18]" color="0xFFFFFFFF" maxLines="1">
+            <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="22" />
+        </Label>
+        <Label id="metaLbl" width="1020" height="28" translation="[208, 56]" color="0x9CA3AFFF" maxLines="1">
+            <Font role="font" uri="pkg:/fonts/Inter-Regular.ttf" size="17" />
+        </Label>
+        <Rectangle id="progBg" width="1020" height="5" translation="[208, 96]" color="0xFFFFFF26" visible="false" />
+        <Rectangle id="progFill" width="0" height="5" translation="[208, 96]" color="0x10B981FF" visible="false" />
+        <Label id="playTag" width="150" height="44" translation="[1254, 37]" horizAlign="center" vertAlign="center" color="0x34D399FF" text="Ver">
+            <Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="18" />
+        </Label>
+    </children>
+</component>

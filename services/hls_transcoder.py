@@ -59,13 +59,35 @@ class HLSTranscoder:
         self._video_encoder = 'libx264'
         return 'libx264'
 
-    def _get_encoder_settings(self, encoder, is_4k=False):
-        """Retorna los settings apropiados para cada encoder (soporta 4K nativo o 1080p)."""
-        target_bitrate = "20M" if is_4k else "8M"
-        max_bitrate = "25M" if is_4k else "10M"
-        buf_size = "40M" if is_4k else "16M"
+    QUALITY_PROFILES = {
+        'original': None,
+        '1080p': {'height': 1080, 'target': '6M', 'max': '7.5M', 'buf': '12M', 'crf': '23'},
+        '720p': {'height': 720, 'target': '3M', 'max': '3.8M', 'buf': '6M', 'crf': '24'},
+        '480p': {'height': 480, 'target': '1.4M', 'max': '1.8M', 'buf': '3M', 'crf': '25'},
+        '360p': {'height': 360, 'target': '800k', 'max': '1M', 'buf': '1.8M', 'crf': '26'},
+    }
+
+    @classmethod
+    def normalize_quality(cls, value):
+        q = str(value or 'original').strip().lower()
+        return q if q in cls.QUALITY_PROFILES else 'original'
+
+    def _get_encoder_settings(self, encoder, is_4k=False, quality='original'):
+        """Retorna los settings apropiados para cada encoder (soporta 4K nativo, 1080p y perfiles de calidad)."""
+        q = self.normalize_quality(quality)
+        prof = self.QUALITY_PROFILES.get(q)
+        if prof:
+            target_bitrate = prof['target']
+            max_bitrate = prof['max']
+            buf_size = prof['buf']
+            crf_val = prof['crf']
+        else:
+            target_bitrate = "20M" if is_4k else "8M"
+            max_bitrate = "25M" if is_4k else "10M"
+            buf_size = "40M" if is_4k else "16M"
+            crf_val = "23"
         if encoder == 'libx264':
-            return ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p"]
+            return ["-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-crf", crf_val, "-pix_fmt", "yuv420p"]
         elif '_nvenc' in encoder:  # NVIDIA
             return [
                 "-c:v", encoder,
@@ -86,17 +108,19 @@ class HLSTranscoder:
                 "-bufsize", buf_size
             ]
         else:
-            return ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p"]
+            return ["-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-crf", crf_val, "-pix_fmt", "yuv420p"]
 
     def analyze_media(self, input_file):
         """Analiza el archivo para decidir si requiere transcodificación y extrae pistas de audio y subtítulos."""
+        import config as _cfg
+        ffprobe_timeout = max(10, int(getattr(_cfg, 'FFPROBE_TIMEOUT', 25) or 25))
         cmd = [
             self.ffprobe, "-v", "quiet", "-print_format", "json",
             "-show_format", "-show_streams", input_file
         ]
         try:
             kwargs = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {}
-            result = subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=10, **kwargs)
+            result = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace', check=True, timeout=ffprobe_timeout, **kwargs)
             data = json.loads(result.stdout)
             
             video_stream = next((s for s in data.get('streams', []) if s.get('codec_type') == 'video'), None)
@@ -168,6 +192,7 @@ class HLSTranscoder:
                 codec = s.get('codec_name', 'unknown')
                 channels = s.get('channels')
                 tracks.append({
+                    "index": i,
                     "language": lang,
                     "language_code": lang_code or "und",
                     "title": title,
@@ -176,6 +201,7 @@ class HLSTranscoder:
                 })
 
             # Subtítulos basados en texto que FFmpeg puede convertir a WebVTT al vuelo
+            from services.subtitles import normalize_subtitle_label
             text_sub_codecs = {'subrip', 'srt', 'ass', 'ssa', 'webvtt', 'mov_text', 'text'}
             embedded_subtitles = []
             for sub_idx, s in enumerate(subtitle_streams):
@@ -184,14 +210,14 @@ class HLSTranscoder:
                     continue
                 tags = s.get('tags', {}) or {}
                 lang_code = (tags.get('language') or '').strip().lower()
-                lang = lang_map.get(lang_code, lang_code.upper() if lang_code else f"Subtítulo {sub_idx + 1}")
-                title = (tags.get('title') or '').strip()
-                label = f"{lang} · {title}" if (title and title.lower() != lang.lower()) else lang
+                raw_title = (tags.get('title') or '').strip()
+                norm_lang, clean_label = normalize_subtitle_label(raw_title=raw_title, lang_code=lang_code)
                 embedded_subtitles.append({
                     "sub_index": sub_idx,
                     "stream_index": s.get('index'),
-                    "language": lang_code or "und",
-                    "title": label,
+                    "language": norm_lang,
+                    "title": clean_label,
+                    "raw_title": raw_title,
                     "codec": sub_codec,
                     "external": False
                 })
@@ -227,28 +253,43 @@ class HLSTranscoder:
         force_video_reencode=False,
         start_time=0.0,
         downscale_1080=False,
+        start_seg=0,
+        virtual_vod=False,
+        force_cpu_fallback=False,
+        quality="original",
     ):
+        q = self.normalize_quality(quality)
+        q_prof = self.QUALITY_PROFILES.get(q)
         audio_tracks = analysis.get('audio_tracks', [])
         needs_video_reencode = (
-            force_video_reencode
+            bool(virtual_vod)
+            or force_video_reencode
             or downscale_1080
+            or (q_prof is not None)
             or analysis.get('video_needs_transcode', True)
         )
 
-        is_4k_output = bool(analysis.get('is_over_1080p') and not downscale_1080)
-        video_encoder = self._detect_video_encoder() if needs_video_reencode else None
-        encoder_settings = self._get_encoder_settings(video_encoder, is_4k=is_4k_output) if needs_video_reencode else []
+        is_4k_output = bool(analysis.get('is_over_1080p') and not downscale_1080 and q_prof is None)
+        if not needs_video_reencode:
+            video_encoder = None
+        elif force_cpu_fallback:
+            video_encoder = 'libx264'
+        else:
+            video_encoder = self._detect_video_encoder()
+        encoder_settings = self._get_encoder_settings(video_encoder, is_4k=is_4k_output, quality=q) if needs_video_reencode else []
 
-        cmd = [self.ffmpeg, "-hide_banner", "-loglevel", "error", "-fflags", "+genpts"]
+        cmd = [self.ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-fflags", "+genpts"]
 
-        if needs_video_reencode and video_encoder:
+        if needs_video_reencode and video_encoder and not force_cpu_fallback:
             if '_nvenc' in video_encoder:
                 cmd += ["-hwaccel", "auto"]
             elif '_videotoolbox' in video_encoder:
                 cmd += ["-hwaccel", "videotoolbox"]
 
-        if start_time and start_time > 0:
-            cmd += ["-ss", f"{float(start_time):.2f}"]
+        start_seg = max(0, int(start_seg or 0))
+        aligned_start = float(start_seg) * 4.0 if virtual_vod else max(0.0, float(start_time or 0.0))
+        if aligned_start > 0:
+            cmd += ["-ss", f"{aligned_start:.3f}"]
 
         cmd += ["-i", input_file]
         cmd += ["-map", "0:v:0"]
@@ -259,15 +300,19 @@ class HLSTranscoder:
 
         if needs_video_reencode:
             cmd += encoder_settings
+            if q_prof is not None:
+                cmd += ["-vf", f"scale=-2:'min({q_prof['height']},ih)'"]
             # Solo escalar si se solicitó explícitamente (ej. rescate de Smart TV no potente en fallback)
-            if downscale_1080 and analysis.get('is_over_1080p'):
+            elif downscale_1080 and analysis.get('is_over_1080p'):
                 cmd += ["-vf", "scale='min(1920,iw)':-2"]
-            cmd += ["-g", "48", "-force_key_frames", "expr:gte(t,n_forced*2)"]
+            cmd += ["-g", "96", "-force_key_frames", "expr:gte(t,n_forced*4)"]
             if video_encoder == "libx264":
                 cmd += ["-sc_threshold", "0"]
         else:
             # Copy H.264 stream directamente (10x-30x más rápido que re-encodear)
             cmd += ["-c:v", "copy", "-avoid_negative_ts", "make_zero"]
+            if analysis.get('video_codec') == 'h264' and (hls_segment_type or 'mpegts').strip().lower() == 'mpegts':
+                cmd += ["-bsf:v", "h264_mp4toannexb"]
 
         selected_channels = 2
         if audio_tracks and 0 <= normalized_audio_index < len(audio_tracks):
@@ -276,7 +321,11 @@ class HLSTranscoder:
             except (TypeError, ValueError):
                 selected_channels = 2
 
-        audio_filter = "aresample=async=1:first_pts=0"
+        if not needs_video_reencode and aligned_start > 0:
+            # Evitar desfase A/V de 4-10s entre keyframe de video copiado y audio forzado a PTS=0
+            audio_filter = "aresample=async=1"
+        else:
+            audio_filter = "aresample=async=1:first_pts=0"
         audio_bitrate = "192k"
         if selected_channels > 2:
             audio_filter += ",pan=stereo|c0=FL+0.707*FC+0.707*SL+0.5*LFE|c1=FR+0.707*FC+0.707*SR+0.5*LFE"
@@ -292,13 +341,18 @@ class HLSTranscoder:
             "-max_interleave_delta", "60000000",
         ]
 
+        if virtual_vod and aligned_start > 0:
+            cmd += ["-output_ts_offset", f"{aligned_start:.3f}"]
+
         hls_mode = (hls_mode or "stream").strip().lower()
         hls_segment_type = (hls_segment_type or "mpegts").strip().lower()
         if hls_segment_type not in {"mpegts", "fmp4"}:
             hls_segment_type = "mpegts"
 
-        hls_args = [
-            "-f", "hls",
+        hls_args = ["-f", "hls"]
+        if not virtual_vod:
+            hls_args += ["-hls_init_time", "2"]
+        hls_args += [
             "-hls_time", "4",
             "-hls_list_size", "0",
         ]
@@ -307,7 +361,13 @@ class HLSTranscoder:
                 "-hls_segment_type", "fmp4",
                 "-hls_fmp4_init_filename", "init.mp4",
             ]
-        if hls_mode == "vod":
+        segment_extension = "m4s" if hls_segment_type == "fmp4" else "ts"
+        if virtual_vod:
+            hls_args += [
+                "-start_number", str(start_seg),
+                "-hls_flags", "independent_segments+temp_file",
+            ]
+        elif hls_mode == "vod":
             hls_args += [
                 "-hls_playlist_type", "vod",
                 "-hls_flags", "independent_segments",
@@ -317,9 +377,8 @@ class HLSTranscoder:
                 "-hls_playlist_type", "event",
                 "-hls_flags", "independent_segments+temp_file",
             ]
-        segment_extension = "m4s" if hls_segment_type == "fmp4" else "ts"
         hls_args += [
-            "-hls_segment_filename", os.path.join(output_dir, f"seg_%03d.{segment_extension}"),
+            "-hls_segment_filename", os.path.join(output_dir, f"seg_%05d.{segment_extension}"),
             playlist_path
         ]
         cmd += hls_args
@@ -336,19 +395,24 @@ class HLSTranscoder:
         force_transcode=False,
         downscale_1080=False,
         is_tv_client=False,
+        start_seg=0,
+        virtual_vod=False,
+        precomputed_analysis=None,
+        force_hls=False,
+        quality="original",
     ):
         """Prepara e inicia el proceso FFmpeg para HLS."""
+        q = self.normalize_quality(quality)
         print(f"[HLS] Input file: {input_file}")
         print(f"[HLS] Output dir: {output_dir}")
         print(f"[HLS] FFmpeg path: {self.ffmpeg}")
         if not os.path.exists(input_file):
             print(f"[HLS] ERROR: Archivo no encontrado: {input_file}")
             return None, [], 0, "Archivo no encontrado"
-        analysis = self.analyze_media(input_file)
+        analysis = precomputed_analysis or self.analyze_media(input_file)
         if not analysis:
             print("[HLS] ERROR: No se pudo analizar el archivo")
             return None, [], 0, "No se pudo analizar el archivo"
-        self._last_analysis = analysis
 
         # En Smart TVs (Android TV), el decodificador H.264 (AVC) por hardware solo soporta hasta 1080p (Level 4.1).
         # Si el video supera 1080p (ej. Fantasía 2872x2160 H.264 Level 5.1 o MKV 4K transcodificado a H.264),
@@ -358,9 +422,12 @@ class HLSTranscoder:
             if analysis.get('video_codec') == 'h264':
                 force_transcode = True
 
-        print(f"[HLS] Analysis: video={analysis.get('video_codec')} copy_ok={analysis.get('hls_can_copy_video')} direct={analysis.get('direct_play')} tv={is_tv_client} downscale_1080={downscale_1080} subs={len(analysis.get('embedded_subtitles', []))}")
+        print(f"[HLS] Analysis: video={analysis.get('video_codec')} copy_ok={analysis.get('hls_can_copy_video')} direct={analysis.get('direct_play')} virtual_vod={virtual_vod} start_seg={start_seg} tv={is_tv_client} downscale_1080={downscale_1080} quality={q} subs={len(analysis.get('embedded_subtitles', []))}")
         os.makedirs(output_dir, exist_ok=True)
-        playlist_path = os.path.join(output_dir, "playlist.m3u8")
+        playlist_path = os.path.join(
+            output_dir,
+            f"raw_playlist_{int(start_seg or 0)}.m3u8" if virtual_vod else "playlist.m3u8"
+        )
         
         audio_tracks = analysis.get('audio_tracks', [])
         normalized_audio_index = 0
@@ -371,7 +438,7 @@ class HLSTranscoder:
                 normalized_audio_index = 0
             normalized_audio_index = max(0, min(normalized_audio_index, len(audio_tracks) - 1))
 
-        force_hls_for_audio = normalized_audio_index > 0
+        force_hls_for_audio = bool(force_hls) or (normalized_audio_index > 0) or (q != 'original')
 
         if analysis.get('direct_play') and not force_transcode and not force_hls_for_audio:
             print("[HLS] MP4/WebM nativo detectado, bypass HLS (Direct Play)")
@@ -379,7 +446,7 @@ class HLSTranscoder:
 
         kwargs = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {}
 
-        # Intentar primero con -c:v copy si el video ya es H.264 compatible (arranque en <0.8s)
+        # Intentar primero con -c:v copy si el video ya es H.264 compatible y no es Virtual VOD
         cmd, used_reencode = self._build_ffmpeg_hls_cmd(
             input_file=input_file,
             output_dir=output_dir,
@@ -391,10 +458,14 @@ class HLSTranscoder:
             force_video_reencode=force_transcode,
             start_time=start_time,
             downscale_1080=downscale_1080,
+            start_seg=start_seg,
+            virtual_vod=virtual_vod,
+            quality=q,
         )
 
         print(f"[HLS] Command: {' '.join(cmd)}")
-        log_file_path = os.path.join(output_dir, "ffmpeg.log")
+        log_name = f"ffmpeg_{int(start_seg or 0)}.log" if virtual_vod and int(start_seg or 0) > 0 else "ffmpeg.log"
+        log_file_path = os.path.join(output_dir, log_name)
 
         def _read_ffmpeg_log():
             try:
@@ -406,14 +477,13 @@ class HLSTranscoder:
             return ""
 
         try:
-            log_fh = open(log_file_path, "w", encoding="utf-8", errors="ignore")
-            process = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=log_fh, **kwargs)
-            log_fh.close()
+            with open(log_file_path, "w", encoding="utf-8", errors="ignore") as log_fh:
+                process = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=log_fh, **kwargs)
             time.sleep(0.35)
-            if process.poll() is not None and not used_reencode:
-                # Si -c:v copy falló por bitstream H.264 no estándar, reintentar automáticamente con re-encode
+            if process.poll() is not None and (not used_reencode or self._detect_video_encoder() != 'libx264'):
                 err_txt = _read_ffmpeg_log()
-                print(f"[HLS] -c:v copy falló ({err_txt[:120]}), reintentando con re-encode...")
+                use_cpu_fallback = bool(used_reencode)
+                print(f"[HLS] Primer intento falló ({err_txt[:120]}), reintentando (cpu_fallback={use_cpu_fallback})...")
                 cmd, used_reencode = self._build_ffmpeg_hls_cmd(
                     input_file=input_file,
                     output_dir=output_dir,
@@ -425,10 +495,13 @@ class HLSTranscoder:
                     force_video_reencode=True,
                     start_time=start_time,
                     downscale_1080=downscale_1080,
+                    start_seg=start_seg,
+                    virtual_vod=virtual_vod,
+                    force_cpu_fallback=use_cpu_fallback,
+                    quality=q,
                 )
-                log_fh = open(log_file_path, "w", encoding="utf-8", errors="ignore")
-                process = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=log_fh, **kwargs)
-                log_fh.close()
+                with open(log_file_path, "w", encoding="utf-8", errors="ignore") as log_fh:
+                    process = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=log_fh, **kwargs)
                 time.sleep(0.35)
 
             if process.poll() is not None:

@@ -7,11 +7,23 @@ Inspirado en Plex/Radarr/Sonarr
 import requests
 import os
 import re
+import threading
+import unicodedata
 from pathlib import Path
+import config
 
 TMDB_API_KEY = "e0e4b911fdae8ee5cd6b64446f416da4"
 TMDB_BASE_URL = "https://api.themoviedb.org/3"
 TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p/w500"
+
+
+def get_tmdb_api_key():
+    """Retorna la API key activa de TMDB (runtime_config -> env -> default)."""
+    cfg_key = str(config.get_runtime_config_value('tmdb_api_key', '') or '').strip()
+    if cfg_key:
+        return cfg_key
+    env_key = str(os.getenv('TMDB_API_KEY', '') or '').strip()
+    return env_key or TMDB_API_KEY
 
 # Cache simple para evitar consultas repetidas
 _TMDB_CACHE = {}
@@ -20,7 +32,7 @@ _TMDB_CACHE = {}
 def search_movie(title, year=None):
     """Busca una película en TMDB"""
     params = {
-        'api_key': TMDB_API_KEY,
+        'api_key': get_tmdb_api_key(),
         'query': title,
         'language': 'es-MX'
     }
@@ -40,7 +52,7 @@ def search_movie(title, year=None):
 def search_tv_show(title, year=None):
     """Busca una serie de TV en TMDB"""
     params = {
-        'api_key': TMDB_API_KEY,
+        'api_key': get_tmdb_api_key(),
         'query': title,
         'language': 'es-MX'
     }
@@ -63,8 +75,9 @@ def get_movie_details(movie_id):
     if cache_key in _TMDB_CACHE:
         return _TMDB_CACHE[cache_key]
 
+    api_key = get_tmdb_api_key()
     params = {
-        'api_key': TMDB_API_KEY,
+        'api_key': api_key,
         'language': 'es-MX',
         'append_to_response': 'credits,release_dates,keywords,translations'
     }
@@ -78,7 +91,7 @@ def get_movie_details(movie_id):
         coll_es = ((result.get('belongs_to_collection') or {}).get('name') or '').strip()
         if (title_es and not re.search(r'[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]', title_es)) or (coll_es and not re.search(r'[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]', coll_es)):
             try:
-                en_resp = requests.get(f"{TMDB_BASE_URL}/movie/{movie_id}", params={'api_key': TMDB_API_KEY, 'language': 'en-US'}, timeout=8)
+                en_resp = requests.get(f"{TMDB_BASE_URL}/movie/{movie_id}", params={'api_key': api_key, 'language': 'en-US'}, timeout=8)
                 if en_resp.ok:
                     en_data = en_resp.json()
                     if title_es and not re.search(r'[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]', title_es) and en_data.get('title'):
@@ -107,7 +120,7 @@ def get_tv_details(tv_id):
         return _TMDB_CACHE[cache_key]
 
     params = {
-        'api_key': TMDB_API_KEY,
+        'api_key': get_tmdb_api_key(),
         'language': 'es-MX',
         'append_to_response': 'credits,content_ratings,keywords,translations'
     }
@@ -211,6 +224,11 @@ def extract_extended_tmdb_fields(details: dict, media_type: str = 'movie') -> di
             alt_candidates.append(cand)
     alt_titles_str = ' | '.join(alt_candidates) if alt_candidates else None
 
+    kw_low = (keywords_str or '').lower()
+    is_adult_hint = bool(details.get('adult')) or any(
+        term in kw_low for term in ('softcore', 'sexploitation', 'pornography', 'unsimulated sex', 'erotica')
+    )
+
     return {
         'tmdb_collection_id': collection_id,
         'tmdb_collection_name': collection_name or None,
@@ -226,6 +244,7 @@ def extract_extended_tmdb_fields(details: dict, media_type: str = 'movie') -> di
         'tmdb_title_en': title_en,
         'tmdb_alt_titles': alt_titles_str,
         'tmdb_tagline': tagline,
+        'is_adult_hint': is_adult_hint,
     }
 
 
@@ -273,66 +292,214 @@ def extract_tv_rating(tmdb_data):
     return None
 
 
+_UNRATED_TOKENS = frozenset({
+    'NR', 'NOT RATED', 'UNRATED', 'UR', 'N/A', 'NA', 'NONE', 'UNKNOWN', 'NULL',
+    'SIN CLASIFICAR', 'SIN RATING', 'S/C', 'PENDIENTE', 'TBD',
+})
+
+_RATING_CANONICAL_MAP = {
+    # Todo público -> G
+    'AA': 'G', 'A': 'G', 'G': 'G', 'TV-G': 'G', 'TVG': 'G', 'TV-Y': 'G', 'TVY': 'G',
+    'ATP': 'G', 'ALL': 'G', 'TODOS': 'G', 'TP': 'G', 'APTA': 'G', '0': 'G', '0+': 'G',
+    'U': 'G', 'L': 'G', 'LIVRE': 'G', 'TE': 'G',
+    # Guía parental -> PG
+    'B': 'PG', 'B-12': 'PG', 'B12': 'PG', 'PG': 'PG', 'TV-PG': 'PG', 'TVPG': 'PG',
+    'TV-Y7': 'PG', 'TVY7': 'PG', 'TV-Y7-FV': 'PG', '6': 'PG', '6+': 'PG',
+    '7': 'PG', '7+': 'PG', '8': 'PG', '8+': 'PG', '9': 'PG', '9+': 'PG', '10': 'PG', '10+': 'PG',
+    # B-15
+    'B-15': 'B-15', 'B15': 'B-15', 'B 15': 'B-15',
+    # PG-13 / 12-15
+    'PG-13': 'PG-13', 'PG13': 'PG-13', 'PG 13': 'PG-13',
+    '12': 'PG-13', '12+': 'PG-13', '12A': 'PG-13',
+    '13': 'PG-13', '13+': 'PG-13',
+    '14': 'PG-13', '14+': 'PG-13', '14A': 'PG-13',
+    '15': 'PG-13', '15+': 'PG-13', 'M': 'PG-13', 'MA15+': 'PG-13', 'R15+': 'PG-13',
+    # TV-14
+    'TV-14': 'TV-14', 'TV14': 'TV-14',
+    # 16+
+    '16': '16+', '16+': '16+',
+    # R
+    'C': 'R', 'R': 'R', 'TV-MA': 'R', 'TVMA': 'R', 'MA': 'R',
+    # 18+
+    '18': '18+', '18+': '18+', 'R18': '18+', 'R18+': '18+', '19': '18+', '19+': '18+', '21': '18+', '21+': '18+',
+    # NC-17
+    'D': 'NC-17', 'NC-17': 'NC-17', 'NC17': 'NC-17', 'X': 'NC-17', 'XXX': 'NC-17',
+    'ADULT': 'NC-17', 'ADULTS ONLY': 'NC-17', 'AO': 'NC-17',
+}
+
+_KID_SAFE_RATINGS = frozenset({'G', 'PG'})
+_KID_BLOCKED_RATINGS_CANON = frozenset({
+    'PG-13', 'B-15', 'TV-14', '16', '16+', 'R', 'TV-MA', 'C', 'D',
+    '18', '18+', 'R18+', 'R15+', 'MA15+', 'M', 'MA', 'NC-17', 'X',
+})
+_KID_DARK_GENRES = frozenset({
+    'terror', 'horror', 'thriller', 'suspense', 'suspenso', 'crimen', 'crime',
+    'belica', 'war', 'war & politics', 'erotico', 'erotica', 'erotic',
+    'adult', 'adultos', 'gore', 'slasher',
+})
+_KID_DARK_KEYWORDS = (
+    'gore', 'slasher', 'serial killer', 'hentai', 'ecchi', 'erotica', 'erotic',
+    'softcore', 'sexploitation', 'nudity', 'sexual violence', 'rape', 'torture',
+    'cannibal', 'snuff', 'prostitution', 'bdsm', 'porn',
+)
+_KID_POSITIVE_GENRES = frozenset({'familia', 'family', 'kids', 'infantil', 'ninos', 'children'})
+_KID_FOLDER_HINTS = ('infantil', 'ninos', 'kids', 'disney', 'pixar', 'dreamworks', 'junior', 'caricaturas')
+_ADULT_PATH_HINTS = ('+18', 'xxx', 'adultos', 'hentai', 'erotico', 'porn')
+
+
+def _strip_accents_lower(text):
+    norm = unicodedata.normalize('NFD', str(text or '').strip().lower())
+    return ''.join(ch for ch in norm if unicodedata.category(ch) != 'Mn')
+
+
 def normalize_rating(rating):
-    """Normaliza el rating a formato estándar (G, PG, PG-13, R, NC-17)"""
+    """Normaliza certificaciones TMDB/.nfo/MPAA/RTC a escala estándar (G, PG, B-15, PG-13, TV-14, 16+, R, 18+, NC-17) o None."""
     if not rating:
         return None
-    
-    rating = rating.strip().upper()
-    
-    # Mapeo de ratings MX (México)
-    mx_map = {
-        'AA': 'G',      # Aptas para todos
-        'A': 'G',       # Aptas para todos
-        'B': 'PG',      # Recomendadas para mayores de 12 años
-        'B-15': 'PG-13', # Mayores de 15 años
-        'C': 'R',       # Mayores de 18 años
-        'D': 'NC-17',   # Contenido para adultos
-    }
-    
-    # Mapeo de ratings US
-    us_map = {
-        'G': 'G',
-        'PG': 'PG',
-        'PG-13': 'PG-13',
-        'R': 'R',
-        'NC-17': 'NC-17',
-        'TV-Y': 'G',
-        'TV-Y7': 'PG',
-        'TV-G': 'G',
-        'TV-PG': 'PG',
-        'TV-14': 'PG-13',
-        'TV-MA': 'R',
-    }
-    
-    # Intentar mapeo MX o US
-    normalized = mx_map.get(rating) or us_map.get(rating)
-    if normalized:
-        return normalized
-    
-    # Si no hay mapeo, devolver el rating original
-    return rating
+
+    clean = re.sub(r'\s+', ' ', str(rating).strip()).upper()
+    if not clean or clean in _UNRATED_TOKENS:
+        return None
+
+    # Extraer token de frases MPAA tipo "Rated PG-13 for strong violence"
+    m_rated = re.match(r'^RATED\s+(NC-17|PG-13|TV-Y7(?:-FV)?|TV-PG|TV-14|TV-MA|TV-Y|TV-G|PG|G|R|X)\b', clean)
+    if m_rated:
+        clean = m_rated.group(1)
+    else:
+        clean = re.sub(
+            r'^(?:MEXICO|MX|USA|US|UK|GB|ES|SPAIN|AR|CL|CO|PE|BR|DE|FR|IT|JP|KR|AU|CA|NL|SE|NO|RU|IN)\s*[:\-/]\s*',
+            '',
+            clean,
+        ).strip()
+        clean = re.sub(
+            r'^(?:FSK|BBFC|MPAA|RTC|INCAA|ICAA|DJCTQ|KMRB|EIRIN)\s*[:\-]?\s*',
+            '',
+            clean,
+        ).strip()
+        clean = re.sub(r'\s*[\(\[].*?[\)\]]', '', clean).strip()
+        # Conservar el prefijo de clasificación si viene seguido de descripción
+        m_head = re.match(
+            r'^(NC-17|PG-13|TV-Y7(?:-FV)?|TV-PG|TV-14|TV-MA|TV-Y|TV-G|B-15|B15|B-12|B12|MA15\+|R15\+|R18\+|\d{1,2}\+?|AA|A|B|C|D|G|PG|R|M|U|L|X|ATP)\b(?:\s+.*)?$',
+            clean,
+        )
+        if m_head:
+            clean = m_head.group(1)
+
+    if not clean or clean in _UNRATED_TOKENS:
+        return None
+
+    mapped = _RATING_CANONICAL_MAP.get(clean)
+    if mapped:
+        return mapped
+
+    m_num = re.match(r'^(\d{1,2})\+?$', clean)
+    if m_num:
+        age = int(m_num.group(1))
+        if age <= 5:
+            return 'G'
+        if age <= 11:
+            return 'PG'
+        if age <= 15:
+            return 'PG-13'
+        if age <= 17:
+            return '16+'
+        return '18+'
+
+    return clean
+
+
+def is_kid_safe_video(item):
+    """Reglas estrictas estilo Netflix Kids para filtrar videos (acepta dict o sqlite3.Row)."""
+    if item is None:
+        return False
+
+    def _val(key, default=None):
+        try:
+            return item[key]
+        except Exception:
+            if hasattr(item, 'get'):
+                return item.get(key, default)
+            return default
+
+    if bool(_val('is_adult')):
+        return False
+
+    path_raw = _strip_accents_lower(_val('rel_path') or _val('path') or '')
+    if any(hint in path_raw for hint in _ADULT_PATH_HINTS):
+        return False
+
+    raw_rating = str(_val('tmdb_rating') or '').strip()
+    raw_up = raw_rating.upper()
+    if raw_up and ('UNRATED' in raw_up or 'NOT RATED' in raw_up):
+        return False
+
+    norm_rating = normalize_rating(raw_rating)
+    if norm_rating:
+        if norm_rating in _KID_BLOCKED_RATINGS_CANON or norm_rating not in _KID_SAFE_RATINGS:
+            return False
+
+    raw_genres_val = _val('genres')
+    genres_parts = []
+    if isinstance(raw_genres_val, (list, tuple, set)):
+        genres_parts.extend(str(g) for g in raw_genres_val if g)
+    for g_field in (_val('tmdb_genres'), _val('genre')):
+        if g_field:
+            genres_parts.extend(str(g_field).split(','))
+    genre_tokens = {_strip_accents_lower(g) for g in genres_parts if str(g).strip()}
+
+    if genre_tokens.intersection(_KID_DARK_GENRES):
+        return False
+
+    kw_norm = _strip_accents_lower(_val('tmdb_keywords') or '')
+    if kw_norm and any(k in kw_norm for k in _KID_DARK_KEYWORDS):
+        return False
+
+    # Señal positiva obligatoria (evita pasar películas/animes sin rating como 8 Mile, 99 Moons o A Kite)
+    if genre_tokens.intersection(_KID_POSITIVE_GENRES):
+        return True
+    if norm_rating in _KID_SAFE_RATINGS:
+        return True
+
+    tmdb_id_val = _val('tmdb_id')
+    has_tmdb = bool(tmdb_id_val and str(tmdb_id_val).strip() not in ('', '0', 'None', 'none'))
+    if not has_tmdb and not genre_tokens and any(hint in path_raw for hint in _KID_FOLDER_HINTS):
+        return True
+
+    return False
 
 
 def download_poster(poster_path, thumbnails_folder, filename_base):
-    """Descarga el poster y guarda localmente"""
+    """Descarga el poster y guarda localmente de forma atómica y segura para macOS/Windows."""
     if not poster_path:
         return None
-    
+
+    tmp_path = None
     try:
+        import utils
         poster_url = f"{TMDB_IMAGE_BASE}{poster_path}"
         response = requests.get(poster_url, timeout=15)
         if response.status_code == 200:
-            safe_name = re.sub(r'[^\w\s-]', '', filename_base).strip()
+            raw_base = utils.sanitize_name(filename_base or "poster")
+            safe_name = re.sub(r'[\\/*?:"<>|\'`]+', '', raw_base).strip(' .')
+            if not safe_name:
+                safe_name = "poster"
             poster_filename = f"{safe_name}.jpg"
             poster_path_local = os.path.join(thumbnails_folder, poster_filename)
-            
-            with open(poster_path_local, 'wb') as f:
+            os.makedirs(thumbnails_folder, exist_ok=True)
+            tmp_path = f"{poster_path_local}.tmp.{os.getpid()}.{threading.get_ident()}"
+            with open(tmp_path, 'wb') as f:
                 f.write(response.content)
-            
+            os.replace(tmp_path, poster_path_local)
+            tmp_path = None
+
             print(f"✅ Poster descargado: {poster_filename}")
             return poster_filename
     except Exception as e:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
         print(f"❌ Error descargando poster: {e}")
     return None
 
@@ -359,8 +526,53 @@ def extract_tmdb_id_from_path(file_path):
     for pattern in patterns:
         match = re.search(pattern, path_str)
         if match:
-            return match.group(1)
+            return int(match.group(1))
     
+    return None
+
+
+def extract_imdb_id_from_path(file_path):
+    """Extrae un ID de IMDb (tt1234567) desde cualquier parte de la ruta."""
+    match = re.search(r'(?i)\b(tt\d{6,10})\b', str(file_path or ''))
+    return match.group(1).lower() if match else None
+
+
+def find_by_imdb_id(imdb_id, is_series=None):
+    """Resuelve una película o serie en TMDB a partir de un ID de IMDb."""
+    if not imdb_id:
+        return None
+    try:
+        r = requests.get(
+            f"{TMDB_BASE_URL}/find/{imdb_id}",
+            params={'api_key': get_tmdb_api_key(), 'external_source': 'imdb_id', 'language': 'es-MX'},
+            timeout=10,
+        )
+        r.raise_for_status()
+        data = r.json() or {}
+        movie_hits = data.get('movie_results') or []
+        tv_hits = data.get('tv_results') or []
+        if is_series is True and tv_hits:
+            res = get_tv_details(tv_hits[0]['id'])
+            if res:
+                res['media_type'] = 'tv'
+            return res
+        if is_series is False and movie_hits:
+            res = get_movie_details(movie_hits[0]['id'])
+            if res:
+                res['media_type'] = 'movie'
+            return res
+        if movie_hits:
+            res = get_movie_details(movie_hits[0]['id'])
+            if res:
+                res['media_type'] = 'movie'
+            return res
+        if tv_hits:
+            res = get_tv_details(tv_hits[0]['id'])
+            if res:
+                res['media_type'] = 'tv'
+            return res
+    except Exception as e:
+        print(f"Error buscando IMDb ID {imdb_id} en TMDB: {e}")
     return None
 
 
@@ -387,35 +599,46 @@ def extract_year_from_path(file_path):
 def is_series_pattern(file_path):
     """
     Detecta si la ruta corresponde a una serie.
-    Usa límites de palabra para evitar falsos positivos como 'templo' con 'temp'.
+    Incluye carpetas Temporada/Season, categorías Series/Anime/Dorama y carpetas OVA/Special.
     """
     path_str = str(file_path).replace('\\', '/')
     if re.search(r'(?:^|/)((?:temporadas?|seasons?|temp)\b[\s._-]*\d*|s\d{1,2})(?:/|$)', path_str, re.IGNORECASE):
         return True
     if re.search(r'\b(?:temporada|season)\s*\d*\b', path_str, re.IGNORECASE):
         return True
+    if re.search(r'(?:^|/)(?:series|anime|doramas?|k-?dramas?|tv[\s._-]?shows?)(?:/|$)', path_str, re.IGNORECASE):
+        return True
+    if re.search(r'(?:^|/)(?:ova|oad|ona|specials?|especiales)(?:\s*\d+)?(?:/|$)', path_str, re.IGNORECASE):
+        return True
     return False
 
 
 def is_series_episode(filename):
     """
-    Detecta si el nombre del archivo es un episodio
-    Patrones: S01E01, 1x01, Episodio 1, Capítulo 1
+    Detecta si el nombre del archivo es un episodio.
+    Patrones: S01E01, 1x01, Episodio 1, Capítulo 1, Cap 1, Ep 1, 01.mkv, OVA/OAD/Especial.
     """
-    filename_only = os.path.splitext(filename)[0]
-    
+    filename_only = os.path.splitext(str(filename or ''))[0].strip()
+    if not filename_only:
+        return False
+
     episode_patterns = [
-        r'S\d{1,2}E\d{1,2}',        # S01E01, S1E1
-        r'\d{1,2}x\d{1,2}',         # 1x01, 02x03
-        r'episodio\s*\d+',           # Episodio 1
-        r'cap[ií]tulo\s*\d+',       # Capítulo 1
-        r'episode\s*\d+',            # Episode 1
+        r'S\d{1,2}\s*E\d{1,3}',                     # S01E01, S1E1, S01E100
+        r'\b\d{1,2}x\d{1,3}\b',                     # 1x01, 02x03
+        r'\bepisodio\s*\d+',                        # Episodio 1
+        r'\bcap[ií]tulo\s*\d+',                    # Capítulo 1
+        r'\bepisode\s*\d+',                         # Episode 1
+        r'\b(?:cap|ep)\.?\s*\d+\b',                 # Cap 1, Ep. 02
+        r'\b(?:ova|oad|especial(?:es)?)(?:\s*\d+)?\b',  # OVA, OAD, Especial 1
+        r'^0\d{1,2}(?:$|[\s._-].*)',                # 01.mkv, 001.mkv, 01 - Pilot.mkv
+        r'^\d{1,2}$',                               # 1.mkv, 12.mp4
+        r'^\d{1,2}\s*[-_]\s*.*',                    # 1 - Pilot.mkv, 12_Title.mp4
     ]
-    
+
     for pattern in episode_patterns:
         if re.search(pattern, filename_only, re.IGNORECASE):
             return True
-    
+
     return False
 
 
@@ -491,14 +714,22 @@ def get_series_folder_name(file_path):
 def clean_title_for_search(title):
     """
     Limpia el título para búsqueda en TMDB
-    Conserve el nombre limpio sin tags de calidad
+    Conserve el nombre limpio sin tags de calidad, años o IDs
     """
     # Obtener solo el nombre sin extensión
     title = os.path.splitext(title)[0]
-    
+
+    # Quitar etiquetas tmdb-ID e IDs de IMDb (tt1234567)
+    title = re.sub(r'(?i)[\(\[\{]\s*tmdb[-=_]?\d+\s*[\)\]\}]', ' ', title)
+    title = re.sub(r'(?i)\btmdb[-=_]\d+\b', ' ', title)
+    title = re.sub(r'(?i)\btt\d{6,10}\b', ' ', title)
+
+    # Quitar años entre paréntesis/corchetes/llaves (ej. (2013), (2011-2018))
+    title = re.sub(r'[\(\[\{]\s*(?:19|20)\d{2}(?:\s*-\s*(?:19|20)?\d{2,4})?\s*[\)\]\}]', ' ', title)
+
     # Reemplazar puntos y guiones bajos por espacios
     title = title.replace('.', ' ').replace('_', ' ')
-    
+
     # Quitar tags de calidad y otros unwanted
     trash = [
         '1080p', '720p', '480p', '4k', '2160p',
@@ -507,28 +738,34 @@ def clean_title_for_search(title):
         'dual', 'latino', 'castellano', 'subtitulado',
         'remastered', 'dvdrip', 'hdrip', 'dvd', 'tv'
     ]
-    
+
     for t in trash:
         title = re.sub(rf'(?i)\b{t}\b', '', title)
-    
+
     # Quitar patrones de episodio del final
     title = re.sub(r'(?i)(s\d{1,2}e\d{1,2}|temporada\s*\d+|episode\s*\d+|ep\.?\s*\d+).*$', '', title)
-    
-    # Limpiar espacios múltiples
-    title = re.sub(r'[\-\s]+', ' ', title).strip()
-    
+
+    # Quitar año suelto al final
+    title = re.sub(r'\s+(?:19|20)\d{2}\s*$', '', title)
+
+    # Limpiar espacios y guiones múltiples
+    title = re.sub(r'\s+-\s+', ' ', title)
+    title = re.sub(r'\s+', ' ', title).strip(' -')
+
     return title
 
 
 def detect_video_type(file_path):
     """
-    Detecta si es película o serie basado en la estructura de carpetas
-   Serie: Si la ruta contiene "Temporada" o "Season"
-    Movie: Todo lo demás
+    Detecta si es película o serie basado en la estructura de carpetas y patrón del archivo.
+    Serie: Si la ruta contiene carpeta de temporada/categoría de series o nombre de episodio.
+    Movie: Todo lo demás.
     """
     if is_series_pattern(file_path):
         return 'series'
-    
+    if is_series_episode(os.path.basename(str(file_path or ''))):
+        return 'series'
+
     return 'movie'
 
 
@@ -572,7 +809,7 @@ def auto_tag_video(file_path, video_type=None):
     
     result = None
     
-    # === PLAN A: ID Directo (precisión 100%) ===
+    # === PLAN A: ID Directo (TMDB o IMDb, precisión 100%) ===
     if tmdb_id:
         print(f"🎯 ID encontrado en ruta: {tmdb_id} (tipo: {video_type})")
         
@@ -584,6 +821,11 @@ def auto_tag_video(file_path, video_type=None):
             result = get_movie_details(tmdb_id)
             if result:
                 result['media_type'] = 'movie'
+    else:
+        imdb_id = extract_imdb_id_from_path(file_path)
+        if imdb_id:
+            print(f"🎯 IMDb ID encontrado en ruta: {imdb_id} (tipo: {video_type})")
+            result = find_by_imdb_id(imdb_id, is_series=is_series)
     
     # === PLAN B: Buscar por nombre ===
     if not result:
@@ -591,15 +833,26 @@ def auto_tag_video(file_path, video_type=None):
             # Serie sin ID → buscar por nombre de serie
             print(f"🔍 Buscando serie: '{series_name}' (año: {year or 'N/A'})")
             search_result = search_tv_show(series_name, year)
+            if not search_result and year:
+                search_result = search_tv_show(series_name, None)
             if search_result:
                 result = get_tv_details(search_result['id'])
                 if result:
                     result['media_type'] = 'tv'
         else:
-            # Película sin ID → buscar por nombre de archivo
+            # Película sin ID → buscar por nombre de archivo, luego sin año y luego por carpeta padre
             title = clean_title_for_search(filename)
             print(f"🔍 Buscando película: '{title}' (año: {year or 'N/A'})")
             search_result = search_movie(title, year)
+            if not search_result and year:
+                search_result = search_movie(title, None)
+            if not search_result:
+                parent_dir = os.path.basename(os.path.dirname(str(file_path)))
+                if parent_dir and parent_dir.strip().lower() not in {'peliculas', 'movies', 'video', 'videos', 'cine', 'otros', 'descargas'}:
+                    parent_title = clean_title_for_search(parent_dir)
+                    if parent_title and parent_title.lower() != title.lower():
+                        print(f"🔍 Fallback carpeta película: '{parent_title}' (año: {year or 'N/A'})")
+                        search_result = search_movie(parent_title, year) or (search_movie(parent_title, None) if year else None)
             if search_result:
                 result = get_movie_details(search_result['id'])
                 if result:
@@ -743,7 +996,8 @@ def extract_embedded_subtitles_for_video(full_video_path: str) -> int:
     return created
 
 
-_ENRICH_LOCK = False
+_ENRICH_LOCK = threading.Lock()
+
 
 def enrich_extended_tmdb_metadata_async():
     """
@@ -751,10 +1005,8 @@ def enrich_extended_tmdb_metadata_async():
     pero aún no tienen tmdb_director, tmdb_cast, tmdb_collection_name o tmdb_vote_average.
     Agrupa por (tmdb_id, folder_type) para hacer solo 1 petición por serie/película.
     """
-    global _ENRICH_LOCK
-    if _ENRICH_LOCK:
+    if not _ENRICH_LOCK.acquire(blocking=False):
         return
-    _ENRICH_LOCK = True
     try:
         import time
         import config
@@ -765,8 +1017,10 @@ def enrich_extended_tmdb_metadata_async():
             SELECT DISTINCT tmdb_id, folder_type
             FROM media
             WHERE media_type = 'video'
+              AND COALESCE(metadata_locked, 0) = 0
               AND tmdb_id IS NOT NULL AND tmdb_id > 0
-              AND (tmdb_director IS NULL OR tmdb_director = ''
+              AND (tmdb_poster IS NULL OR tmdb_poster = ''
+                   OR tmdb_director IS NULL OR tmdb_director = ''
                    OR tmdb_cast IS NULL OR tmdb_cast = ''
                    OR tmdb_vote_average IS NULL OR tmdb_vote_average = 0
                    OR tmdb_alt_titles IS NULL OR tmdb_alt_titles = '')
@@ -787,6 +1041,17 @@ def enrich_extended_tmdb_metadata_async():
                 if not details:
                     continue
                 ext = extract_extended_tmdb_fields(details, 'tv' if f_type in ('series', 'anime', 'tv') else 'movie')
+                poster_file_local = None
+                if details.get('poster_path'):
+                    poster_target = f"poster_{tmdb_id_val}.jpg"
+                    if os.path.isfile(os.path.join(config.THUMBNAILS_FOLDER, poster_target)):
+                        poster_file_local = poster_target
+                    else:
+                        poster_file_local = download_poster(details['poster_path'], config.THUMBNAILS_FOLDER, f"poster_{tmdb_id_val}")
+                resolved_title = details.get('title') or details.get('name') or None
+                raw_date = details.get('release_date') or details.get('first_air_date') or ''
+                resolved_year = int(raw_date[:4]) if str(raw_date)[:4].isdigit() else None
+
                 coll_poster = None
                 if ext.get('tmdb_collection_poster') and ext.get('tmdb_collection_id'):
                     coll_file = f"collection_{ext['tmdb_collection_id']}.jpg"
@@ -797,6 +1062,9 @@ def enrich_extended_tmdb_metadata_async():
                 wconn = get_db()
                 wconn.execute('''
                     UPDATE media SET
+                        tmdb_poster = COALESCE(NULLIF(tmdb_poster, ''), ?),
+                        tmdb_title = COALESCE(NULLIF(tmdb_title, ''), ?),
+                        tmdb_year = COALESCE(tmdb_year, ?),
                         tmdb_collection_id = COALESCE(?, tmdb_collection_id),
                         tmdb_collection_name = COALESCE(?, tmdb_collection_name),
                         tmdb_collection_poster = COALESCE(?, tmdb_collection_poster),
@@ -813,6 +1081,9 @@ def enrich_extended_tmdb_metadata_async():
                         tmdb_tagline = COALESCE(?, tmdb_tagline)
                     WHERE tmdb_id = ? AND media_type = 'video'
                 ''', (
+                    poster_file_local,
+                    resolved_title,
+                    resolved_year,
                     ext.get('tmdb_collection_id'),
                     ext.get('tmdb_collection_name'),
                     coll_poster or ext.get('tmdb_collection_poster'),
@@ -850,4 +1121,4 @@ def enrich_extended_tmdb_metadata_async():
     except Exception as e:
         print(f"[TMDB v5.0.2] Error general en enrich_extended_tmdb_metadata_async: {e}")
     finally:
-        _ENRICH_LOCK = False
+        _ENRICH_LOCK.release()

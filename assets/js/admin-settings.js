@@ -157,9 +157,10 @@ async function submitSetupWizard() {
  * `showSettingsPanel()`
  * Punto de entrada principal para abrir el panel de ajustes o administración según el rol del usuario.
  */
-function showSettingsPanel() {
+function showSettingsPanel(initialTab = null) {
+    closeKrakenAccountDrawer();
     if (document.getElementById('kraken-settings-modal')) {
-        document.getElementById('kraken-settings-modal').remove();
+        closeKrakenSettingsModal();
     }
 
     fetch('/api/setup/status')
@@ -168,13 +169,186 @@ function showSettingsPanel() {
             if (d.needs_setup) {
                 showFirstTimeSetup(d);
             } else {
-                const pin = getMasterPin('PIN requerido para acceder a Configuración:');
-                if (!pin) return;
-                showAdminPanel(pin);
+                showUnifiedSettingsModal(d, initialTab || null);
             }
         })
-        .catch(() => showToast('Error cargando configuración', 'error'));
+        .catch(() => {
+            const offlineActive = !navigator.onLine || (typeof window.isOfflineModeEnabled === 'function' && window.isOfflineModeEnabled());
+            if (offlineActive) {
+                showUnifiedSettingsModal({ needs_setup: false, offline_fallback: true }, initialTab || null);
+            } else {
+                showToast('Error cargando configuración', 'error');
+            }
+        });
 }
+
+function openAdminDashboard() {
+    if (typeof window.isCurrentUserSuperAdmin !== 'function' || !window.isCurrentUserSuperAdmin()) {
+        showToast('Solo el administrador puede acceder al Dashboard', 'warning');
+        return;
+    }
+    showSettingsPanel('dashboard');
+}
+window.openAdminDashboard = openAdminDashboard;
+
+function openUserSpotifyImporter() {
+    showSettingsPanel('spotify');
+}
+window.openUserSpotifyImporter = openUserSpotifyImporter;
+
+function closeKrakenAccountDrawer() {
+    document.getElementById('kraken-account-drawer')?.remove();
+}
+window.closeKrakenAccountDrawer = closeKrakenAccountDrawer;
+
+function openKrakenAccountDrawer() {
+    if (document.getElementById('kraken-account-drawer')) {
+        closeKrakenAccountDrawer();
+        return;
+    }
+    const isAdmin = typeof window.isCurrentUserSuperAdmin === 'function' && window.isCurrentUserSuperAdmin();
+    const userObj = (window.krakenAuth && typeof window.krakenAuth.getUser === 'function')
+        ? window.krakenAuth.getUser()
+        : {};
+    const displayName = window.MY_NAME || userObj.username || 'Usuario';
+    const displayEmail = window.MY_EMAIL || userObj.email || 'Sesión local';
+    const avatarUrl = userObj.avatar_url || '';
+    const initial = String(displayName || 'U').trim().charAt(0).toUpperCase() || 'U';
+    const roleLabel = isAdmin ? 'Administrador' : (userObj.role === 'beta' ? 'Invitado Beta' : 'Usuario');
+    const roleBadgeCls = isAdmin
+        ? 'bg-amber-500/20 text-amber-300 border-amber-500/35'
+        : (userObj.role === 'beta' ? 'bg-purple-500/20 text-purple-300 border-purple-500/35' : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30');
+
+    const onlineNames = new Set(
+        (window.LAST_USERS_DATA || [])
+            .filter(u => u && u.session_id && u.name)
+            .map(u => String(u.name).trim().toLowerCase())
+    );
+    const onlineCount = Math.max(1, onlineNames.size);
+
+    const drawer = document.createElement('div');
+    drawer.id = 'kraken-account-drawer';
+    drawer.className = 'fixed inset-0 z-[9990] flex justify-end bg-black/70 backdrop-blur-sm animate-fade-in';
+    drawer.onclick = (e) => { if (e.target === drawer) closeKrakenAccountDrawer(); };
+    drawer.innerHTML = `
+        <div class="w-80 max-w-[86vw] h-full bg-[#090a0e] border-l border-white/10 shadow-2xl flex flex-col overflow-y-auto custom-scroll">
+            <div class="p-6 pb-5 border-b border-white/10 flex flex-col items-center text-center relative">
+                <button type="button" onclick="closeKrakenAccountDrawer()"
+                    class="absolute top-3.5 right-3.5 w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center transition">
+                    <i class="fa-solid fa-xmark text-sm"></i>
+                </button>
+                <div class="w-20 h-20 rounded-2xl overflow-hidden bg-gradient-to-br from-emerald-500 to-cyan-600 border-2 ${isAdmin ? 'border-amber-400/70' : 'border-emerald-400/50'} flex items-center justify-center text-3xl font-black text-white shadow-xl mb-3">
+                    ${avatarUrl ? `<img src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(initial)}" class="w-full h-full object-cover" onerror="this.remove(); this.parentElement.textContent='${escapeHtml(initial)}';">` : escapeHtml(initial)}
+                </div>
+                <div class="text-base font-bold text-amber-300 truncate max-w-full">${escapeHtml(displayName)}</div>
+                <div class="text-xs text-zinc-500 truncate max-w-full mt-0.5">${escapeHtml(displayEmail)}</div>
+                <span class="mt-2 px-2.5 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-wider ${roleBadgeCls}">${roleLabel}</span>
+            </div>
+
+            <div class="p-3 space-y-1 flex-1">
+                <button type="button" onclick="closeKrakenAccountDrawer(); if(typeof showEditProfileModal==='function') showEditProfileModal();"
+                    class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl hover:bg-white/5 text-zinc-200 hover:text-white text-sm font-medium transition text-left">
+                    <i class="fa-regular fa-user w-5 text-center text-zinc-400"></i>
+                    <span>Perfil</span>
+                </button>
+
+                <button type="button" onclick="closeKrakenAccountDrawer(); if(typeof showRadarActivityPanel==='function') showRadarActivityPanel();"
+                    class="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl hover:bg-white/5 text-zinc-200 hover:text-white text-sm font-medium transition text-left">
+                    <span class="flex items-center gap-3.5">
+                        <i class="fa-solid fa-user-group w-5 text-center text-zinc-400"></i>
+                        <span>Amigos y Radar</span>
+                    </span>
+                    <span id="account-drawer-online-badge" class="min-w-[22px] h-[22px] px-1.5 rounded-full bg-amber-500 text-black text-[11px] font-black flex items-center justify-center">${onlineCount}</span>
+                </button>
+
+                <button type="button" onclick="closeKrakenAccountDrawer(); if(typeof renderFolderView==='function') renderFolderView('');"
+                    class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl hover:bg-white/5 text-zinc-200 hover:text-white text-sm font-medium transition text-left">
+                    <i class="fa-solid fa-folder-tree w-5 text-center text-amber-400"></i>
+                    <span>Explorador de carpetas</span>
+                </button>
+
+                <button type="button" onclick="closeKrakenAccountDrawer(); if(typeof ver==='function') ver('offline');"
+                    class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl hover:bg-white/5 text-zinc-200 hover:text-white text-sm font-medium transition text-left">
+                    <i class="fa-solid fa-circle-arrow-down w-5 text-center text-zinc-400"></i>
+                    <span>Descargas Offline</span>
+                </button>
+
+                <button type="button" onclick="closeKrakenAccountDrawer(); openUserSpotifyImporter();"
+                    class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl hover:bg-white/5 text-zinc-200 hover:text-white text-sm font-medium transition text-left">
+                    <i class="fa-brands fa-spotify w-5 text-center text-emerald-400"></i>
+                    <span>Importar Playlist Spotify</span>
+                </button>
+
+                <button type="button" onclick="closeKrakenAccountDrawer(); showSettingsPanel();"
+                    class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl hover:bg-white/5 text-zinc-200 hover:text-white text-sm font-medium transition text-left">
+                    <i class="fa-solid fa-gear w-5 text-center text-zinc-400"></i>
+                    <span>Configuración</span>
+                </button>
+
+                <div class="px-3.5 py-2.5 mt-1 rounded-xl bg-white/[0.03] border border-white/10">
+                    <div class="flex items-center justify-between gap-2 mb-1.5">
+                        <span class="text-xs font-bold text-zinc-200 flex items-center gap-2">
+                            <i class="fa-solid fa-snowflake text-cyan-400"></i>
+                            <span>Tema de Temporada</span>
+                        </span>
+                        <span class="text-[9px] uppercase tracking-wider text-zinc-500 font-bold">Auto</span>
+                    </div>
+                    <select id="account-seasonal-select"
+                        onchange="(function(v){ try{localStorage.setItem('kraken_seasonal', v);}catch(_){} if(typeof window.applyKrakenSeasonTheme==='function') window.applyKrakenSeasonTheme(v); if(typeof renderLib==='function') renderLib(); })(this.value)"
+                        class="w-full bg-[#121620] border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 focus:outline-none focus:border-emerald-500">
+                        <option value="auto">Automático (estación actual)</option>
+                        <option value="winter">❄️ Invierno & Navidad</option>
+                        <option value="halloween">🎃 Halloween</option>
+                        <option value="muertos">🌼 Día de Muertos</option>
+                        <option value="spring">🌸 Primavera</option>
+                        <option value="summer">☀️ Verano</option>
+                        <option value="autumn">🍁 Otoño</option>
+                        <option value="off">Desactivado (OLED puro)</option>
+                    </select>
+                </div>
+
+                ${isAdmin ? `
+                <div class="pt-3 mt-2 border-t border-white/10">
+                    <div class="px-3.5 pb-1.5 text-[10px] font-bold uppercase tracking-widest text-amber-400/80">Administración</div>
+                    <button type="button" onclick="closeKrakenAccountDrawer(); openAdminDashboard();"
+                        class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl hover:bg-amber-500/10 text-amber-300 hover:text-amber-200 text-sm font-semibold transition text-left">
+                        <i class="fa-solid fa-gauge-high w-5 text-center text-amber-400"></i>
+                        <span>Dashboard en Vivo</span>
+                    </button>
+                    <button type="button" onclick="closeKrakenAccountDrawer(); if(typeof ver==='function') ver('downloader');"
+                        class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl hover:bg-white/5 text-zinc-200 hover:text-white text-sm font-medium transition text-left">
+                        <i class="fa-solid fa-cloud-arrow-down w-5 text-center text-cyan-400"></i>
+                        <span>Descargador (YT / Spotify)</span>
+                    </button>
+                    <button type="button" onclick="closeKrakenAccountDrawer(); if(typeof showDuplicatesPanel==='function') showDuplicatesPanel();"
+                        class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl hover:bg-white/5 text-zinc-200 hover:text-white text-sm font-medium transition text-left">
+                        <i class="fa-solid fa-copy w-5 text-center text-amber-400"></i>
+                        <span>Duplicados</span>
+                    </button>
+                    <button type="button" onclick="closeKrakenAccountDrawer(); showSettingsPanel('general');"
+                        class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl hover:bg-white/5 text-zinc-200 hover:text-white text-sm font-medium transition text-left">
+                        <i class="fa-solid fa-server w-5 text-center text-zinc-400"></i>
+                        <span>Panel de Servidor</span>
+                    </button>
+                </div>` : ''}
+            </div>
+
+            <div class="p-3 border-t border-white/10">
+                <button type="button" onclick="closeKrakenAccountDrawer(); if(window.krakenAuth) window.krakenAuth.logout();"
+                    class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl hover:bg-red-500/10 text-zinc-300 hover:text-red-300 text-sm font-medium transition text-left">
+                    <i class="fa-solid fa-users-gear w-5 text-center text-zinc-400"></i>
+                    <span>Cambiar de perfil</span>
+                </button>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(drawer);
+    try {
+        const sel = drawer.querySelector('#account-seasonal-select');
+        if (sel) sel.value = localStorage.getItem('kraken_seasonal') || 'auto';
+    } catch (_) {}
+}
+window.openKrakenAccountDrawer = openKrakenAccountDrawer;
 
 /**
  * `showFirstTimeSetup(d)`
@@ -319,35 +493,1067 @@ async function submitFirstTimeSetup() {
  * `showAdminPanel(pin)`
  * Construye y abre el panel de administración (pestañas de Ajustes, Usuarios, Contenido +18 y Subtítulos).
  */
+async function pickAdminSettingsFolder(pin) {
+    const activePin = pin || window._currentAdminModalPin || sessionStorage.getItem('kraken_master_pin') || '';
+    const btn = document.getElementById('btn-pick-settings-folder');
+    const input = document.getElementById('settings-media-path');
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+    }
+    try {
+        const res = await fetch('/api/system/pick_folder', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Master-Pin': activePin
+            },
+            body: JSON.stringify({ pin: activePin })
+        });
+        const data = await res.json();
+        if (data.ok && data.path && input) {
+            input.value = data.path;
+        } else if (data.error && !data.cancelled) {
+            showToast(data.error, 'error');
+        }
+    } catch (e) {
+        showToast('No se pudo abrir el selector de carpetas', 'error');
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fa-solid fa-folder mr-1"></i> Elegir';
+        }
+    }
+}
+
+function copyTextQuick(text, label) {
+    if (!text) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text)
+            .then(() => showToast(`${label || 'Enlace'} copiado`, 'success'))
+            .catch(() => showToast('No se pudo copiar', 'error'));
+    } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+        showToast(`${label || 'Enlace'} copiado`, 'success');
+    }
+}
+
+function toggleSettingsLanQr(url) {
+    const box = document.getElementById('settings-lan-qr-box');
+    const canvas = document.getElementById('settings-lan-qr-canvas');
+    if (!box || !canvas || !url) return;
+    const willShow = box.classList.contains('hidden');
+    box.classList.toggle('hidden', !willShow);
+    if (willShow) {
+        canvas.innerHTML = '';
+        if (typeof QRCode !== 'undefined') {
+            new QRCode(canvas, { text: url, width: 150, height: 150, colorDark: '#000000', colorLight: '#ffffff' });
+        } else {
+            canvas.innerHTML = '<span class="text-xs text-zinc-500">QR no disponible</span>';
+        }
+    }
+}
+
+function _buildNetworkCardHtml(net) {
+    const lanUrl = (net && net.lan_url) ? net.lan_url : '';
+    const localUrl = (net && net.local_url) ? net.local_url : window.location.origin;
+    const activePort = (net && net.port) ? net.port : '7777';
+    return `
+        <div class="p-4 rounded-xl bg-emerald-950/25 border border-emerald-500/30 space-y-2.5">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-emerald-400 uppercase tracking-widest">
+                    <i class="fa-solid fa-network-wired mr-1.5"></i> Acceso Local y Red (Wi-Fi)
+                </span>
+                <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Puerto ${activePort}</span>
+            </div>
+            <div class="space-y-1.5 text-xs">
+                <div class="flex items-center justify-between gap-2 bg-black/40 rounded-lg px-3 py-2 border border-white/5">
+                    <div class="min-w-0">
+                        <span class="text-[10px] text-zinc-400 block">En tu red local (Celular / TV / otra PC)</span>
+                        <code class="text-emerald-300 font-mono text-xs break-all">${lanUrl || localUrl}</code>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button type="button" onclick="copyTextQuick('${lanUrl || localUrl}', 'URL LAN')"
+                                class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold transition" title="Copiar dirección LAN">
+                            <i class="fa-regular fa-copy mr-1"></i>Copiar
+                        </button>
+                        <button type="button" onclick="toggleSettingsLanQr('${lanUrl || localUrl}')"
+                                class="px-2.5 py-1.5 rounded-lg bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-200 text-[11px] font-bold transition" title="Ver código QR">
+                            <i class="fa-solid fa-qrcode mr-1"></i>QR
+                        </button>
+                    </div>
+                </div>
+                <div class="flex items-center justify-between gap-2 bg-black/30 rounded-lg px-3 py-1.5 border border-white/5">
+                    <span class="text-[11px] text-zinc-400">Este equipo: <code class="text-zinc-200 font-mono">${localUrl}</code></span>
+                    <button type="button" onclick="copyTextQuick('${localUrl}', 'URL local')" class="text-[10px] text-zinc-400 hover:text-white transition">Copiar</button>
+                </div>
+                <div id="settings-lan-qr-box" class="hidden pt-2 flex flex-col items-center">
+                    <div id="settings-lan-qr-canvas" class="p-2.5 bg-white rounded-xl shadow-lg"></div>
+                    <span class="text-[10px] text-zinc-400 mt-1.5">Escanea desde tu celular conectado al mismo Wi-Fi</span>
+                </div>
+            </div>
+        </div>`;
+}
+
+async function loadSettingsNetworkCard(pin) {
+    const host = document.getElementById('settings-network-card-host');
+    if (!host) return;
+    try {
+        const res = await fetch('/api/system/network', {
+            headers: { 'X-Master-Pin': pin || window._currentAdminModalPin || sessionStorage.getItem('kraken_master_pin') || '' }
+        });
+        if (!res.ok) return;
+        const net = await res.json();
+        host.innerHTML = _buildNetworkCardHtml(net);
+    } catch (_) {}
+}
+
 function showAdminPanel(pin) {
+    if (document.getElementById('kraken-settings-modal')) {
+        closeKrakenSettingsModal();
+    }
     fetch('/api/setup/status')
         .then(r => r.json())
         .then(d => {
-            const html = `
-            <div id="kraken-settings-modal" class="fixed inset-0 bg-black/90 backdrop-blur-md z-[9999] flex items-center justify-center p-6">
-                <div class="bg-[#121212] border border-white/10 rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden shadow-2xl flex flex-col">
-                    <div class="flex justify-between items-center p-6 border-b border-white/10">
-                        <h2 class="text-xl font-bold text-white"><i class="fa-solid fa-gear text-emerald-500 mr-2"></i>Configuración</h2>
-                        <button onclick="document.getElementById('kraken-settings-modal').remove()" class="text-zinc-500 hover:text-white">
-                            <i class="fa-solid fa-xmark text-xl"></i>
+            showUnifiedSettingsModal(d, 'general', pin || '');
+        })
+        .catch(() => showToast('Error cargando configuración', 'error'));
+}
+
+function _stopAdminDashboardLoop() {
+    if (window._krkAdminDashTimer) {
+        clearInterval(window._krkAdminDashTimer);
+        window._krkAdminDashTimer = null;
+    }
+    if (typeof window.stopDashboardConsole === 'function') {
+        window.stopDashboardConsole();
+    }
+}
+
+function _startAdminDashboardLoop() {
+    _stopAdminDashboardLoop();
+    window._krkAdminDashTimer = setInterval(() => {
+        const dashEl = document.getElementById('content-dashboard');
+        if (!document.getElementById('kraken-settings-modal') || !dashEl || dashEl.classList.contains('hidden')) {
+            _stopAdminDashboardLoop();
+            return;
+        }
+        loadAdminDashboard({ silent: true });
+    }, 5000);
+}
+
+function closeKrakenSettingsModal() {
+    _stopAdminDashboardLoop();
+    window._krkSettingsMobileDetailOpen = false;
+    document.getElementById('kraken-settings-modal')?.remove();
+}
+window.closeKrakenSettingsModal = closeKrakenSettingsModal;
+
+function handleSettingsBack() {
+    const isMobile = (window.innerWidth || 1024) < 768;
+    const navPane = document.getElementById('settings-nav-pane');
+    const detailPane = document.getElementById('settings-detail-pane');
+    const titleEl = document.getElementById('settings-header-title');
+    if (isMobile && window._krkSettingsMobileDetailOpen && navPane && detailPane) {
+        _stopAdminDashboardLoop();
+        window._krkSettingsMobileDetailOpen = false;
+        navPane.classList.remove('hidden');
+        detailPane.classList.add('hidden');
+        if (titleEl) titleEl.textContent = 'Configuraciones';
+        return;
+    }
+    closeKrakenSettingsModal();
+}
+
+function filterSettingsMenu(query) {
+    const q = String(query || '').trim().toLowerCase();
+    document.querySelectorAll('.krk-settings-nav-item').forEach(btn => {
+        const hay = ((btn.dataset.keywords || '') + ' ' + (btn.textContent || '')).toLowerCase();
+        btn.classList.toggle('hidden', Boolean(q && !hay.includes(q)));
+    });
+}
+
+function _initAdultRatingsGrid() {
+    const grid = document.getElementById('adult-ratings-grid');
+    if (!grid) return;
+    const commonRatings = ['G', 'PG', 'PG-13', 'R', 'NC-17', 'TV-Y', 'TV-Y7', 'TV-G', 'TV-PG', 'TV-14', 'TV-MA', '18', '18+', 'MA15+', 'M', '16'];
+    const adultRatings = (window._settingsModalStatusData && window._settingsModalStatusData.adult_ratings) || [];
+    grid.innerHTML = commonRatings.map(r => {
+        const isChecked = adultRatings.includes(r);
+        return `
+            <label class="flex items-center space-x-2 text-sm text-zinc-300 cursor-pointer hover:text-white">
+                <input type="checkbox" value="${r}" ${isChecked ? 'checked' : ''} class="adult-rating-cb rounded border-zinc-600 bg-zinc-800 text-emerald-500 focus:ring-emerald-500">
+                <span>${r}</span>
+            </label>
+        `;
+    }).join('');
+    loadAdultList();
+}
+
+function _formatUptimeShort(sec) {
+    const s = Math.max(0, Math.floor(Number(sec || 0)));
+    const d = Math.floor(s / 86400);
+    const h = Math.floor((s % 86400) / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    if (d > 0) return `${d}d ${h}h`;
+    if (h > 0) return `${h}h ${m}m`;
+    return `${m}m ${s % 60}s`;
+}
+
+function _formatDashClock(sec) {
+    const s = Math.max(0, Math.floor(Number(sec || 0)));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const rem = s % 60;
+    const mm = String(m).padStart(2, '0');
+    const ss = String(rem).padStart(2, '0');
+    return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+function _formatDashPlayedAt(raw) {
+    if (raw === null || raw === undefined || raw === '') return '';
+    let dt = null;
+    if (typeof raw === 'number' || /^\d+(\.\d+)?$/.test(String(raw).trim())) {
+        const num = Number(raw);
+        if (!Number.isFinite(num) || num <= 0) return '';
+        dt = new Date(num > 1e12 ? num : num * 1000);
+    } else {
+        const s = String(raw).trim().replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2})$/, '$1T$2Z');
+        dt = new Date(s);
+    }
+    if (!dt || Number.isNaN(dt.getTime())) return '';
+    return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function _dashDeviceIcon(deviceType) {
+    const dt = String(deviceType || '').toLowerCase();
+    if (dt === 'tv' || dt === 'roku' || dt === 'android_tv') return '📺';
+    if (dt === 'mobile' || dt === 'phone' || dt === 'android' || dt === 'ios') return '📱';
+    if (dt === 'tablet' || dt === 'ipad') return '📲';
+    return '💻';
+}
+
+function _dashActivityMeta(eventType) {
+    const ev = String(eventType || '').toLowerCase();
+    if (ev === 'play_video') return { icon: '🎬', label: 'Video', cls: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30' };
+    if (ev === 'play_audio') return { icon: '🎵', label: 'Audio', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' };
+    if (ev === 'login') return { icon: '🔑', label: 'Login', cls: 'bg-blue-500/20 text-blue-300 border-blue-500/30' };
+    if (ev === 'share_open') return { icon: '🔗', label: 'Share', cls: 'bg-purple-500/20 text-purple-300 border-purple-500/30' };
+    if (ev === 'watch_party') return { icon: '🍿', label: 'Party', cls: 'bg-pink-500/20 text-pink-300 border-pink-500/30' };
+    if (ev === 'stream_stopped') return { icon: '🛑', label: 'Detenido', cls: 'bg-red-500/20 text-red-300 border-red-500/30' };
+    return { icon: '⚡', label: ev || 'Evento', cls: 'bg-zinc-500/20 text-zinc-300 border-zinc-500/30' };
+}
+
+function _getAdminDashHeaders() {
+    const headers = Object.assign(
+        { 'Content-Type': 'application/json' },
+        (window.krakenAuth && typeof window.krakenAuth.headers === 'function') ? window.krakenAuth.headers() : {}
+    );
+    const pin = window._currentAdminModalPin || sessionStorage.getItem('kraken_master_pin') || '';
+    if (pin) headers['X-Master-Pin'] = pin;
+    return headers;
+}
+
+async function stopAdminStream(streamKey) {
+    const byKey = window._dashStreamsByKey || {};
+    const s = byKey[String(streamKey || '')];
+    if (!s) return;
+    try {
+        const res = await fetch('/api/admin/streams/stop', {
+            method: 'POST',
+            headers: _getAdminDashHeaders(),
+            body: JSON.stringify({
+                session_id: s.session_id || '',
+                hls_session_id: s.hls_session_id || '',
+                email: s.email || '',
+                path: s.path || '',
+                reason: 'Stream detenido por el administrador'
+            })
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok || !d.ok) {
+            if (typeof showToast === 'function') showToast(d.error || 'No se pudo detener el stream', 'error');
+            return;
+        }
+        if (typeof showToast === 'function') showToast(`Stream detenido: ${s.user || 'Usuario'} (${s.title || ''})`, 'success');
+        loadAdminDashboard({ silent: true });
+    } catch (e) {
+        if (typeof showToast === 'function') showToast('Error al detener el stream', 'error');
+    }
+}
+window.stopAdminStream = stopAdminStream;
+
+async function stopAllAdminStreams() {
+    if (!confirm('¿Detener TODAS las reproducciones activas y liberar procesos FFmpeg en el servidor?')) return;
+    try {
+        const res = await fetch('/api/admin/streams/stop-all', {
+            method: 'POST',
+            headers: _getAdminDashHeaders(),
+            body: JSON.stringify({ reason: 'Todos los streams detenidos por el administrador' })
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok || !d.ok) {
+            if (typeof showToast === 'function') showToast(d.error || 'No se pudieron detener los streams', 'error');
+            return;
+        }
+        if (typeof showToast === 'function') {
+            showToast(`Detenidos ${d.stopped_streams || 0} streams (${d.killed_hls || 0} HLS liberados)`, 'success');
+        }
+        loadAdminDashboard({ silent: true });
+    } catch (e) {
+        if (typeof showToast === 'function') showToast('Error deteniendo los streams', 'error');
+    }
+}
+window.stopAllAdminStreams = stopAllAdminStreams;
+
+function setAdminDashActivityFilter(kind, value) {
+    if (kind === 'type') window._dashActTypeFilter = value || 'all';
+    if (kind === 'user') window._dashActUserFilter = value || '';
+    loadAdminDashboard({ silent: true });
+}
+window.setAdminDashActivityFilter = setAdminDashActivityFilter;
+
+function toggleAdminOnlineDevices() {
+    window._dashShowOnlineDevices = !window._dashShowOnlineDevices;
+    loadAdminDashboard({ silent: true });
+}
+window.toggleAdminOnlineDevices = toggleAdminOnlineDevices;
+
+async function loadAdminDashboard(opts = {}) {
+    const body = document.getElementById('admin-dashboard-body');
+    if (!body) return;
+    if (opts.silent && document.activeElement && body.contains(document.activeElement)) {
+        const tag = String(document.activeElement.tagName || '').toUpperCase();
+        if (tag === 'SELECT' || tag === 'INPUT') {
+            return;
+        }
+    }
+    const prevBetasScroll = document.getElementById('dash-betas-list')?.scrollTop || 0;
+    const prevActScroll = document.getElementById('dash-activity-list')?.scrollTop || 0;
+    if (!opts.silent && !body.innerHTML.trim()) {
+        body.innerHTML = `
+            <div class="p-8 text-center text-xs text-zinc-400">
+                <i class="fa-solid fa-spinner fa-spin text-emerald-400 text-xl mb-2 block"></i>
+                Cargando telemetría del servidor...
+            </div>`;
+    }
+    try {
+        const headers = _getAdminDashHeaders();
+        delete headers['Content-Type'];
+
+        const actType = window._dashActTypeFilter || 'all';
+        const actUser = window._dashActUserFilter || '';
+        const qs = new URLSearchParams({
+            _t: String(Date.now()),
+            activity_type: actType,
+            activity_user: actUser,
+            activity_limit: '40'
+        });
+
+        const res = await fetch('/api/admin/dashboard?' + qs.toString(), { headers, cache: 'no-store' });
+        const d = await res.json();
+        if (!res.ok || !d.ok) {
+            body.innerHTML = `<div class="p-4 rounded-xl bg-red-950/30 border border-red-500/30 text-xs text-red-300">${escapeHtml(d.error || 'No se pudo cargar el Dashboard')}</div>`;
+            return;
+        }
+
+        const sum = d.summary || {};
+        const st = d.storage || {};
+        const sys = d.system || {};
+        const streams = Array.isArray(d.streams) ? d.streams : [];
+        const onlineDevices = Array.isArray(d.online_devices) ? d.online_devices : [];
+        const betas = Array.isArray(d.beta_alerts) ? d.beta_alerts : [];
+        const activity = Array.isArray(d.recent_activity) ? d.recent_activity : [];
+        const activityUsers = Array.isArray(d.activity_users) ? d.activity_users : [];
+        window._dashStreamsList = streams;
+        const streamsByKey = {};
+        streams.forEach((s, idx) => {
+            const k = String(s.stream_key || s.session_id || s.hls_session_id || idx);
+            s._dashKey = k;
+            streamsByKey[k] = s;
+        });
+        window._dashStreamsByKey = streamsByKey;
+
+        const loadStr = (Array.isArray(sys.load_avg) && sys.load_avg.length)
+            ? sys.load_avg.join(' / ')
+            : (sys.load_label || 'Normal');
+
+        const streamsHtml = streams.length ? streams.map((s) => {
+            const devIcon = _dashDeviceIcon(s.device_type);
+            const wpBadge = Number(s.watch_party_viewers || 0) > 0
+                ? `<span class="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-pink-500/20 text-pink-300 border border-pink-500/40">🍿 ${Number(s.watch_party_viewers)} en sala</span>`
+                : '';
+            const orphanBadge = s.is_orphan
+                ? `<span class="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-red-500/20 text-red-300 border border-red-500/40">Huérfano</span>`
+                : '';
+            return `
+            <div class="p-3 rounded-xl bg-black/50 border border-white/10 space-y-2">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <div class="w-9 h-9 rounded-xl bg-emerald-600/30 border border-white/10 overflow-hidden flex items-center justify-center text-xs font-black text-white shrink-0">
+                            ${s.avatar ? `<img src="${escapeHtml(s.avatar)}" class="w-full h-full object-cover">` : escapeHtml((s.user || 'U').charAt(0).toUpperCase())}
+                        </div>
+                        <div class="min-w-0">
+                            <div class="text-xs font-bold text-white flex flex-wrap items-center gap-1.5">
+                                <span class="truncate">${escapeHtml(s.user)}</span>
+                                <span class="text-zinc-400 font-normal text-[11px] truncate">${devIcon} ${escapeHtml(s.device_name || 'Dispositivo')}${s.ip_address ? ` · ${escapeHtml(s.ip_address)}` : ''}</span>
+                                ${wpBadge}${orphanBadge}
+                            </div>
+                            <div class="text-[11px] text-zinc-300 truncate">${s.media_type === 'video' ? '🎬' : '🎵'} ${escapeHtml(s.title)}${s.artist ? ` · ${escapeHtml(s.artist)}` : ''}</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <div class="flex flex-col items-end gap-1">
+                            <span class="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${s.is_transcoding ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'}">
+                                ${escapeHtml(s.playback_mode || 'Direct Play')}
+                            </span>
+                            <span class="text-[10px] font-mono text-zinc-400">${s.is_playing ? '▶' : '⏸'} ${_formatDashClock(s.time)}${s.duration ? ' / ' + _formatDashClock(s.duration) : ''}</span>
+                        </div>
+                        <button type="button" data-stream-key="${escapeHtml(s._dashKey || '')}" onclick="stopAdminStream(this.dataset.streamKey)" title="Detener stream" class="px-2.5 py-1.5 rounded-xl bg-red-600/20 hover:bg-red-600/40 border border-red-500/40 text-red-300 text-[10px] font-bold transition shrink-0">
+                            <i class="fa-solid fa-stop mr-1"></i>Detener
+                        </button>
+                    </div>
+                </div>
+                <div class="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+                    <div class="h-full ${s.is_transcoding ? 'bg-amber-400' : 'bg-emerald-400'} transition-all" style="width:${Number(s.progress_pct || 0)}%"></div>
+                </div>
+            </div>`;
+        }).join('') : `
+            <div class="p-4 rounded-xl bg-black/30 border border-white/5 text-center text-xs text-zinc-500">
+                No hay reproducciones activas en este momento.
+            </div>`;
+
+        const showOnline = Boolean(window._dashShowOnlineDevices);
+        const onlineDevicesHtml = showOnline && onlineDevices.length ? `
+            <div class="pt-2 border-t border-white/10 space-y-1.5">
+                ${onlineDevices.map(od => `
+                    <div class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-black/35 border border-white/5 text-[11px]">
+                        <div class="min-w-0 truncate text-zinc-200">
+                            <span class="font-semibold text-white">${escapeHtml(od.user)}</span>
+                            <span class="text-zinc-400"> · ${_dashDeviceIcon(od.device_type)} ${escapeHtml(od.device_name)}</span>
+                            ${od.ip_address ? `<span class="text-zinc-500 font-mono text-[10px]"> (${escapeHtml(od.ip_address)})</span>` : ''}
+                        </div>
+                        <span class="text-[10px] font-mono ${od.is_playing ? 'text-emerald-400' : 'text-zinc-500'} shrink-0">
+                            ${od.is_playing ? '▶ Reproduciendo' : '● En espera'}
+                        </span>
+                    </div>`).join('')}
+            </div>` : '';
+
+        const betasHtml = betas.length ? betas.map(b => {
+            const badge = b.is_expired
+                ? '<span class="px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 text-[10px] font-bold">Expirada</span>'
+                : (b.hours_left === null
+                    ? '<span class="px-2 py-0.5 rounded-full bg-zinc-700 text-zinc-300 text-[10px] font-bold">Sin límite</span>'
+                    : `<span class="px-2 py-0.5 rounded-full ${b.expiring_soon ? 'bg-amber-500/25 text-amber-300' : 'bg-purple-500/20 text-purple-300'} text-[10px] font-bold">${b.hours_left}h restantes</span>`);
+            return `
+                <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-black/40 border border-white/5 text-xs">
+                    <div class="min-w-0">
+                        <div class="font-semibold text-white truncate">${escapeHtml(b.username)}</div>
+                        <div class="text-[10px] text-zinc-500 truncate">${escapeHtml(b.email)}</div>
+                    </div>
+                    ${badge}
+                </div>`;
+        }).join('') : `<div class="text-xs text-zinc-500">No hay cuentas beta registradas.</div>`;
+
+        const userFilterOptions = activityUsers.map(au => {
+            const val = au.email || au.username || '';
+            const sel = val && val.toLowerCase() === actUser.toLowerCase() ? 'selected' : '';
+            return `<option value="${escapeHtml(val)}" ${sel}>${escapeHtml(au.username || val)}</option>`;
+        }).join('');
+
+        const actHtml = activity.length ? activity.map(a => {
+            const meta = _dashActivityMeta(a.event_type || (a.media_type === 'video' ? 'play_video' : 'play_audio'));
+            const devInfo = a.device_name ? ` · ${_dashDeviceIcon(a.device_type)} ${escapeHtml(a.device_name)}` : '';
+            const modeInfo = a.playback_mode ? ` · ${escapeHtml(a.playback_mode)}` : '';
+            const subInfo = a.subtitle || a.artist || '';
+            return `
+            <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-black/40 border border-white/5 text-xs">
+                <div class="min-w-0 flex-1 space-y-0.5">
+                    <div class="flex items-center gap-1.5 min-w-0">
+                        <span class="px-1.5 py-0.5 rounded-md text-[9px] font-bold border ${meta.cls} shrink-0">${meta.icon} ${meta.label}</span>
+                        <span class="font-semibold text-white truncate">${escapeHtml(a.title)}</span>
+                    </div>
+                    <div class="text-[10px] text-zinc-400 truncate">${escapeHtml(a.username)}${subInfo ? ' · ' + escapeHtml(subInfo) : ''}${devInfo}${modeInfo}</div>
+                </div>
+                <span class="text-[10px] text-zinc-500 font-mono shrink-0">${_formatDashPlayedAt(a.created_at || a.played_at)}</span>
+            </div>`;
+        }).join('') : `<div class="text-xs text-zinc-500">Sin actividad registrada para el filtro actual.</div>`;
+
+        body.innerHTML = `
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div class="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10">
+                    <div class="text-[10px] uppercase tracking-widest text-zinc-400 font-bold">Streams Activos</div>
+                    <div class="text-2xl font-black text-emerald-400 mt-1">${Number(sum.playing_streams || 0)}</div>
+                    <div class="text-[10px] text-zinc-500 mt-0.5">${Number(sum.active_sessions || 0)} sesiones abiertas</div>
+                </div>
+                <div class="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10">
+                    <div class="text-[10px] uppercase tracking-widest text-zinc-400 font-bold">Usuarios en Línea</div>
+                    <div class="text-2xl font-black text-cyan-400 mt-1">${Number(sum.online_users || 0)}</div>
+                    <div class="text-[10px] text-zinc-500 mt-0.5">de ${Number(sum.total_users || 0)} cuentas totales</div>
+                </div>
+                <div class="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10">
+                    <div class="text-[10px] uppercase tracking-widest text-zinc-400 font-bold">Transcodes HLS</div>
+                    <div class="text-2xl font-black ${Number(sum.hls_transcoding || 0) > 0 ? 'text-amber-400' : 'text-zinc-300'} mt-1">${Number(sum.hls_transcoding || 0)}</div>
+                    <div class="text-[10px] text-zinc-500 mt-0.5">FFmpeg activos</div>
+                </div>
+                <div class="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10">
+                    <div class="text-[10px] uppercase tracking-widest text-zinc-400 font-bold">Espacio Libre</div>
+                    <div class="text-2xl font-black text-white mt-1">${Number(st.disk_free_gb || 0).toFixed(1)} <span class="text-xs text-zinc-400">GB</span></div>
+                    <div class="text-[10px] text-zinc-500 mt-0.5">${Number(st.disk_used_pct || 0)}% usado de ${Number(st.disk_total_gb || 0).toFixed(0)} GB</div>
+                </div>
+            </div>
+
+            <div class="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h4 class="text-xs font-bold uppercase tracking-widest text-emerald-400 flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span> Reproduciendo Ahora
+                    </h4>
+                    <div class="flex items-center gap-2">
+                        ${onlineDevices.length ? `<button type="button" onclick="toggleAdminOnlineDevices()" class="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] text-zinc-300 font-semibold transition">${showOnline ? 'Ocultar' : 'Ver'} equipos (${onlineDevices.length})</button>` : ''}
+                        ${streams.length ? `<button type="button" onclick="stopAllAdminStreams()" class="px-2.5 py-1 rounded-lg bg-red-600/20 hover:bg-red-600/40 border border-red-500/40 text-red-300 text-[10px] font-bold transition"><i class="fa-solid fa-power-off mr-1"></i>Detener Todos</button>` : ''}
+                        <span class="text-[10px] text-zinc-500 font-mono">Actualización cada 5 s</span>
+                    </div>
+                </div>
+                <div class="space-y-2">${streamsHtml}</div>
+                ${onlineDevicesHtml}
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div class="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h4 class="text-xs font-bold uppercase tracking-widest text-cyan-400"><i class="fa-solid fa-hard-drive mr-1.5"></i>Almacenamiento y Catálogo</h4>
+                        <span class="text-[11px] font-mono text-zinc-300">${Number(st.disk_used_gb || 0).toFixed(1)} / ${Number(st.disk_total_gb || 0).toFixed(1)} GB</span>
+                    </div>
+                    <div class="w-full h-2.5 bg-zinc-800 rounded-full overflow-hidden">
+                        <div class="h-full bg-gradient-to-r from-emerald-500 to-cyan-400" style="width:${Number(st.disk_used_pct || 0)}%"></div>
+                    </div>
+                    <div class="text-[10px] text-zinc-500 font-mono truncate">${escapeHtml(st.media_path || '')}</div>
+                    <div class="grid grid-cols-3 gap-2 text-center pt-1">
+                        <div class="p-2 rounded-xl bg-black/40 border border-white/5">
+                            <div class="text-[10px] text-zinc-400">Música</div>
+                            <div class="text-sm font-bold text-white">${Number(st.audio_count || 0)}</div>
+                            <div class="text-[10px] text-emerald-400">${Number(st.audio_gb || 0).toFixed(1)} GB</div>
+                        </div>
+                        <div class="p-2 rounded-xl bg-black/40 border border-white/5">
+                            <div class="text-[10px] text-zinc-400">Video</div>
+                            <div class="text-sm font-bold text-white">${Number(st.video_count || 0)}</div>
+                            <div class="text-[10px] text-cyan-400">${Number(st.video_gb || 0).toFixed(1)} GB</div>
+                        </div>
+                        <div class="p-2 rounded-xl bg-black/40 border border-white/5">
+                            <div class="text-[10px] text-zinc-400">Playlists</div>
+                            <div class="text-sm font-bold text-white">${Number(st.playlists_count || 0)}</div>
+                            <div class="text-[10px] text-amber-400">Listas</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3">
+                    <h4 class="text-xs font-bold uppercase tracking-widest text-amber-400"><i class="fa-solid fa-heart-pulse mr-1.5"></i>Salud y Acciones Rápidas</h4>
+                    <div class="grid grid-cols-2 gap-2 text-xs">
+                        <div class="p-2.5 rounded-xl bg-black/40 border border-white/5">
+                            <div class="text-[10px] text-zinc-500">Sistema</div>
+                            <div class="font-bold text-white truncate">${escapeHtml(sys.platform || '')}</div>
+                        </div>
+                        <div class="p-2.5 rounded-xl bg-black/40 border border-white/5">
+                            <div class="text-[10px] text-zinc-500">Uptime / CPUs</div>
+                            <div class="font-bold text-white">${_formatUptimeShort(sys.uptime_sec)} · ${Number(sys.cpu_count || 1)} cores</div>
+                        </div>
+                        <div class="p-2.5 rounded-xl bg-black/40 border border-white/5">
+                            <div class="text-[10px] text-zinc-500">Carga CPU</div>
+                            <div class="font-mono font-bold text-emerald-300 truncate">${escapeHtml(loadStr)}</div>
+                        </div>
+                        <div class="p-2.5 rounded-xl bg-black/40 border border-white/5">
+                            <div class="text-[10px] text-zinc-500">Tareas Activas</div>
+                            <div class="font-bold text-white truncate">${sys.rescan_status?.active ? `Escaneo ${sys.rescan_status.percent || 0}%` : (sys.download_status?.active ? `Descarga ${sys.download_status.percent}` : 'En reposo')}</div>
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap gap-2 pt-1">
+                        <button type="button" onclick="rescanLibrary()" class="flex-1 px-3 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 text-xs font-bold transition">
+                            <i class="fa-solid fa-rotate mr-1"></i>Sincronizar
+                        </button>
+                        <button type="button" onclick="closeKrakenSettingsModal(); showDuplicatesPanel();" class="flex-1 px-3 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/40 text-amber-300 text-xs font-bold transition">
+                            <i class="fa-solid fa-copy mr-1"></i>Duplicados
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div class="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-2.5">
+                    <h4 class="text-xs font-bold uppercase tracking-widest text-purple-400"><i class="fa-solid fa-flask mr-1.5"></i>Estado de Cuentas Beta</h4>
+                    <div id="dash-betas-list" class="space-y-1.5 max-h-64 overflow-y-auto custom-scroll">${betasHtml}</div>
+                </div>
+                <div class="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-2.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h4 class="text-xs font-bold uppercase tracking-widest text-zinc-300"><i class="fa-solid fa-clock-rotate-left mr-1.5"></i>Actividad Reciente</h4>
+                        <div class="flex items-center gap-1.5">
+                            <select onchange="setAdminDashActivityFilter('type', this.value)" class="bg-black/60 border border-white/10 rounded-lg px-2 py-1 text-[10px] text-zinc-200 outline-none">
+                                <option value="all" ${actType === 'all' ? 'selected' : ''}>Todos</option>
+                                <option value="play" ${actType === 'play' ? 'selected' : ''}>Reproducciones</option>
+                                <option value="play_audio" ${actType === 'play_audio' ? 'selected' : ''}>Audio</option>
+                                <option value="play_video" ${actType === 'play_video' ? 'selected' : ''}>Video</option>
+                                <option value="login" ${actType === 'login' ? 'selected' : ''}>Logins</option>
+                                <option value="share_open" ${actType === 'share_open' ? 'selected' : ''}>Compartidos</option>
+                                <option value="watch_party" ${actType === 'watch_party' ? 'selected' : ''}>Watch Party</option>
+                                <option value="stream_stopped" ${actType === 'stream_stopped' ? 'selected' : ''}>Detenidos</option>
+                            </select>
+                            <select onchange="setAdminDashActivityFilter('user', this.value)" class="bg-black/60 border border-white/10 rounded-lg px-2 py-1 text-[10px] text-zinc-200 outline-none max-w-[130px]">
+                                <option value="">Todos los usuarios</option>
+                                ${userFilterOptions}
+                            </select>
+                        </div>
+                    </div>
+                    <div id="dash-activity-list" class="space-y-1.5 max-h-64 overflow-y-auto custom-scroll">${actHtml}</div>
+                </div>
+            </div>`;
+        const nextBetas = document.getElementById('dash-betas-list');
+        if (nextBetas && prevBetasScroll > 0) nextBetas.scrollTop = prevBetasScroll;
+        const nextAct = document.getElementById('dash-activity-list');
+        if (nextAct && prevActScroll > 0) nextAct.scrollTop = prevActScroll;
+    } catch (e) {
+        body.innerHTML = `<div class="p-4 rounded-xl bg-red-950/30 border border-red-500/30 text-xs text-red-300">Error de conexión obteniendo telemetría.</div>`;
+    }
+}
+window.loadAdminDashboard = loadAdminDashboard;
+
+function showUnifiedSettingsModal(d, initialTab = null, prefilledPin = '') {
+    if (document.getElementById('kraken-settings-modal')) {
+        closeKrakenSettingsModal();
+    }
+
+    const isAdmin = typeof window.isCurrentUserSuperAdmin === 'function' && window.isCurrentUserSuperAdmin();
+    const adminTabs = ['dashboard', 'general', 'users', 'invites', 'adult'];
+    const requestedTab = initialTab || (isAdmin ? 'profile' : 'profile');
+    const safeInitialTab = (!isAdmin && adminTabs.includes(requestedTab)) ? 'profile' : requestedTab;
+    const isMobileViewport = (window.innerWidth || 1024) < 768;
+    const jumpDirectMobile = Boolean(initialTab);
+    window._krkSettingsMobileDetailOpen = isMobileViewport && jumpDirectMobile;
+
+    window._settingsModalStatusData = d || {};
+    window._currentAdminModalPin = prefilledPin || '';
+    window._adminPinVerified = prefilledPin ? prefilledPin : '';
+    window._currentSettingsTab = safeInitialTab;
+    window._spotifyMatchData = null;
+    window._spotifyFilterMode = 'all';
+
+    const userObj = (window.krakenAuth && typeof window.krakenAuth.getUser === 'function')
+        ? window.krakenAuth.getUser()
+        : {};
+    const displayUser = window.MY_NAME || userObj.username || 'Usuario';
+    const displayEmail = window.MY_EMAIL || userObj.email || '';
+    const userAvatar = userObj.avatar_url || '';
+    const offMode = (typeof window.isOfflineModeEnabled === 'function' && window.isOfflineModeEnabled());
+
+    const navBtn = (id, label, iconCls, keywords, extraCls = '') => `
+        <button type="button" onclick="showSettingsTab('${id}')" id="tab-${id}" data-keywords="${keywords}"
+            class="krk-settings-nav-item w-full flex items-center justify-between gap-3 px-4 py-3.5 md:py-2.5 md:px-3.5 text-left border-b border-white/5 md:border-b-0 md:rounded-xl text-sm md:text-xs font-medium text-zinc-200 hover:bg-white/[0.06] transition ${extraCls}">
+            <span class="flex items-center gap-3 min-w-0">
+                <i class="${iconCls} w-4 text-center shrink-0 opacity-80"></i>
+                <span class="truncate">${label}</span>
+            </span>
+            <i class="fa-solid fa-chevron-right text-[10px] text-zinc-600 md:hidden shrink-0"></i>
+        </button>`;
+
+    const html = `
+            <div id="kraken-settings-modal" class="fixed inset-0 bg-black/90 backdrop-blur-md z-[9999] flex items-center justify-center p-0 sm:p-4 md:p-6">
+                <div class="bg-[#0b0c10] border border-white/10 sm:rounded-3xl w-full max-w-5xl h-full sm:h-[88vh] overflow-hidden shadow-2xl flex flex-col">
+                    <div class="flex justify-between items-center px-4 sm:px-6 py-4 border-b border-white/10 bg-[#090a0e] shrink-0">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <button type="button" onclick="handleSettingsBack()" class="w-9 h-9 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white flex items-center justify-center transition shrink-0" title="Volver">
+                                <i class="fa-solid fa-arrow-left text-sm"></i>
+                            </button>
+                            <div class="min-w-0">
+                                <h2 id="settings-header-title" class="text-base sm:text-lg font-bold text-white truncate">Configuraciones</h2>
+                                <p class="text-[11px] text-zinc-400 truncate hidden sm:block">${isAdmin ? 'Preferencias de cuenta, importador Spotify, Dashboard y Administración' : 'Preferencias personales e importador de playlists Spotify'}</p>
+                            </div>
+                        </div>
+                        <button type="button" onclick="closeKrakenSettingsModal()" class="w-9 h-9 rounded-full bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center transition shrink-0">
+                            <i class="fa-solid fa-xmark text-base"></i>
                         </button>
                     </div>
                     
-                    <div class="flex-1 overflow-y-auto p-6">
-                        <div class="flex gap-2 mb-6 flex-wrap">
-                            <button onclick="showSettingsTab('general')" id="tab-general" class="px-4 py-2 rounded-lg bg-emerald-600 text-white font-medium">General</button>
-                            <button onclick="showSettingsTab('playback')" id="tab-playback" class="px-4 py-2 rounded-lg bg-zinc-700 text-zinc-300 hover:bg-zinc-600">Reproducción</button>
-                            <button onclick="showSettingsTab('users')" id="tab-users" class="px-4 py-2 rounded-lg bg-zinc-700 text-zinc-300 hover:bg-zinc-600">Usuarios</button>
-                            <button onclick="showSettingsTab('invites')" id="tab-invites" class="px-4 py-2 rounded-lg bg-zinc-700 text-zinc-300 hover:bg-zinc-600">Invitaciones</button>
-                            <button onclick="showSettingsTab('adult')" id="tab-adult" class="hidden px-4 py-2 rounded-lg bg-zinc-700 text-zinc-300 hover:bg-zinc-600">🔞 Adult</button>
+                    <div class="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[270px_1fr] overflow-hidden">
+                        <!-- PANEL IZQUIERDO / LISTA ESTILO PLEX -->
+                        <div id="settings-nav-pane" class="${window._krkSettingsMobileDetailOpen ? 'hidden md:flex' : 'flex'} flex-col min-h-0 border-r border-white/10 bg-[#090a0e] overflow-y-auto custom-scroll">
+                            <div class="p-3.5 border-b border-white/5 shrink-0">
+                                <div class="relative">
+                                    <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-3 text-zinc-500 text-xs"></i>
+                                    <input type="text" id="settings-search-input" oninput="filterSettingsMenu(this.value)" placeholder="Buscar"
+                                        class="w-full bg-white/[0.06] border border-white/10 rounded-full py-2 pl-9 pr-4 text-xs text-white placeholder-zinc-400 focus:outline-none focus:border-emerald-500 transition">
+                                </div>
+                            </div>
+
+                            <div class="p-2 md:p-3 space-y-0.5 flex-1">
+                                <div class="px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest text-zinc-500 hidden md:block">Tu Cuenta</div>
+                                ${navBtn('profile', 'Mi Cuenta', 'fa-regular fa-circle-user text-emerald-400', 'cuenta perfil nombre avatar contraseña sesion logout')}
+                                ${navBtn('playback', 'Experiencia de reproducción', 'fa-solid fa-circle-play text-cyan-400', 'idioma titulos sagas colecciones volumen velocidad reproduccion ahorro datos calidad audio video bitrate')}
+                                ${navBtn('subtitles', 'Subtítulos', 'fa-solid fa-closed-captioning text-indigo-400', 'subtitulos tamaño estilo letra')}
+                                ${navBtn('spotify', 'Importar de Spotify', 'fa-brands fa-spotify text-emerald-400', 'spotify playlist importar musica canciones')}
+                                ${navBtn('about', 'Acerca de Kraken', 'fa-solid fa-circle-info text-zinc-400', 'acerca version offline service worker sw')}
+
+                                ${isAdmin ? `
+                                <div class="pt-3 mt-2 border-t border-white/10">
+                                    <div class="px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest text-amber-400/85">Administración</div>
+                                    ${navBtn('dashboard', 'Dashboard en Vivo', 'fa-solid fa-gauge-high text-amber-400', 'dashboard plex streams hls disco cpu salud betas')}
+                                    ${navBtn('general', 'Servidor y Rutas', 'fa-solid fa-server text-emerald-400', 'servidor ruta carpeta url dominio pin subdl red tunel')}
+                                    ${navBtn('users', 'Usuarios', 'fa-solid fa-users text-cyan-400', 'usuarios cuentas crear borrar beta')}
+                                    ${navBtn('invites', 'Invitaciones', 'fa-solid fa-ticket text-purple-400', 'invitaciones codigos beta temporal permanente')}
+                                    ${navBtn('adult', 'Bóveda +18', 'fa-solid fa-shield-halved text-rose-400', 'adulto 18 vault oculto clasificacion')}
+                                </div>` : ''}
+                            </div>
                         </div>
-                        
-                        <div id="content-general">
+
+                        <!-- PANEL DERECHO / DETALLE -->
+                        <div id="settings-detail-pane" class="${window._krkSettingsMobileDetailOpen ? 'block' : 'hidden md:block'} flex-1 overflow-y-auto p-4 sm:p-6 custom-scroll">
+
+                        <!-- TAB: EXPERIENCIA DE REPRODUCCIÓN -->
+                        <div id="content-playback" class="hidden">
                             <div class="space-y-4">
+                                <p class="text-xs text-zinc-400">Estas preferencias se aplican al instante y se guardan en este dispositivo.</p>
+
+                                <div class="p-3.5 rounded-xl bg-black/40 border border-white/10">
+                                    <label class="block text-xs font-bold text-zinc-300 uppercase tracking-widest mb-2">
+                                        <i class="fa-solid fa-language text-emerald-500 mr-1.5"></i> Idioma de Títulos en Catálogo
+                                    </label>
+                                    <div class="grid grid-cols-3 gap-2">
+                                        <button type="button" id="pref-lang-es" onclick="setSettingsTitleLang('es')" class="px-3 py-2 rounded-lg text-xs font-bold transition">🇲🇽 Español</button>
+                                        <button type="button" id="pref-lang-en" onclick="setSettingsTitleLang('en')" class="px-3 py-2 rounded-lg text-xs font-bold transition">🇺🇸 Inglés</button>
+                                        <button type="button" id="pref-lang-orig" onclick="setSettingsTitleLang('orig')" class="px-3 py-2 rounded-lg text-xs font-bold transition">🌐 Original</button>
+                                    </div>
+                                </div>
+
+                                <label class="flex items-center justify-between cursor-pointer bg-black/40 border border-white/10 rounded-xl px-4 py-3">
+                                    <div>
+                                        <span class="text-xs font-bold text-zinc-300 uppercase tracking-widest block">
+                                            <i class="fa-solid fa-layer-group text-amber-400 mr-1.5"></i> Agrupar Sagas / Colecciones
+                                        </span>
+                                        <span class="text-[11px] text-zinc-500">Une películas de una franquicia en una sola tarjeta</span>
+                                    </div>
+                                    <input type="checkbox" id="pref-group-collections" onchange="toggleSettingsGroupCollections(this.checked)"
+                                           class="w-5 h-5 accent-emerald-500">
+                                </label>
+
+                                <label class="flex items-center justify-between cursor-pointer bg-black/40 border border-white/10 rounded-xl px-4 py-3">
+                                    <div>
+                                        <span class="text-xs font-bold text-zinc-300 uppercase tracking-widest block">
+                                            <i class="fa-solid fa-microphone-lines text-emerald-400 mr-1.5"></i> Letra en vivo en el reproductor
+                                        </span>
+                                        <span class="text-[11px] text-zinc-500">Muestra el verso actual iluminado en la barra de reproducción (móvil y escritorio)</span>
+                                    </div>
+                                    <input type="checkbox" id="pref-live-bar-lyrics" ${(typeof window.isLiveBarLyricsEnabled !== 'function' || window.isLiveBarLyricsEnabled()) ? 'checked' : ''} onchange="toggleSettingsLiveBarLyrics(this.checked)"
+                                           class="w-5 h-5 accent-emerald-500">
+                                </label>
+
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    <div>
+                                        <label class="block text-xs font-bold text-zinc-400 uppercase tracking-widest mb-2">
+                                            <i class="fa-solid fa-volume-high text-emerald-500 mr-1"></i> Volumen inicial
+                                        </label>
+                                        <select id="pref-default-volume" onchange="setVideoPref('defaultVolume', this.value)"
+                                                class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 transition">
+                                            <option value="1">100%</option>
+                                            <option value="0.75">75%</option>
+                                            <option value="0.5">50%</option>
+                                        </select>
+                                    </div>
+
+                                    <div>
+                                        <label class="block text-xs font-bold text-zinc-400 uppercase tracking-widest mb-2">
+                                            <i class="fa-solid fa-gauge-high text-emerald-500 mr-1"></i> Velocidad por defecto
+                                        </label>
+                                        <select id="pref-default-rate" onchange="setVideoPref('defaultRate', this.value)"
+                                                class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 transition">
+                                            <option value="0.5">0.5x</option>
+                                            <option value="0.75">0.75x</option>
+                                            <option value="1" selected>1x (normal)</option>
+                                            <option value="1.25">1.25x</option>
+                                            <option value="1.5">1.5x</option>
+                                            <option value="2">2x</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    <div>
+                                        <label class="block text-xs font-bold text-zinc-400 uppercase tracking-widest mb-2">
+                                            <i class="fa-solid fa-signal text-cyan-400 mr-1"></i> Calidad de audio / Ahorro de datos
+                                        </label>
+                                        <select id="pref-audio-quality" onchange="if(typeof window.setKrakenAudioQuality==='function') window.setKrakenAudioQuality(this.value)"
+                                                class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-cyan-500 transition">
+                                            <option value="original" ${((typeof window.getKrakenAudioQuality === 'function' ? window.getKrakenAudioQuality() : 'original') === 'original') ? 'selected' : ''}>Original (sin compresión)</option>
+                                            <option value="normal" ${((typeof window.getKrakenAudioQuality === 'function' ? window.getKrakenAudioQuality() : 'original') === 'normal') ? 'selected' : ''}>Normal (160 kbps AAC)</option>
+                                            <option value="saver" ${((typeof window.getKrakenAudioQuality === 'function' ? window.getKrakenAudioQuality() : 'original') === 'saver') ? 'selected' : ''}>Ahorro (96 kbps AAC)</option>
+                                            <option value="ultra" ${((typeof window.getKrakenAudioQuality === 'function' ? window.getKrakenAudioQuality() : 'original') === 'ultra') ? 'selected' : ''}>Ahorro Extremo (64 kbps AAC)</option>
+                                        </select>
+                                        <p class="text-[11px] text-zinc-500 mt-1.5 leading-snug">Aplica solo a streaming online; tus canciones descargadas en modo Offline siempre suenan en calidad original sin gastar datos.</p>
+                                    </div>
+
+                                    <div>
+                                        <label class="block text-xs font-bold text-zinc-400 uppercase tracking-widest mb-2">
+                                            <i class="fa-solid fa-tv text-emerald-400 mr-1"></i> Calidad de video por defecto · Web/Móvil
+                                        </label>
+                                        <select id="pref-video-quality" onchange="try{localStorage.setItem('kraken_video_quality',this.value);}catch(_){} try{var nb=window.KrakenMobile||window.KrakenTV;if(nb&&typeof nb.syncNativeQualityPrefs==='function'){nb.syncNativeQualityPrefs(this.value,localStorage.getItem('kraken_audio_quality')||'original');}}catch(_){} if(window.currentArtPlayer && typeof window.currentArtPlayer.switchVideoQuality==='function' && !(window.KRAKEN_SYNC_WATCH_PARTY && window.KRAKEN_SYNC_WATCH_PARTY.role==='guest')){window.currentArtPlayer.switchVideoQuality(this.value);}"
+                                                class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 transition">
+                                            <option value="original" ${((localStorage.getItem('kraken_video_quality') || 'original') === 'original') ? 'selected' : ''}>Original</option>
+                                            <option value="1080p" ${((localStorage.getItem('kraken_video_quality') || 'original') === '1080p') ? 'selected' : ''}>1080p (6 Mbps)</option>
+                                            <option value="720p" ${((localStorage.getItem('kraken_video_quality') || 'original') === '720p') ? 'selected' : ''}>720p (3 Mbps)</option>
+                                            <option value="480p" ${((localStorage.getItem('kraken_video_quality') || 'original') === '480p') ? 'selected' : ''}>480p (Ahorro)</option>
+                                            <option value="360p" ${((localStorage.getItem('kraken_video_quality') || 'original') === '360p') ? 'selected' : ''}>360p (Red baja)</option>
+                                        </select>
+                                        <p class="text-[11px] text-zinc-500 mt-1.5 leading-snug">Se recuerda para tus próximas películas y episodios fuera de salas moderadas.</p>
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label class="flex items-center justify-between cursor-pointer bg-black/50 border border-white/10 rounded-xl px-4 py-3">
+                                        <span class="text-xs font-bold text-zinc-400 uppercase tracking-widest">
+                                            <i class="fa-solid fa-forward text-emerald-500 mr-1"></i> Auto-reproducir siguiente episodio
+                                        </span>
+                                        <input type="checkbox" id="pref-autonext" onchange="setVideoPref('autonext', this.checked)"
+                                               class="w-5 h-5 accent-emerald-500">
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- TAB: SUBTÍTULOS -->
+                        <div id="content-subtitles" class="hidden">
+                            <div class="space-y-4">
+                                <p class="text-xs text-zinc-400">Personaliza cómo se ven los subtítulos en películas y series en este dispositivo.</p>
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    <div>
+                                        <label class="block text-xs font-bold text-zinc-400 uppercase tracking-widest mb-2">
+                                            <i class="fa-solid fa-closed-captioning text-emerald-500 mr-1"></i> Tamaño de subtítulos
+                                        </label>
+                                        <select id="pref-subtitle-size" onchange="setVideoPref('subtitleSize', this.value)"
+                                                class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 transition">
+                                            <option value="small">Pequeño</option>
+                                            <option value="medium" selected>Mediano (recomendado)</option>
+                                            <option value="large">Grande</option>
+                                            <option value="xlarge">Extra grande</option>
+                                        </select>
+                                    </div>
+
+                                    <div>
+                                        <label class="block text-xs font-bold text-zinc-400 uppercase tracking-widest mb-2">
+                                            <i class="fa-solid fa-text-height text-emerald-500 mr-1"></i> Estilo de subtítulos
+                                        </label>
+                                        <select id="pref-subtitle-style" onchange="setVideoPref('subtitleStyle', this.value)"
+                                                class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 transition">
+                                            <option value="outline" selected>Contorno (texto nítido)</option>
+                                            <option value="background">Fondo oscuro</option>
+                                            <option value="both">Contorno + fondo</option>
+                                            <option value="shadow">Sombra suave</option>
+                                            <option value="netflix">Estilo Netflix (negrita)</option>
+                                            <option value="yellow">Amarillo clásico</option>
+                                        </select>
+                                    </div>
+
+                                    <div>
+                                        <label class="block text-xs font-bold text-zinc-400 uppercase tracking-widest mb-2">
+                                            <i class="fa-solid fa-palette text-emerald-500 mr-1"></i> Color del texto
+                                        </label>
+                                        <select id="pref-subtitle-color" onchange="setVideoPref('subtitleColor', this.value)"
+                                                class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 transition">
+                                            <option value="white" selected>Blanco</option>
+                                            <option value="yellow">Amarillo</option>
+                                            <option value="cyan">Cian</option>
+                                            <option value="green">Verde suave</option>
+                                        </select>
+                                    </div>
+
+                                    <div>
+                                        <label class="block text-xs font-bold text-zinc-400 uppercase tracking-widest mb-2">
+                                            <i class="fa-solid fa-font text-emerald-500 mr-1"></i> Fuente
+                                        </label>
+                                        <select id="pref-subtitle-font" onchange="setVideoPref('subtitleFont', this.value)"
+                                                class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 transition">
+                                            <option value="sans" selected>Sans (moderna)</option>
+                                            <option value="serif">Serif (clásica)</option>
+                                            <option value="mono">Monoespaciada</option>
+                                            <option value="rounded">Redondeada</option>
+                                        </select>
+                                    </div>
+
+                                    <div>
+                                        <label class="block text-xs font-bold text-zinc-400 uppercase tracking-widest mb-2">
+                                            <i class="fa-solid fa-arrows-up-down text-emerald-500 mr-1"></i> Posición
+                                        </label>
+                                        <select id="pref-subtitle-pos" onchange="setVideoPref('subtitlePos', this.value)"
+                                                class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 transition">
+                                            <option value="bottom" selected>Abajo (normal)</option>
+                                            <option value="raised">Elevada</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- TAB: IMPORTAR PLAYLIST DE SPOTIFY (TODOS LOS USUARIOS) -->
+                        <div id="content-spotify" class="hidden">
+                            <div class="space-y-4">
+                                <div class="p-4 rounded-2xl bg-emerald-950/20 border border-emerald-500/25 space-y-3">
+                                    <div class="flex items-start gap-3">
+                                        <div class="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+                                            <i class="fa-brands fa-spotify text-xl"></i>
+                                        </div>
+                                        <div>
+                                            <div class="flex items-center gap-2 flex-wrap">
+                                                <h3 class="text-sm font-bold text-white">Importar Playlist de Spotify a tu Cuenta</h3>
+                                                <span id="user-spotify-api-badge" class="hidden px-2 py-0.5 rounded-full text-[10px] font-bold"></span>
+                                            </div>
+                                            <p class="text-xs text-zinc-400 mt-0.5">Pega el link de una playlist o álbum de Spotify. Kraken buscará todas las canciones disponibles en la biblioteca y creará tu playlist sin necesidad de descargar archivos.</p>
+                                        </div>
+                                    </div>
+
+                                    <div class="flex flex-col sm:flex-row gap-2">
+                                        <input type="text" id="user-spotify-url"
+                                               placeholder="https://open.spotify.com/playlist/... o enlace corto"
+                                               class="flex-1 min-w-0 bg-black/60 border border-white/15 rounded-xl px-4 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500">
+                                        <button type="button" id="btn-user-spotify-check" onclick="checkSpotifyPlaylist({ source: 'user' })"
+                                                class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold whitespace-nowrap transition shadow-lg">
+                                            <i class="fa-solid fa-magnifying-glass mr-1.5"></i> Analizar Playlist
+                                        </button>
+                                    </div>
+
+                                    <details class="text-xs">
+                                        <summary class="text-zinc-400 hover:text-emerald-300 cursor-pointer select-none">
+                                            ¿Playlist privada o muy larga? Pega los links o nombres aquí
+                                        </summary>
+                                        <textarea id="user-spotify-raw" rows="4"
+                                                  placeholder="Pega links de canciones de Spotify (uno por línea) o &quot;Artista - Canción&quot;"
+                                                  class="mt-2 w-full bg-black/60 border border-white/10 rounded-xl p-3 text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-emerald-500 font-mono"></textarea>
+                                    </details>
+                                </div>
+
+                                <div id="user-spotify-match-results" class="hidden space-y-3"></div>
+                            </div>
+                        </div>
+
+                        <!-- TAB: ACERCA DE KRAKEN -->
+                        <div id="content-about" class="hidden">
+                            <div class="space-y-4">
+                                <div class="p-4 rounded-2xl bg-black/40 border border-white/10 flex items-center justify-between gap-3">
+                                    <div>
+                                        <div class="text-xs text-zinc-400 uppercase tracking-widest font-bold">Kraken Media Server</div>
+                                        <div class="text-lg font-black text-white mt-0.5">v${escapeHtml(window.OFFLINE_VERSION || window.APP_VERSION || '5.0.2')}</div>
+                                        <div class="text-xs text-zinc-400 mt-1">Estado actual: <strong class="${offMode ? 'text-amber-400' : 'text-emerald-400'}">${offMode ? 'Modo Offline' : 'En Línea'}</strong></div>
+                                    </div>
+                                    <img src="/assets/kraken-512.png?v=5.0.2.27" class="w-12 h-12 object-contain drop-shadow-[0_0_12px_rgba(16,185,129,0.35)]" alt="Kraken">
+                                </div>
+                                <div class="flex flex-wrap gap-2.5">
+                                    <button type="button" onclick="closeKrakenSettingsModal(); if(typeof ver==='function') ver('offline');"
+                                        class="flex-1 min-w-[160px] px-4 py-2.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 text-xs font-bold transition">
+                                        <i class="fa-solid fa-download mr-1.5"></i> Ver Descargas Offline
+                                    </button>
+                                    <button type="button" onclick="if(typeof updateServiceWorker==='function') updateServiceWorker();"
+                                        class="flex-1 min-w-[160px] px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-zinc-200 text-xs font-bold transition">
+                                        <i class="fa-solid fa-rotate-right mr-1.5"></i> Actualizar Caché PWA
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- TAB: MI CUENTA -->
+                        <div id="content-profile" class="hidden">
+                            <div class="space-y-4">
+                                <div class="flex items-center gap-4 p-4 rounded-2xl bg-black/40 border border-white/10">
+                                    <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-emerald-500 to-cyan-500 flex items-center justify-center text-2xl font-bold text-white overflow-hidden shrink-0">
+                                        ${userAvatar ? `<img src="${escapeHtml(userAvatar)}" class="w-full h-full object-cover">` : escapeHtml(displayUser.charAt(0).toUpperCase() || '🐙')}
+                                    </div>
+                                    <div class="min-w-0 flex-1">
+                                        <div class="text-base font-bold text-white truncate">${escapeHtml(displayUser)}</div>
+                                        <div class="text-xs text-zinc-400 font-mono truncate">${escapeHtml(displayEmail || 'Sesión local')}</div>
+                                    </div>
+                                </div>
+
+                                <button type="button" onclick="closeKrakenSettingsModal(); if(typeof showEditProfileModal==='function') showEditProfileModal();"
+                                        class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-xl transition flex items-center justify-center gap-2">
+                                    <i class="fa-solid fa-user-pen"></i> Editar Nombre, Avatar y Contraseña
+                                </button>
+
+                                <button type="button" onclick="closeKrakenSettingsModal(); if(window.krakenAuth) window.krakenAuth.logout();"
+                                        class="w-full bg-red-600/15 hover:bg-red-600/30 text-red-400 border border-red-500/30 font-bold py-3 rounded-xl transition flex items-center justify-center gap-2">
+                                    <i class="fa-solid fa-right-from-bracket"></i> Cerrar Sesión
+                                </button>
+                            </div>
+                        </div>
+
+                        ${isAdmin ? `
+                        <!-- TAB (ADMIN): DASHBOARD EN VIVO -->
+                        <div id="content-dashboard" class="hidden space-y-4">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <h3 class="text-base font-black text-white flex items-center gap-2">
+                                        <i class="fa-solid fa-gauge-high text-amber-400"></i> Dashboard del Servidor
+                                    </h3>
+                                    <p class="text-[11px] text-zinc-400">Streams activos, almacenamiento, transcodificación y cuentas beta</p>
+                                </div>
+                                <button type="button" onclick="loadAdminDashboard()" class="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-zinc-200 transition">
+                                    <i class="fa-solid fa-arrows-rotate mr-1.5 text-emerald-400"></i>Actualizar ahora
+                                </button>
+                            </div>
+                            <div id="admin-dashboard-body" class="space-y-4"></div>
+
+                            <!-- CONSOLA DEL SERVIDOR EN VIVO (RESPONSIVA) -->
+                            <div class="rounded-2xl bg-[#07090d] border border-emerald-500/25 overflow-hidden shadow-lg">
+                                <div class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-emerald-950/25 border-b border-emerald-500/20">
+                                    <div class="flex items-center gap-2 flex-wrap">
+                                        <i class="fa-solid fa-terminal text-emerald-400 text-xs"></i>
+                                        <span class="text-xs font-extrabold uppercase tracking-wider text-emerald-300">Consola del Servidor</span>
+                                        <div class="flex items-center gap-1 ml-1">
+                                            <button type="button" id="btn-console-mode-live" onclick="setConsoleMode('live')"
+                                                class="px-2.5 py-1 rounded-lg bg-emerald-500/25 border border-emerald-500/50 text-emerald-300 text-[11px] font-bold transition">
+                                                Vivo (/api/logs)
+                                            </button>
+                                            <button type="button" id="btn-console-mode-errors" onclick="setConsoleMode('errors')"
+                                                class="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-400 text-[11px] font-bold transition">
+                                                Errores (kraken_errors.log)
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div class="flex items-center gap-1.5">
+                                        <button type="button" id="btn-console-pause" onclick="toggleConsolePause()"
+                                            class="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 text-[11px] font-bold transition">
+                                            <i class="fa-solid fa-pause mr-1"></i>Pausar
+                                        </button>
+                                        <button type="button" onclick="copyConsoleLogs()"
+                                            class="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 text-[11px] font-bold transition" title="Copiar logs">
+                                            <i class="fa-regular fa-copy mr-1"></i>Copiar
+                                        </button>
+                                        <button type="button" onclick="clearConsoleLogs()"
+                                            class="px-2.5 py-1 rounded-lg bg-red-950/40 hover:bg-red-900/40 border border-red-500/30 text-red-300 text-[11px] font-bold transition" title="Limpiar consola">
+                                            <i class="fa-solid fa-trash mr-1"></i>Limpiar
+                                        </button>
+                                    </div>
+                                </div>
+                                <div id="console-content"
+                                    class="h-52 sm:h-64 overflow-y-auto p-3 font-mono text-[11px] leading-relaxed text-emerald-400/95 break-words select-text custom-scroll">
+                                    Cargando registros...
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- TAB (ADMIN): SERVIDOR -->
+                        <div id="content-general" class="hidden">
+                            <div class="space-y-4">
+                                <div id="settings-network-card-host"></div>
                                 <div>
                                     <label class="block text-xs font-bold text-zinc-400 uppercase tracking-widest mb-2">Ruta de Archivos</label>
-                                    <input type="text" id="settings-media-path" value="${d.current_media_path || ''}" placeholder="Ej: D:\\Mis Discos" 
-                                           class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 transition">
+                                    <div class="flex gap-2">
+                                        <input type="text" id="settings-media-path" value="${escapeHtml(d.current_media_path || '')}" placeholder="Ej: /Volumes/MiDisco o D:\\Mis Discos" 
+                                               class="flex-1 min-w-0 bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 transition">
+                                        <button type="button" onclick="pickAdminSettingsFolder()" id="btn-pick-settings-folder"
+                                                class="px-4 py-3 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/40 text-emerald-300 text-xs font-bold whitespace-nowrap transition">
+                                            <i class="fa-solid fa-folder mr-1"></i> Elegir
+                                        </button>
+                                    </div>
+                                    <p class="text-[10px] text-zinc-500 mt-1">Kraken usa la subcarpeta <span class="text-zinc-300 font-mono">Kraken Media</span> dentro de esta ruta (o puedes seleccionar directamente tu carpeta <span class="text-zinc-300 font-mono">Kraken Media</span>).</p>
                                 </div>
                                 <div>
                                     <div class="flex items-center justify-between mb-2">
@@ -359,7 +1565,7 @@ function showAdminPanel(pin) {
                                             <span class="text-[10px]">¿Qué es esto?</span>
                                         </button>
                                     </div>
-                                    <input type="text" id="settings-public-url" value="${d.public_url || ''}" placeholder="Ej: https://kraken.ederzu.com" 
+                                    <input type="text" id="settings-public-url" value="${escapeHtml(d.public_url || '')}" placeholder="Ej: https://kraken.ederzu.com" 
                                            class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 transition text-sm">
                                     <div id="server-url-tooltip-box" class="hidden mt-2 p-3 bg-zinc-800/90 border border-emerald-500/30 rounded-xl text-[11px] text-zinc-300 leading-relaxed shadow-xl">
                                         <div class="flex items-start gap-2">
@@ -373,9 +1579,23 @@ function showAdminPanel(pin) {
                                         </div>
                                     </div>
                                 </div>
+
+                                <div class="flex items-center justify-between gap-3 bg-white/[0.03] border border-white/10 rounded-xl px-4 py-3">
+                                    <div>
+                                        <div class="text-xs font-bold text-white flex items-center gap-1.5">
+                                            <i class="fa-solid fa-hard-drive text-emerald-400"></i>
+                                            Mantener disco externo despierto (Anti-Sleep USB / Orico)
+                                        </div>
+                                        <div class="text-[11px] text-zinc-400 mt-0.5">Evita que enclosures externos se duerman cada pocos minutos mientras Kraken está encendido.</div>
+                                    </div>
+                                    <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                                        <input type="checkbox" id="settings-keep-disk-awake" ${d.keep_disk_awake ? 'checked' : ''} class="sr-only peer">
+                                        <div class="w-11 h-6 bg-zinc-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
+                                    </label>
+                                </div>
                                 
                                 <div>
-                                    <label class="block text-xs font-bold text-zinc-400 uppercase tracking-widest mb-2">Nuevo PIN Maquin</label>
+                                    <label class="block text-xs font-bold text-zinc-400 uppercase tracking-widest mb-2">Nuevo PIN Maestro</label>
                                     <input type="password" id="settings-new-pin" placeholder="Mínimo 4 dígitos" minlength="4"
                                            class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 transition">
                                 </div>
@@ -386,197 +1606,223 @@ function showAdminPanel(pin) {
                                            class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 transition">
                                 </div>
 
-                                <div>
-                                    <label class="block text-xs font-bold text-zinc-400 uppercase tracking-widest mb-2">API key de SubDL</label>
-                                    <input type="password" id="settings-subdl-api-key" autocomplete="new-password"
-                                           placeholder="${d.has_subdl_api_key ? 'Ya configurada; escribe otra solo para reemplazarla' : 'Pega aquí tu API key gratuita de SubDL'}"
-                                           class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 transition">
-                                    <p class="text-[10px] text-zinc-500 mt-1">Se guarda en este servidor y no se envía al navegador durante las búsquedas.</p>
+                                <!-- TARJETA UNIFICADA DE APIs EXTERNAS -->
+                                <div class="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3.5">
+                                    <div class="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
+                                        <div>
+                                            <div class="text-xs font-extrabold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                                                <i class="fa-solid fa-plug"></i> APIs Externas y Servicios
+                                            </div>
+                                            <p class="text-[11px] text-zinc-400 mt-0.5">Se guardan en este servidor y nunca se envían al navegador.</p>
+                                        </div>
+                                    </div>
+
+                                    <!-- 1. Spotify Web API -->
+                                    <div class="space-y-2.5 p-3 rounded-xl bg-black/40 border border-white/5">
+                                        <div class="flex items-center justify-between gap-2 flex-wrap">
+                                            <label class="text-xs font-bold text-white flex items-center gap-1.5">
+                                                <i class="fa-brands fa-spotify text-emerald-400"></i> Spotify Web API (Opcional)
+                                            </label>
+                                            <span id="spotify-api-status-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                                (d.has_spotify_api && d.has_spotify_oauth)
+                                                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                                    : (d.has_spotify_api
+                                                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/35'
+                                                        : 'bg-zinc-800 text-zinc-400 border border-white/10')
+                                            }">
+                                                ${(d.has_spotify_api && d.has_spotify_oauth)
+                                                    ? 'Conectada ✓ (+100 temas)'
+                                                    : (d.has_spotify_api ? 'Falta autorizar OAuth' : 'Sin configurar')}
+                                            </span>
+                                        </div>
+                                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                            <input type="password" id="settings-spotify-client-id" autocomplete="new-password"
+                                                   placeholder="${d.has_spotify_api ? 'Client ID guardado (escribir para cambiar)' : 'Spotify Client ID'}"
+                                                   class="w-full bg-black/60 border border-white/10 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500 transition">
+                                            <input type="password" id="settings-spotify-client-secret" autocomplete="new-password"
+                                                   placeholder="${d.has_spotify_api ? 'Client Secret guardado (escribir para cambiar)' : 'Spotify Client Secret'}"
+                                                   class="w-full bg-black/60 border border-white/10 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500 transition">
+                                        </div>
+                                        <div class="p-2.5 rounded-lg bg-white/[0.03] border border-white/10 space-y-1.5">
+                                            <div class="flex items-center justify-between gap-2">
+                                                <span class="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Redirect URI (agrégala en Spotify Dashboard)</span>
+                                                <button type="button" onclick="copyTextQuick(document.getElementById('spotify-redirect-uri-text')?.textContent || '', 'Redirect URI')"
+                                                    class="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-[10px] font-bold text-emerald-300 transition shrink-0">
+                                                    <i class="fa-regular fa-copy mr-1"></i>Copiar
+                                                </button>
+                                            </div>
+                                            <div id="spotify-redirect-uri-text" class="text-[11px] font-mono text-emerald-300 break-all select-all">${escapeHtml(d.spotify_redirect_uri || '')}</div>
+                                        </div>
+                                        <div class="flex flex-wrap items-center gap-2 pt-0.5">
+                                            <button type="button" id="btn-spotify-oauth-connect" onclick="connectSpotifyOAuth()"
+                                                class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition shadow flex items-center gap-1.5">
+                                                <i class="fa-brands fa-spotify"></i>
+                                                <span>${d.has_spotify_oauth ? 'Reconectar Cuenta de Spotify' : 'Conectar Cuenta de Spotify'}</span>
+                                            </button>
+                                            ${d.has_spotify_oauth ? `
+                                            <button type="button" onclick="disconnectSpotifyOAuth()"
+                                                class="px-3 py-2 rounded-xl bg-red-950/40 hover:bg-red-900/40 border border-red-500/30 text-red-300 text-xs font-bold transition">
+                                                Desconectar
+                                            </button>` : ''}
+                                        </div>
+                                        <div id="spotify-oauth-link-box" class="hidden p-2.5 rounded-lg bg-emerald-950/30 border border-emerald-500/30 text-[11px] text-emerald-200 space-y-1"></div>
+                                        <p class="text-[10px] text-zinc-400 leading-relaxed">No requiere <strong>User ID</strong>. Desde 2026 Spotify exige OAuth de usuario (en App en <em>Development Mode</em> necesitas cuenta Premium y tu usuario autorizado en <em>User Management</em>). Añade la <strong>Redirect URI</strong> de arriba en <em>Settings → Redirect URIs</em>, guarda <strong>Client ID / Secret</strong> y pulsa <strong>Conectar Cuenta de Spotify</strong>.</p>
+                                    </div>
+
+                                    <!-- 2. TMDB API -->
+                                    <div class="space-y-1.5">
+                                        <div class="flex items-center justify-between gap-2">
+                                            <label class="text-xs font-bold text-zinc-300 uppercase tracking-wider">API key de TMDB</label>
+                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${d.has_tmdb_api_key ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30'}">
+                                                ${d.has_tmdb_api_key ? 'Personalizada ✓' : 'Clave integrada'}
+                                            </span>
+                                        </div>
+                                        <input type="password" id="settings-tmdb-api-key" autocomplete="new-password"
+                                               placeholder="${d.has_tmdb_api_key ? 'Ya configurada; escribe otra solo para reemplazarla' : 'Opcional: usa tu propia API key de TMDB (v3)'}"
+                                               class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500 transition">
+                                        <p class="text-[10px] text-zinc-500">Pósters, sinopsis, sagas, reparto y calificaciones para películas y series.</p>
+                                    </div>
+
+                                    <!-- 3. Last.fm API -->
+                                    <div class="space-y-1.5">
+                                        <div class="flex items-center justify-between gap-2">
+                                            <label class="text-xs font-bold text-zinc-300 uppercase tracking-wider">API key de Last.fm</label>
+                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${d.has_lastfm_api_key ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30'}">
+                                                ${d.has_lastfm_api_key ? 'Personalizada ✓' : 'Clave integrada'}
+                                            </span>
+                                        </div>
+                                        <input type="password" id="settings-lastfm-api-key" autocomplete="new-password"
+                                               placeholder="${d.has_lastfm_api_key ? 'Ya configurada; escribe otra solo para reemplazarla' : 'Opcional: usa tu propia API key de Last.fm'}"
+                                               class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500 transition">
+                                        <p class="text-[10px] text-zinc-500">Artistas similares, biografías y mezclas inteligentes en Radio Kraken.</p>
+                                    </div>
+
+                                    <!-- 4. SubDL API -->
+                                    <div class="space-y-1.5">
+                                        <div class="flex items-center justify-between gap-2">
+                                            <label class="text-xs font-bold text-zinc-300 uppercase tracking-wider">API key de SubDL</label>
+                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${d.has_subdl_api_key ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-zinc-800 text-zinc-400 border border-white/10'}">
+                                                ${d.has_subdl_api_key ? 'Configurada ✓' : 'Sin configurar'}
+                                            </span>
+                                        </div>
+                                        <input type="password" id="settings-subdl-api-key" autocomplete="new-password"
+                                               placeholder="${d.has_subdl_api_key ? 'Ya configurada; escribe otra solo para reemplazarla' : 'Pega aquí tu API key gratuita de SubDL'}"
+                                               class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500 transition">
+                                        <p class="text-[10px] text-zinc-500">Descarga automática de subtítulos para películas y series.</p>
+                                    </div>
                                 </div>
                                 
-                                <button onclick="saveSettings('${pin}')" id="settings-save-btn"
+                                <button onclick="saveSettings()" id="settings-save-btn"
                                         class="w-full bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white font-bold py-3 rounded-xl transition-all hover:scale-[1.02] flex items-center justify-center gap-2">
                                     <i class="fa-solid fa-save"></i> Guardar Cambios
                                 </button>
                             </div>
                         </div>
-
-                        <div id="content-playback" class="hidden">
-                            <div class="space-y-5">
-                                <p class="text-xs text-zinc-500 -mb-1">Estas preferencias se aplican al instante y se guardan en este dispositivo.</p>
-
-                                <div>
-                                    <label class="block text-xs font-bold text-zinc-400 uppercase tracking-widest mb-2">
-                                        <i class="fa-solid fa-closed-captioning text-emerald-500 mr-1"></i> Tamaño de subtítulos
-                                    </label>
-                                    <select id="pref-subtitle-size" onchange="setVideoPref('subtitleSize', this.value)"
-                                            class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 transition">
-                                        <option value="small">Pequeño (18px)</option>
-                                        <option value="medium" selected>Mediano (22px)</option>
-                                        <option value="large">Grande (28px)</option>
-                                        <option value="xlarge">Extra grande (36px)</option>
-                                    </select>
-                                </div>
-
-                                <div>
-                                    <label class="block text-xs font-bold text-zinc-400 uppercase tracking-widest mb-2">
-                                        <i class="fa-solid fa-text-height text-emerald-500 mr-1"></i> Estilo de subtítulos
-                                    </label>
-                                    <select id="pref-subtitle-style" onchange="setVideoPref('subtitleStyle', this.value)"
-                                            class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 transition">
-                                        <option value="outline" selected>Contorno (texto nítido)</option>
-                                        <option value="background">Fondo oscuro</option>
-                                        <option value="both">Contorno + fondo</option>
-                                    </select>
-                                </div>
-
-                                <div>
-                                    <label class="block text-xs font-bold text-zinc-400 uppercase tracking-widest mb-2">
-                                        <i class="fa-solid fa-volume-high text-emerald-500 mr-1"></i> Volumen inicial
-                                    </label>
-                                    <select id="pref-default-volume" onchange="setVideoPref('defaultVolume', this.value)"
-                                            class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 transition">
-                                        <option value="1">100%</option>
-                                        <option value="0.75">75%</option>
-                                        <option value="0.5">50%</option>
-                                    </select>
-                                </div>
-
-                                <div>
-                                    <label class="block text-xs font-bold text-zinc-400 uppercase tracking-widest mb-2">
-                                        <i class="fa-solid fa-gauge-high text-emerald-500 mr-1"></i> Velocidad por defecto
-                                    </label>
-                                    <select id="pref-default-rate" onchange="setVideoPref('defaultRate', this.value)"
-                                            class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 transition">
-                                        <option value="0.5">0.5x</option>
-                                        <option value="0.75">0.75x</option>
-                                        <option value="1" selected>1x (normal)</option>
-                                        <option value="1.25">1.25x</option>
-                                        <option value="1.5">1.5x</option>
-                                        <option value="2">2x</option>
-                                    </select>
-                                </div>
-
-                                <div>
-                                    <label class="flex items-center justify-between cursor-pointer bg-black/50 border border-white/10 rounded-xl px-4 py-3">
-                                        <span class="text-xs font-bold text-zinc-400 uppercase tracking-widest">
-                                            <i class="fa-solid fa-forward text-emerald-500 mr-1"></i> Auto-reproducir siguiente
-                                        </span>
-                                        <input type="checkbox" id="pref-autonext" onchange="setVideoPref('autonext', this.checked)"
-                                               class="w-5 h-5 accent-emerald-500">
-                                    </label>
-                                </div>
-                            </div>
-                        </div>
                         
                         <div id="content-users" class="hidden">
-                            <div class="mb-4 flex gap-3">
+                            <div class="mb-4 flex flex-wrap sm:flex-nowrap gap-2.5">
                                 <input type="text" id="new-user-name" placeholder="Nombre de usuario" 
-                                       class="flex-1 bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 transition">
+                                       class="flex-1 min-w-[140px] bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 transition">
                                 <input type="password" id="new-user-password" placeholder="Mín. 8 caracteres" minlength="8"
-                                       class="w-40 bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 transition">
-                                <button onclick="adminCreateUser()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-3 rounded-xl font-bold">
+                                       class="w-full sm:w-40 bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 transition">
+                                <button onclick="adminCreateUser()" class="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-3 rounded-xl font-bold shrink-0">
                                     <i class="fa-solid fa-plus"></i> Crear
                                 </button>
                             </div>
-                            <div id="users-list" class="space-y-2 max-h-64 overflow-y-auto"></div>
+                            <div id="users-list" class="space-y-2 max-h-80 overflow-y-auto custom-scroll"></div>
                         </div>
                         
-                    <div id="content-adult" class="hidden">
-                        <h3 class="text-white font-bold mb-2">Configuración de Contenido Adulto</h3>
-                        <p class="text-xs text-zinc-400 mb-4">Los videos con estas clasificaciones se ocultarán automáticamente de la biblioteca y solo serán visibles para ti en la categoría "🔞 Adult" cuando uses el PIN.</p>
-                        
-                        <div class="grid grid-cols-4 gap-2 mb-4" id="adult-ratings-grid">
-                            <!-- Checkboxes will be rendered here -->
+                        <div id="content-adult" class="hidden">
+                            <div class="mb-6 p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                                <div>
+                                    <h4 class="text-sm font-bold text-amber-300 flex items-center gap-1.5">
+                                        <i class="fa-solid fa-child-reaching"></i> Auditoría y Clasificación · Modo Niños
+                                    </h4>
+                                    <p class="text-[11px] text-zinc-400 mt-0.5">Normaliza ratings en la DB (Rated R, MX:B-15, NR) y rellena clasificaciones/géneros faltantes desde .nfo y TMDB para que Modo Niños solo muestre contenido familiar real.</p>
+                                </div>
+                                <button type="button" id="btn-repair-kids-modal" onclick="repararClasificacionesNinos()"
+                                    class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-extrabold shrink-0 transition shadow">
+                                    👶 Reparar Clasificaciones
+                                </button>
+                            </div>
+
+                            <h3 class="text-white font-bold mb-2">Configuración de Contenido Adulto</h3>
+                            <p class="text-xs text-zinc-400 mb-4">Los videos con estas clasificaciones se ocultarán automáticamente de la biblioteca y solo serán visibles para ti en la categoría "🔞 Adult" cuando uses el PIN.</p>
+                            
+                            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4" id="adult-ratings-grid">
+                            </div>
+                            <button onclick="applyAdultRatings()" class="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded-xl transition">Guardar y Aplicar Filtros Automáticos</button>
+                            
+                            <h3 class="text-white font-bold mt-8 mb-2">Contenido Oculto Manualmente</h3>
+                            <div id="adult-items-list" class="space-y-2 max-h-48 overflow-y-auto custom-scroll"></div>
                         </div>
-                        <button onclick="applyAdultRatings()" class="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded-xl transition">Guardar y Aplicar Filtros Automáticos</button>
-                        
-                        <h3 class="text-white font-bold mt-8 mb-2">Contenido Oculto Manualmente</h3>
-                        <div id="adult-items-list" class="space-y-2 max-h-48 overflow-y-auto"></div>
-                    </div>
                     
-                    <div id="content-invites" class="hidden">
-                        <div class="mb-4">
-                            <label class="block text-xs font-bold text-zinc-400 uppercase tracking-widest mb-2">Tipo de Invitación</label>
-                            <div class="grid grid-cols-2 gap-3 mb-4">
-                                <button type="button" id="btn-inv-type-std" onclick="selectInviteType('standard')" class="p-3 rounded-xl border border-emerald-500 bg-emerald-500/20 text-white font-bold text-xs text-center transition">
-                                    <i class="fa-solid fa-user-check mb-1 block text-base text-emerald-400"></i>
-                                    Permanente
-                                </button>
-                                <button type="button" id="btn-inv-type-beta" onclick="selectInviteType('beta')" class="p-3 rounded-xl border border-white/10 bg-white/5 text-zinc-400 font-bold text-xs text-center hover:border-purple-500/50 transition">
-                                    <i class="fa-solid fa-flask mb-1 block text-base text-purple-400"></i>
-                                    Beta Temporal
-                                </button>
-                            </div>
+                        <div id="content-invites" class="hidden">
+                            <div class="mb-4">
+                                <label class="block text-xs font-bold text-zinc-400 uppercase tracking-widest mb-2">Tipo de Invitación</label>
+                                <div class="grid grid-cols-2 gap-3 mb-4">
+                                    <button type="button" id="btn-inv-type-std" onclick="selectInviteType('standard')" class="p-3 rounded-xl border border-emerald-500 bg-emerald-500/20 text-white font-bold text-xs text-center transition">
+                                        <i class="fa-solid fa-user-check mb-1 block text-base text-emerald-400"></i>
+                                        Permanente
+                                    </button>
+                                    <button type="button" id="btn-inv-type-beta" onclick="selectInviteType('beta')" class="p-3 rounded-xl border border-white/10 bg-white/5 text-zinc-400 font-bold text-xs text-center hover:border-purple-500/50 transition">
+                                        <i class="fa-solid fa-flask mb-1 block text-base text-purple-400"></i>
+                                        Beta Temporal
+                                    </button>
+                                </div>
 
-                            <div id="beta-trial-config-box" class="hidden mb-4 p-4 rounded-xl bg-purple-950/20 border border-purple-500/30">
-                                <label class="block text-xs font-bold text-purple-300 uppercase tracking-widest mb-2">Duración de la Prueba Beta</label>
-                                <select id="beta-trial-hours" class="w-full bg-black/60 border border-purple-500/30 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:border-purple-400 transition">
-                                    <option value="24">24 horas (1 día)</option>
-                                    <option value="48">48 horas (2 días)</option>
-                                    <option value="72" selected>72 horas (3 días - Recomendado)</option>
-                                    <option value="168">7 días (1 semana)</option>
-                                    <option value="336">14 días (2 semanas)</option>
-                                    <option value="720">30 días (1 mes)</option>
+                                <div id="beta-trial-config-box" class="hidden mb-4 p-4 rounded-xl bg-purple-950/20 border border-purple-500/30">
+                                    <label class="block text-xs font-bold text-purple-300 uppercase tracking-widest mb-2">Duración de la Prueba Beta</label>
+                                    <select id="beta-trial-hours" class="w-full bg-black/60 border border-purple-500/30 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:border-purple-400 transition">
+                                        <option value="24">24 horas (1 día)</option>
+                                        <option value="48">48 horas (2 días)</option>
+                                        <option value="72" selected>72 horas (3 días - Recomendado)</option>
+                                        <option value="168">7 días (1 semana)</option>
+                                        <option value="336">14 días (2 semanas)</option>
+                                        <option value="720">30 días (1 mes)</option>
+                                    </select>
+                                    <p class="text-[11px] text-zinc-400 mt-2">La cuenta del usuario caducará al cumplirse este período tras su registro.</p>
+                                </div>
+
+                                <label class="block text-xs font-bold text-zinc-400 uppercase tracking-widest mb-2">Validez del Código de Invitación</label>
+                                <select id="invite-duration" class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 transition mb-4">
+                                    <option value="60">1 hora</option>
+                                    <option value="1440" selected>24 horas</option>
+                                    <option value="10080">1 semana</option>
+                                    <option value="0">Nunca expira</option>
                                 </select>
-                                <p class="text-[11px] text-zinc-400 mt-2">La cuenta del usuario caducará al cumplirse este período tras su registro.</p>
+                                <button onclick="adminGenerateInvite()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-3 rounded-xl font-bold mr-3 transition shadow-lg shadow-emerald-950">
+                                    <i class="fa-solid fa-ticket mr-2"></i> Generar Código
+                                </button>
+                                <div id="invite-code-display" class="mt-4 p-4 bg-zinc-800 rounded-xl hidden border border-white/10">
+                                    <div class="text-sm text-zinc-400 mb-1">Código de invitación:</div>
+                                    <div class="text-3xl font-bold text-yellow-400 tracking-widest font-mono" id="invite-code-text"></div>
+                                    <div class="text-sm text-emerald-400 mt-2" id="invite-code-expiry"></div>
+                                    <div class="text-xs text-purple-300 mt-1 font-semibold hidden" id="invite-code-beta-info"></div>
+                                </div>
                             </div>
-
-                            <label class="block text-xs font-bold text-zinc-400 uppercase tracking-widest mb-2">Validez del Código de Invitación</label>
-                            <select id="invite-duration" class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-500 transition mb-4">
-                                <option value="60">1 hora</option>
-                                <option value="1440" selected>24 horas</option>
-                                <option value="10080">1 semana</option>
-                                <option value="0">Nunca expira</option>
-                            </select>
-                            <button onclick="adminGenerateInvite()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-3 rounded-xl font-bold mr-3 transition shadow-lg shadow-emerald-950">
-                                <i class="fa-solid fa-ticket mr-2"></i> Generar Código
-                            </button>
-                            <div id="invite-code-display" class="mt-4 p-4 bg-zinc-800 rounded-xl hidden border border-white/10">
-                                <div class="text-sm text-zinc-400 mb-1">Código de invitación:</div>
-                                <div class="text-3xl font-bold text-yellow-400 tracking-widest font-mono" id="invite-code-text"></div>
-                                <div class="text-sm text-emerald-400 mt-2" id="invite-code-expiry"></div>
-                                <div class="text-xs text-purple-300 mt-1 font-semibold hidden" id="invite-code-beta-info"></div>
-                            </div>
-                        </div>
-                        <button onclick="adminClearInvites()" class="bg-red-600/20 hover:bg-red-600/40 text-red-400 border border-red-500/30 px-4 py-2 rounded-lg text-sm transition">
+                            <button onclick="adminClearInvites()" class="bg-red-600/20 hover:bg-red-600/40 text-red-400 border border-red-500/30 px-4 py-2 rounded-lg text-sm transition">
                                 <i class="fa-solid fa-trash mr-1"></i> Invalidar Todos
                             </button>
+                        </div>` : ''}
                         </div>
                     </div>
                 </div>
             </div>`;
-            document.body.insertAdjacentHTML('beforeend', html);
-            loadAdminUsers();
-            
-            // Adult Door event listener
-            const pathInput = document.getElementById('settings-secret-word');
-            if (pathInput) {
-                pathInput.addEventListener('input', async function() {
-                    if (this.value.trim().toLowerCase() === 'adult') {
-                        this.value = '';
-                        document.getElementById('tab-adult').classList.remove('hidden');
-                        showSettingsTab('adult');
-                        
-                        const commonRatings = ['G', 'PG', 'PG-13', 'R', 'NC-17', 'TV-Y', 'TV-Y7', 'TV-G', 'TV-PG', 'TV-14', 'TV-MA', '18', '18+', 'MA15+', 'M', '16'];
-                        // Cargar configuración guardada
-                        const adultRatings = d.adult_ratings || [];
-                        
-                        document.getElementById('adult-ratings-grid').innerHTML = commonRatings.map(r => {
-                            const isChecked = adultRatings.includes(r);
-                            return `
-                                <label class="flex items-center space-x-2 text-sm text-zinc-300 cursor-pointer hover:text-white">
-                                    <input type="checkbox" value="${r}" ${isChecked ? 'checked' : ''} class="adult-rating-cb rounded border-zinc-600 bg-zinc-800 text-emerald-500 focus:ring-emerald-500">
-                                    <span>${r}</span>
-                                </label>
-                            `;
-                        }).join('');
-                        
-                        loadAdultList();
-                    }
-                });
+    document.body.insertAdjacentHTML('beforeend', html);
+    window._selectedInviteType = 'standard';
+
+    const pathInput = document.getElementById('settings-secret-word');
+    if (pathInput) {
+        pathInput.addEventListener('input', async function() {
+            if (this.value.trim().toLowerCase() === 'adult') {
+                this.value = '';
+                await showSettingsTab('adult');
             }
         });
+    }
+
+    showSettingsTab(safeInitialTab, { keepMobileList: isMobileViewport && !jumpDirectMobile });
 }
 
 /**
@@ -646,26 +1892,176 @@ async function toggleAdultItem(path, is_adult) {
 
 /**
  * `showSettingsTab(tab)`
- * Cambia la pestaña activa dentro del modal de administración.
+ * Cambia la pestaña activa dentro del modal unificado (exige PIN Maestro en pestañas de Administración).
  */
-function showSettingsTab(tab) {
-    ['general', 'playback', 'users', 'invites', 'adult'].forEach(t => {
+async function showSettingsTab(tab, opts = {}) {
+    const isAdmin = typeof window.isCurrentUserSuperAdmin === 'function' && window.isCurrentUserSuperAdmin();
+    const adminTabs = ['dashboard', 'general', 'users', 'invites', 'adult'];
+    const pinProtectedTabs = ['general', 'users', 'invites', 'adult'];
+
+    if (adminTabs.includes(tab) && !isAdmin) {
+        showToast('Sección exclusiva de administración', 'warning');
+        tab = 'profile';
+    }
+
+    if (tab !== 'dashboard') {
+        _stopAdminDashboardLoop();
+    }
+
+    if (pinProtectedTabs.includes(tab)) {
+        let pin = window._currentAdminModalPin || sessionStorage.getItem('kraken_master_pin') || '';
+        if (!pin) {
+            pin = getMasterPin('PIN Maestro requerido para acceder a Administración:');
+        }
+        if (!pin) return false;
+
+        if (window._adminPinVerified !== pin) {
+            try {
+                const checkRes = await fetch('/api/admin/adult/list', {
+                    headers: { 'X-Master-Pin': pin }
+                });
+                if (!checkRes.ok) {
+                    sessionStorage.removeItem('kraken_master_pin');
+                    window._currentAdminModalPin = '';
+                    window._adminPinVerified = '';
+                    showToast('PIN Maestro incorrecto', 'error');
+                    return false;
+                }
+                window._adminPinVerified = pin;
+            } catch (_) {
+                showToast('No se pudo validar el PIN Maestro', 'error');
+                return false;
+            }
+        }
+        window._currentAdminModalPin = pin;
+    }
+
+    const userTabs = ['profile', 'playback', 'subtitles', 'spotify', 'about'];
+    const allTabs = [...userTabs, ...adminTabs];
+    allTabs.forEach(t => {
         const c = document.getElementById('content-' + t);
         if (c) c.classList.add('hidden');
         const b = document.getElementById('tab-' + t);
-        if (b) { b.classList.remove('bg-emerald-600', 'text-white'); b.classList.add('bg-zinc-700', 'text-zinc-300'); }
+        if (b) {
+            b.classList.remove('bg-emerald-600/20', 'border-l-2', 'border-emerald-400', 'text-emerald-300', 'font-bold');
+            b.classList.add('text-zinc-200');
+        }
     });
+
     const content = document.getElementById('content-' + tab);
     if (content) content.classList.remove('hidden');
     const tabBtn = document.getElementById('tab-' + tab);
-    if (tabBtn) { tabBtn.classList.remove('bg-zinc-700', 'text-zinc-300'); tabBtn.classList.add('bg-emerald-600', 'text-white'); }
+    if (tabBtn) {
+        tabBtn.classList.remove('text-zinc-200');
+        tabBtn.classList.add('bg-emerald-600/20', 'border-l-2', 'border-emerald-400', 'text-emerald-300', 'font-bold');
+    }
+    window._currentSettingsTab = tab;
 
-    if (tab === 'users') {
-        loadAdminUsers();
+    const titlesMap = {
+        profile: 'Mi Cuenta',
+        playback: 'Experiencia de reproducción',
+        subtitles: 'Subtítulos',
+        spotify: 'Importar de Spotify',
+        about: 'Acerca de Kraken',
+        dashboard: 'Dashboard en Vivo',
+        general: 'Servidor y Rutas',
+        users: 'Usuarios',
+        invites: 'Invitaciones',
+        adult: 'Bóveda +18'
+    };
+
+    const isMobile = (window.innerWidth || 1024) < 768;
+    const navPane = document.getElementById('settings-nav-pane');
+    const detailPane = document.getElementById('settings-detail-pane');
+    const titleEl = document.getElementById('settings-header-title');
+
+    if (isMobile && !opts.keepMobileList && navPane && detailPane) {
+        window._krkSettingsMobileDetailOpen = true;
+        navPane.classList.add('hidden');
+        detailPane.classList.remove('hidden');
+        if (titleEl) titleEl.textContent = titlesMap[tab] || 'Configuraciones';
+    } else if (titleEl) {
+        titleEl.textContent = isMobile ? 'Configuraciones' : (titlesMap[tab] || 'Configuraciones');
     }
-    if (tab === 'playback') {
+
+    if (tab === 'playback' || tab === 'subtitles') {
         loadVideoPrefs();
+    } else if (tab === 'spotify' && typeof window.syncSpotifyApiConnectionBadge === 'function') {
+        window.syncSpotifyApiConnectionBadge();
+    } else if (tab === 'dashboard') {
+        loadAdminDashboard();
+        _startAdminDashboardLoop();
+        if (typeof window.startDashboardConsole === 'function') {
+            window.startDashboardConsole();
+        }
+    } else if (tab === 'general') {
+        loadSettingsNetworkCard(window._currentAdminModalPin);
+    } else if (tab === 'users') {
+        loadAdminUsers();
+    } else if (tab === 'adult') {
+        _initAdultRatingsGrid();
     }
+    return true;
+}
+
+function updateSettingsTitleLangButtons() {
+    const lang = window.krakenTitleLang || localStorage.getItem('kraken_title_lang') || 'es';
+    ['es', 'en', 'orig'].forEach(code => {
+        const btn = document.getElementById('pref-lang-' + code);
+        if (!btn) return;
+        const active = (lang === code);
+        btn.classList.toggle('bg-emerald-500', active);
+        btn.classList.toggle('text-black', active);
+        btn.classList.toggle('bg-white/5', !active);
+        btn.classList.toggle('text-zinc-300', !active);
+        btn.classList.toggle('hover:bg-white/10', !active);
+    });
+}
+
+function setSettingsTitleLang(lang) {
+    if (typeof window.changeKrakenTitleLang === 'function') {
+        window.changeKrakenTitleLang(lang);
+    } else {
+        window.krakenTitleLang = ['es', 'en', 'orig'].includes(lang) ? lang : 'es';
+        try { localStorage.setItem('kraken_title_lang', window.krakenTitleLang); } catch (_) {}
+        if (typeof renderLib === 'function') renderLib();
+    }
+    updateSettingsTitleLangButtons();
+    if (typeof showToast === 'function') {
+        const labels = { es: '🇲🇽 Español', en: '🇺🇸 Inglés', orig: '🌐 Original' };
+        showToast(`Idioma de títulos: ${labels[window.krakenTitleLang] || 'Español'}`, 'success');
+    }
+}
+
+function toggleSettingsGroupCollections(enabled) {
+    const nextVal = Boolean(enabled);
+    if (typeof window.toggleGroupCollections === 'function' && Boolean(window.netflixGroupCollections) !== nextVal) {
+        window.toggleGroupCollections();
+    } else {
+        window.netflixGroupCollections = nextVal;
+        try { localStorage.setItem('kraken_group_collections', String(window.netflixGroupCollections)); } catch (_) {}
+        if (typeof currentLibrary !== 'undefined' && currentLibrary === 'video' && typeof renderLib === 'function') {
+            renderLib();
+        }
+    }
+}
+
+function toggleSettingsLiveBarLyrics(enabled) {
+    const nextVal = Boolean(enabled);
+    if (typeof window.setLiveBarLyricsEnabled === 'function') {
+        window.setLiveBarLyricsEnabled(nextVal);
+    } else {
+        try { localStorage.setItem('kraken_live_bar_lyrics', nextVal ? 'true' : 'false'); } catch (_) {}
+    }
+    if (typeof showToast === 'function') {
+        showToast(nextVal ? '🎤 Letra en vivo en reproductor activada' : '🎤 Letra en vivo en reproductor desactivada', 'info');
+    }
+}
+
+function openSpotifyComparatorInDownloader() {
+    document.getElementById('kraken-settings-modal')?.remove();
+    if (typeof ver === 'function') ver('downloader');
+    if (typeof switchDownloaderTab === 'function') switchDownloaderTab('spotify');
 }
 
 /**
@@ -1099,7 +2495,7 @@ function adminOpenRoleModal(email, currentRole, currentExpiry) {
     const expiryText = currentExpiry ? new Date(currentExpiry * 1000).toLocaleString() : 'Sin expiración';
 
     const modalHtml = `
-    <div id="admin-role-modal" class="fixed inset-0 z-[200] bg-black/80 flex items-center justify-center p-4 backdrop-blur-sm">
+    <div id="admin-role-modal" class="fixed inset-0 z-[10060] bg-black/80 flex items-center justify-center p-4 backdrop-blur-sm">
         <div class="bg-zinc-900 border border-white/10 rounded-2xl w-full max-w-sm p-6 shadow-2xl relative">
             <h3 class="text-white font-bold text-lg mb-1 flex items-center gap-2">
                 <i class="fa-solid fa-user-shield text-purple-400"></i> Membresía / Rol
@@ -1213,6 +2609,14 @@ function setVideoPref(key, value) {
         prefs[key] = value;
         localStorage.setItem(KRAKEN_VIDEO_PREFS_KEY, JSON.stringify(prefs));
     } catch (e) { }
+    // Aplicar en vivo si hay un video reproduciéndose
+    try {
+        if (String(key).indexOf('subtitle') === 0 && typeof buildSubtitleStyle === 'function') {
+            const art = window.currentArtPlayer;
+            const styles = buildSubtitleStyle();
+            if (art && art.subtitle && typeof art.subtitle.style === 'function') art.subtitle.style(styles);
+        }
+    } catch (e) { }
 }
 
 /**
@@ -1224,6 +2628,9 @@ function loadVideoPrefs() {
     const map = {
         'pref-subtitle-size': prefs.subtitleSize || 'medium',
         'pref-subtitle-style': prefs.subtitleStyle || 'outline',
+        'pref-subtitle-color': prefs.subtitleColor || 'white',
+        'pref-subtitle-font': prefs.subtitleFont || 'sans',
+        'pref-subtitle-pos': prefs.subtitlePos || 'bottom',
         'pref-default-volume': String(prefs.defaultVolume != null ? prefs.defaultVolume : 1),
         'pref-default-rate': String(prefs.defaultRate != null ? prefs.defaultRate : 1),
     };
@@ -1233,6 +2640,9 @@ function loadVideoPrefs() {
     });
     const autoNextEl = document.getElementById('pref-autonext');
     if (autoNextEl) autoNextEl.checked = prefs.autonext !== false;
+    const groupCollEl = document.getElementById('pref-group-collections');
+    if (groupCollEl) groupCollEl.checked = window.netflixGroupCollections !== false;
+    updateSettingsTitleLangButtons();
 }
 
 /**
@@ -1240,18 +2650,52 @@ function loadVideoPrefs() {
  * Genera la cadena CSS inline correspondiente al estilo de subtítulos configurado.
  */
 function buildSubtitleStyle() {
-    const sizeMap = { small: '18px', medium: '22px', large: '28px', xlarge: '36px' };
+    const sizeMap = {
+        small: 'clamp(18px, 2.4vw, 24px)',
+        medium: 'clamp(22px, 3vw, 30px)',
+        large: 'clamp(26px, 3.8vw, 38px)',
+        xlarge: 'clamp(32px, 4.8vw, 48px)'
+    };
+    const colorMap = { white: '#ffffff', yellow: '#ffe14d', cyan: '#67e8f9', green: '#86efac' };
+    const fontMap = {
+        sans: 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif',
+        serif: 'Georgia, "Times New Roman", serif',
+        mono: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
+        rounded: '"Nunito", "Varela Round", "SF Pro Rounded", system-ui, sans-serif'
+    };
     const prefs = getVideoPrefs();
-    const out = { color: '#ffffff', fontSize: sizeMap[prefs.subtitleSize] || '22px' };
-    const style = prefs.subtitleStyle || 'outline';
+    let style = prefs.subtitleStyle || 'outline';
+    const out = {
+        color: colorMap[prefs.subtitleColor] || '#ffffff',
+        fontSize: sizeMap[prefs.subtitleSize] || sizeMap.medium,
+        fontFamily: fontMap[prefs.subtitleFont] || fontMap.sans,
+        lineHeight: '1.25',
+        background: 'transparent',
+        padding: '0',
+        borderRadius: '0',
+        fontWeight: '400',
+        textShadow: 'none'
+    };
+    if (style === 'yellow') {
+        out.color = '#ffe14d';
+        style = 'outline';
+    }
     if (style === 'outline' || style === 'both') {
         out.textShadow = '0px 1px 3px rgba(0,0,0,0.95), 0 0 2px rgba(0,0,0,0.95)';
     }
+    if (style === 'shadow') {
+        out.textShadow = '0 2px 6px rgba(0,0,0,0.9)';
+    }
+    if (style === 'netflix') {
+        out.fontWeight = '600';
+        out.textShadow = '0 0 4px #000, 0 0 4px #000, 0 2px 6px #000';
+    }
     if (style === 'background' || style === 'both') {
-        out.background = 'rgba(0,0,0,0.55)';
-        out.padding = '2px 6px';
+        out.background = 'rgba(0,0,0,0.6)';
+        out.padding = '2px 8px';
         out.borderRadius = '4px';
     }
+    try { document.body.classList.toggle('krk-sub-raised', prefs.subtitlePos === 'raised'); } catch (e) { }
     return out;
 }
 
@@ -1259,17 +2703,153 @@ function buildSubtitleStyle() {
  * `saveSettings(currentPin)`
  * Guarda la ruta de medios, PIN Maestro y opciones del servidor en `/api/settings`.
  */
+async function connectSpotifyOAuth() {
+    const activePin = window._currentAdminModalPin || sessionStorage.getItem('kraken_master_pin') || '';
+    const cidVal = document.getElementById('settings-spotify-client-id')?.value.trim() || '';
+    const csecVal = document.getElementById('settings-spotify-client-secret')?.value.trim() || '';
+    const btn = document.getElementById('btn-spotify-oauth-connect');
+    const linkBox = document.getElementById('spotify-oauth-link-box');
+
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span>Preparando OAuth...</span>';
+    }
+
+    try {
+        // Si el usuario acaba de pegar Client ID/Secret sin pulsar Guardar, guardarlos antes
+        if (cidVal || csecVal) {
+            const savePayload = { pin: activePin };
+            if (cidVal) savePayload.spotify_client_id = cidVal;
+            if (csecVal) savePayload.spotify_client_secret = csecVal;
+            const saveRes = await fetch('/api/settings', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(savePayload)
+            });
+            const saveData = await saveRes.json();
+            if (!saveRes.ok || !saveData.ok) {
+                showToast(saveData.error || 'No se pudieron guardar las credenciales de Spotify', 'error');
+                return;
+            }
+        }
+
+        const res = await fetch('/api/spotify/oauth/init', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Master-Pin': activePin },
+            body: JSON.stringify({ pin: activePin })
+        });
+        const d = await res.json();
+        if (!res.ok || !d.ok || !d.auth_url) {
+            showToast(d.error || 'No se pudo iniciar autorización OAuth con Spotify', 'error');
+            return;
+        }
+
+        window._lastSpotifyOAuthUrl = d.auth_url || '';
+        if (linkBox) {
+            linkBox.classList.remove('hidden');
+            linkBox.innerHTML = `
+                <div class="font-semibold text-emerald-300">Autoriza en la ventana que se abrió (o abre este enlace en tu navegador):</div>
+                <div class="flex flex-wrap items-center gap-2 mt-1">
+                    <a href="${escapeHtml(d.auth_url)}" target="_blank" rel="noopener"
+                       class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition">Abrir Spotify OAuth</a>
+                    <button type="button" onclick="copyTextQuick(window._lastSpotifyOAuthUrl || '', 'Enlace OAuth')"
+                       class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-zinc-200 font-semibold transition">Copiar enlace</button>
+                </div>`;
+        }
+
+        try {
+            window.open(d.auth_url, 'kraken_spotify_oauth', 'width=540,height=720');
+        } catch (_) {}
+
+        let finished = false;
+        const onComplete = async () => {
+            if (finished) return;
+            finished = true;
+            window.removeEventListener('message', onMsg);
+            clearInterval(pollTimer);
+            showToast('¡Cuenta de Spotify conectada con Kraken!', 'success');
+            try {
+                const stRes = await fetch('/api/setup/status', { cache: 'no-store' });
+                const stData = await stRes.json();
+                showUnifiedSettingsModal(stData, 'general', activePin);
+            } catch (_) {}
+        };
+        const onMsg = (ev) => {
+            if (ev && ev.data === 'kraken-spotify-oauth-ok') {
+                onComplete();
+            }
+        };
+        window.addEventListener('message', onMsg);
+
+        let polls = 0;
+        const pollTimer = setInterval(async () => {
+            polls += 1;
+            if (polls > 60 || !document.getElementById('kraken-settings-modal')) {
+                clearInterval(pollTimer);
+                window.removeEventListener('message', onMsg);
+                return;
+            }
+            try {
+                const stRes = await fetch('/api/setup/status', { cache: 'no-store' });
+                const stData = await stRes.json();
+                if (stData && stData.has_spotify_oauth) {
+                    onComplete();
+                }
+            } catch (_) {}
+        }, 1500);
+    } catch (e) {
+        showToast('Error iniciando conexión con Spotify', 'error');
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fa-brands fa-spotify"></i><span>Conectar Cuenta de Spotify</span>';
+        }
+    }
+}
+
+async function disconnectSpotifyOAuth() {
+    const activePin = window._currentAdminModalPin || sessionStorage.getItem('kraken_master_pin') || '';
+    try {
+        const res = await fetch('/api/spotify/oauth/disconnect', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Master-Pin': activePin },
+            body: JSON.stringify({ pin: activePin })
+        });
+        if (res.ok) {
+            showToast('Spotify OAuth desconectado', 'info');
+            const stRes = await fetch('/api/setup/status', { cache: 'no-store' });
+            const stData = await stRes.json();
+            showUnifiedSettingsModal(stData, 'general', activePin);
+        }
+    } catch (_) {
+        showToast('Error desconectando Spotify OAuth', 'error');
+    }
+}
+
+window.connectSpotifyOAuth = connectSpotifyOAuth;
+window.disconnectSpotifyOAuth = disconnectSpotifyOAuth;
+
 async function saveSettings(currentPin) {
+    const activePin = currentPin || window._currentAdminModalPin || sessionStorage.getItem('kraken_master_pin') || '';
     const newPin = document.getElementById('settings-new-pin').value;
     const newMediaPath = document.getElementById('settings-media-path')?.value.trim();
     const subdlApiKey = document.getElementById('settings-subdl-api-key')?.value.trim();
+    const spotifyClientId = document.getElementById('settings-spotify-client-id')?.value.trim();
+    const spotifyClientSecret = document.getElementById('settings-spotify-client-secret')?.value.trim();
+    const tmdbApiKey = document.getElementById('settings-tmdb-api-key')?.value.trim();
+    const lastfmApiKey = document.getElementById('settings-lastfm-api-key')?.value.trim();
+    const publicUrlInput = document.getElementById('settings-public-url');
+    const publicUrlVal = publicUrlInput ? publicUrlInput.value.trim() : null;
+    const keepDiskInput = document.getElementById('settings-keep-disk-awake');
+    const hasKeepDiskToggle = Boolean(keepDiskInput);
+    const keepDiskVal = keepDiskInput ? Boolean(keepDiskInput.checked) : false;
     const btn = document.getElementById('settings-save-btn');
 
     if (newPin && newPin.length < 4) {
         showToast('PIN debe tener al menos 4 digitos', 'error');
         return;
     }
-    if (!newPin && !newMediaPath && !subdlApiKey) {
+    if (!newPin && !newMediaPath && !subdlApiKey && !spotifyClientId && !spotifyClientSecret && !tmdbApiKey && !lastfmApiKey && publicUrlVal === null && !hasKeepDiskToggle) {
         showToast('No hay cambios para guardar', 'error');
         return;
     }
@@ -1278,14 +2858,16 @@ async function saveSettings(currentPin) {
     btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Guardando...';
 
     try {
-        const publicUrlInput = document.getElementById('settings-public-url');
-        const publicUrlVal = publicUrlInput ? publicUrlInput.value.trim() : null;
-
-        const payload = { pin: currentPin };
+        const payload = { pin: activePin };
         if (newPin) payload.new_pin = newPin;
         if (newMediaPath) payload.media_path = newMediaPath;
         if (subdlApiKey) payload.subdl_api_key = subdlApiKey;
+        if (spotifyClientId) payload.spotify_client_id = spotifyClientId;
+        if (spotifyClientSecret) payload.spotify_client_secret = spotifyClientSecret;
+        if (tmdbApiKey) payload.tmdb_api_key = tmdbApiKey;
+        if (lastfmApiKey) payload.lastfm_api_key = lastfmApiKey;
         if (publicUrlVal !== null) payload.public_url = publicUrlVal;
+        if (hasKeepDiskToggle) payload.keep_disk_awake = keepDiskVal;
 
         const res = await fetch('/api/settings', {
             method: 'POST',
@@ -1295,8 +2877,16 @@ async function saveSettings(currentPin) {
         const d = await res.json();
 
         if (d.ok) {
+            if (newPin) {
+                window._currentAdminModalPin = newPin;
+                window._adminPinVerified = newPin;
+                try { sessionStorage.setItem('kraken_master_pin', newPin); } catch (_) {}
+            }
             document.getElementById('kraken-settings-modal').remove();
             showToast('Configuración actualizada', 'success');
+            if (newMediaPath && typeof window.ensureRescanPolling === 'function') {
+                setTimeout(() => window.ensureRescanPolling({ expectStart: true }), 400);
+            }
         } else {
             showToast(d.error || 'Error al guardar', 'error');
             clearPinIfInvalid(d.error);
@@ -1602,6 +3192,7 @@ async function saveProfileEdit() {
         }
 
         document.getElementById('kraken-edit-profile-modal').remove();
+        if (typeof window.syncRoleBasedUI === 'function') window.syncRoleBasedUI();
         showToast('Perfil actualizado', 'success');
         lastRadarJson = '';
     } catch (e) {

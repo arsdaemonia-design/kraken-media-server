@@ -61,7 +61,8 @@ def _has_variant_marker(row):
 
 
 def _file_path(rel_path):
-    return Path(config.DOWNLOAD_FOLDER) / str(rel_path or "").replace("/", "\\")
+    parts = [p for p in str(rel_path or "").replace("\\", "/").split("/") if p]
+    return Path(config.DOWNLOAD_FOLDER).joinpath(*parts)
 
 
 def _sha256(path):

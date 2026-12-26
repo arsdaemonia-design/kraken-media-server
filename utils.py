@@ -6,13 +6,14 @@ import config
 
 BASE_PATH = Path(config.DOWNLOAD_FOLDER).resolve()
 
-def validar_path(user_path, base=BASE_PATH):
+def validar_path(user_path, base=None):
     """
     Previene directory traversal y accesos fuera del directorio permitido.
     """
     try:
-        requested = (base / user_path).resolve()
-        requested.relative_to(base)
+        effective_base = Path(config.DOWNLOAD_FOLDER).resolve() if base is None else Path(base).resolve()
+        requested = (effective_base / user_path).resolve()
+        requested.relative_to(effective_base)
         return requested
     except Exception:
         raise ValueError(f"Ruta inválida: {user_path}")
@@ -53,6 +54,7 @@ def format_duration(seconds):
 
 import subprocess
 import sys
+import shutil
 
 def _bundle_root():
     meipass = getattr(sys, '_MEIPASS', None)
@@ -63,31 +65,191 @@ def _bundle_root():
 
 def _wire_bundled_ffmpeg_to_path():
     root = _bundle_root()
-    candidates = [root, root / '_internal', Path.cwd()]
+    candidates = []
+    engines_bin = getattr(config, 'ENGINES_BIN_DIR', None)
+    if engines_bin:
+        candidates.append(Path(engines_bin))
+    candidates.extend([root, root / '_internal', Path.cwd()])
+    app_data = getattr(config, 'app_data_dir', None)
+    if app_data:
+        candidates.append(Path(app_data))
+    deno_home_bin = Path.home() / '.deno' / 'bin'
+    if sys.platform == 'darwin':
+        # Rutas estándar de Homebrew en Apple Silicon (/opt/homebrew/bin) e Intel (/usr/local/bin)
+        candidates.extend([Path('/opt/homebrew/bin'), Path('/usr/local/bin')])
+        for extra_dir in ('/opt/homebrew/bin', '/usr/local/bin', str(deno_home_bin)):
+            if os.path.isdir(extra_dir) and extra_dir not in os.environ.get('PATH', ''):
+                os.environ['PATH'] = extra_dir + os.pathsep + os.environ.get('PATH', '')
+    candidates.append(deno_home_bin)
+
+    ffmpeg_names = ['ffmpeg.exe', 'ffmpeg'] if sys.platform == 'win32' else ['ffmpeg']
+    ffprobe_names = ['ffprobe.exe', 'ffprobe'] if sys.platform == 'win32' else ['ffprobe']
+    deno_names = ['deno.exe', 'deno'] if sys.platform == 'win32' else ['deno']
     ffmpeg_bin = None
     ffprobe_bin = None
+    deno_bin = None
 
     for folder in candidates:
-        f1 = folder / 'ffmpeg.exe'
-        f2 = folder / 'ffprobe.exe'
-        if ffmpeg_bin is None and f1.exists():
-            ffmpeg_bin = f1
-        if ffprobe_bin is None and f2.exists():
-            ffprobe_bin = f2
+        for name in ffmpeg_names:
+            f1 = folder / name
+            if ffmpeg_bin is None and f1.is_file():
+                ffmpeg_bin = f1
+        for name in ffprobe_names:
+            f2 = folder / name
+            if ffprobe_bin is None and f2.is_file():
+                ffprobe_bin = f2
+        for name in deno_names:
+            f3 = folder / name
+            if deno_bin is None and f3.is_file():
+                deno_bin = f3
 
     if ffmpeg_bin:
         os.environ['FFMPEG_BINARY'] = str(ffmpeg_bin)
+        config.FFMPEG_PATH = str(ffmpeg_bin)
         ffmpeg_dir = str(ffmpeg_bin.parent)
-        os.environ['PATH'] = ffmpeg_dir + os.pathsep + os.environ.get('PATH', '')
+        if ffmpeg_dir not in os.environ.get('PATH', ''):
+            os.environ['PATH'] = ffmpeg_dir + os.pathsep + os.environ.get('PATH', '')
 
     if ffprobe_bin:
         os.environ['FFPROBE_BINARY'] = str(ffprobe_bin)
+        config.FFPROBE_PATH = str(ffprobe_bin)
+
+    if deno_bin:
+        config.DENO_PATH = str(deno_bin)
+        deno_dir = str(deno_bin.parent)
+        if deno_dir not in os.environ.get('PATH', ''):
+            os.environ['PATH'] = deno_dir + os.pathsep + os.environ.get('PATH', '')
+
+    try:
+        from routes import hls as hls_routes
+        if hasattr(hls_routes, 'hls_transcoder'):
+            hls_routes.hls_transcoder.ffmpeg = config.FFMPEG_PATH
+            hls_routes.hls_transcoder.ffprobe = config.FFPROBE_PATH
+    except Exception:
+        pass
+
+
+def detect_js_runtimes():
+    """Detecta runtimes JS compatibles con yt-dlp (deno, node, bun, quickjs)."""
+    if not getattr(config, 'DENO_PATH', None):
+        _wire_bundled_ffmpeg_to_path()
+
+    runtimes = {}
+    deno_path = getattr(config, 'DENO_PATH', None)
+    if deno_path and not os.path.isfile(deno_path):
+        deno_path = None
+    if not deno_path:
+        deno_path = shutil.which('deno')
+    if deno_path:
+        runtimes['deno'] = {'path': deno_path}
+
+    node_path = shutil.which('node')
+    if node_path:
+        runtimes['node'] = {'path': node_path}
+
+    bun_path = shutil.which('bun')
+    if bun_path:
+        runtimes['bun'] = {'path': bun_path}
+
+    qjs_path = shutil.which('qjs') or shutil.which('quickjs')
+    if qjs_path:
+        runtimes['quickjs'] = {'path': qjs_path}
+
+    return runtimes
+
+
+def get_lan_ip():
+    """Detecta la IP local (LAN/Wi-Fi) del equipo sin enviar paquetes externos."""
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(('8.8.8.8', 80))
+        return s.getsockname()[0]
+    except Exception:
+        try:
+            return socket.gethostbyname(socket.gethostname())
+        except Exception:
+            return '127.0.0.1'
+    finally:
+        s.close()
+
+
+def resolve_port(preferred=7777, max_tries=10):
+    """Devuelve un puerto libre empezando por `preferred`.
+
+    Evita puertos ocupados (como el 5000 por AirPlay Receiver en macOS) y avisa claramente
+    en consola tanto la URL local como la URL de red local (LAN).
+    """
+    import socket
+    lan_ip = get_lan_ip()
+    for candidate in range(preferred, preferred + max_tries):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                if sys.platform == 'win32' and hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
+                    s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+                else:
+                    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                s.bind(('0.0.0.0', candidate))
+            except OSError:
+                continue
+        if candidate != preferred:
+            print(f"⚠️ Puerto {preferred} ocupado. Usando puerto {candidate}.")
+        print(f"Puerto local de Kraken: http://127.0.0.1:{candidate}")
+        print(f"Red local (LAN/Wi-Fi):  http://{lan_ip}:{candidate}")
+        return candidate
+    raise OSError(f"No hay puertos libres entre {preferred} y {preferred + max_tries - 1}.")
+
+
+_IGNORED_OS_EXACT = frozenset({
+    '.ds_store', '.localized', '.volumeicon.icns',
+    '.trashes', '.spotlight-v100', '.fseventsd', '.temporaryitems',
+    '.documentrevisions-v100', '.git', '.svn', '.hg',
+    'thumbs.db', 'desktop.ini', '__macosx',
+    '$recycle.bin', 'system volume information',
+    '@eadir', '#recycle', '.kraken_keepawake',
+})
+_IGNORED_OS_PREFIXES = (
+    '._',
+    '.com.apple.',
+    '.pkinstallsandboxmanager',
+    '.kraken_write_test_',
+)
+
+
+def is_ignored_os_entry(name):
+    """True solo para basura/metadatos del SO (AppleDouble ._*, .DS_Store, .Trashes, Thumbs.db), sin ocultar canciones reales que empiecen con punto."""
+    clean = str(name or '').strip()
+    if not clean:
+        return True
+    low = clean.lower()
+    if low in _IGNORED_OS_EXACT:
+        return True
+    return any(low.startswith(pref) for pref in _IGNORED_OS_PREFIXES)
+
+
+def is_ignored_os_path(rel_path):
+    """True si cualquier segmento de la ruta pertenece a basura/metadatos ocultos del SO."""
+    raw = str(rel_path or '').strip()
+    if not raw:
+        return False
+    for part in raw.replace('\\', '/').split('/'):
+        if not part or part == '.':
+            continue
+        if is_ignored_os_entry(part):
+            return True
+    return False
 
 
 def check_ffmpeg():
     _wire_bundled_ffmpeg_to_path()
+    ffmpeg_cmd = getattr(config, 'FFMPEG_PATH', 'ffmpeg') or 'ffmpeg'
+    kwargs = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {}
     try:
-        subprocess.run(['ffmpeg', '-version'], capture_output=True, check=True)
+        subprocess.run([ffmpeg_cmd, '-version'], capture_output=True, check=True, **kwargs)
     except (subprocess.CalledProcessError, FileNotFoundError):
-        print("Error: FFmpeg no está instalado.")
-        sys.exit(1)
+        try:
+            subprocess.run(['ffmpeg', '-version'], capture_output=True, check=True, **kwargs)
+        except (subprocess.CalledProcessError, FileNotFoundError):
+            print("⚠️ Error: FFmpeg no está instalado o no se encontró en el PATH.")
+            if not getattr(sys, 'frozen', False):
+                sys.exit(1)

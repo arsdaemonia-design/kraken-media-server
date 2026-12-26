@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true"
+    android:background="@color/kraken_bg">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:gravity="center"
+        android:padding="24dp">
+
+        <ImageView
+            android:layout_width="180dp"
+            android:layout_height="48dp"
+            android:src="@drawable/ic_kraken_logo"
+            android:scaleType="fitCenter"
+            android:contentDescription="Kraken Logo"
+            android:layout_marginBottom="12dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Conectar a Kraken Media Server"
+            android:textSize="20sp"
+            android:textStyle="bold"
+            android:textColor="#FFFFFF"
+            android:gravity="center"
+            android:layout_marginBottom="6dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Ingresa la dirección de tu servidor e inicia sesión con tu cuenta"
+            android:textSize="13sp"
+            android:textColor="@color/kraken_text_muted"
+            android:gravity="center"
+            android:layout_marginBottom="22dp" />
+
+        <EditText
+            android:id="@+id/server_url"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:background="@drawable/bg_input_field"
+            android:paddingHorizontal="16dp"
+            android:singleLine="true"
+            android:inputType="textUri"
+            android:hint="https://tu-servidor.trycloudflare.com  ó  http://192.168.1.X:5000"
+            android:textColor="#FFFFFF"
+            android:textColorHint="@color/kraken_text_muted"
+            android:textSize="14sp"
+            android:contentDescription="Servidor Kraken"
+            android:layout_marginBottom="12dp" />
+
+        <EditText
+            android:id="@+id/email"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:background="@drawable/bg_input_field"
+            android:paddingHorizontal="16dp"
+            android:singleLine="true"
+            android:inputType="textEmailAddress"
+            android:hint="Usuario o correo"
+            android:textColor="#FFFFFF"
+            android:textColorHint="@color/kraken_text_muted"
+            android:textSize="14sp"
+            android:contentDescription="Usuario"
+            android:layout_marginBottom="10dp" />
+
+        <EditText
+            android:id="@+id/password"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:background="@drawable/bg_input_field"
+            android:paddingHorizontal="16dp"
+            android:singleLine="true"
+            android:inputType="textPassword"
+            android:hint="Contraseña"
+            android:textColor="#FFFFFF"
+            android:textColorHint="@color/kraken_text_muted"
+            android:textSize="14sp"
+            android:contentDescription="Contraseña"
+            android:layout_marginBottom="16dp" />
+
+        <Button
+            android:id="@+id/connect"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:background="@drawable/bg_pill_button"
+            android:text="Iniciar sesión"
+            android:textColor="#FFFFFF"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            android:focusable="true"
+            android:layout_marginBottom="16dp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="— O vincula con código QR —"
+            android:textSize="12sp"
+            android:textColor="@color/kraken_text_muted"
+            android:layout_marginBottom="10dp" />
+
+        <Button
+            android:id="@+id/btn_qr_mode"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:background="@drawable/bg_input_field"
+            android:text="📱 Vincular con Código QR"
+            android:textColor="#10B981"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:focusable="true" />
+
+        <TextView
+            android:id="@+id/error"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="#F87171"
+            android:textSize="13sp"
+            android:gravity="center"
+            android:layout_marginTop="12dp" />
+    </LinearLayout>
+</ScrollView>

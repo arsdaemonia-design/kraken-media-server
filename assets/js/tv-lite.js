@@ -9,8 +9,13 @@
 
 (function() {
     function detectTV() {
+        if (window.KRAKEN_MOBILE_APP) return false;
         const ua = navigator.userAgent || '';
-        return Boolean(window.KrakenTV) || /Android TV|SmartTV|HbbTV|GoogleTV|CrKey|Xbox|PlayStation|Nintendo|Web0S|Tizen|Viera|NetCast|Roku|AFT[ABKMR]/i.test(ua);
+        const isNativeTvBridge = Boolean(
+            window.KrakenTV &&
+            (typeof window.KrakenTV.isTvDevice !== 'function' || window.KrakenTV.isTvDevice())
+        );
+        return isNativeTvBridge || /Android TV|SmartTV|HbbTV|GoogleTV|CrKey|Xbox|PlayStation|Nintendo|Web0S|Tizen|Viera|NetCast|Roku|AFT[ABKMR]/i.test(ua);
     }
 
     function activateTvSpatialNavigation() {
@@ -65,14 +70,29 @@
         }
 
         refreshFocusables();
-        new MutationObserver(refreshFocusables).observe(document.body, { childList: true, subtree: true });
+        let _tvFocusTimer = null;
+        new MutationObserver(() => {
+            clearTimeout(_tvFocusTimer);
+            _tvFocusTimer = setTimeout(refreshFocusables, 120);
+        }).observe(document.body, { childList: true, subtree: true });
 
         window.addEventListener('keydown', function(e) {
-            if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(e.key)) return;
-
+            const synapseModal = document.getElementById('krk-video-synapse-modal');
             const active = document.activeElement;
             const isTextInput = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA') &&
                 !['button', 'checkbox', 'radio', 'submit'].includes(active.type);
+
+            if (synapseModal && (e.key === 'Escape' || (e.key === 'Backspace' && !isTextInput))) {
+                e.preventDefault();
+                if (typeof window.closeVideoSynapseModal === 'function') {
+                    window.closeVideoSynapseModal();
+                } else {
+                    synapseModal.remove();
+                }
+                return;
+            }
+
+            if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(e.key)) return;
 
             if (e.key === 'Enter' && active) {
                 if (!isTextInput) {
@@ -87,7 +107,8 @@
             }
 
             refreshFocusables();
-            const all = Array.from(document.querySelectorAll('.tv-focusable')).filter(el => {
+            const scopeRoot = synapseModal || document;
+            const all = Array.from(scopeRoot.querySelectorAll('.tv-focusable')).filter(el => {
                 const r = el.getBoundingClientRect();
                 return r.width > 0 && r.height > 0 && window.getComputedStyle(el).visibility !== 'hidden';
             });

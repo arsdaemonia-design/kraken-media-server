@@ -1,0 +1,27 @@
+// app/build.gradle.kts (extracto)
+android {
+    namespace = "com.kraken.tv"
+    compileSdk = 34
+    defaultConfig {
+        applicationId = "com.kraken.tv"
+        minSdk = 24            // Android TV 7+; tu TV con Android 11 = API 30
+        targetSdk = 34
+        ndk { abiFilters += listOf("armeabi-v7a") }   // solo 32 bits -> APK pequeño
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+}
+dependencies {
+    implementation("androidx.leanback:leanback:1.0.0")
+    implementation("androidx.appcompat:appcompat:1.6.1")
+    implementation("androidx.media3:media3-exoplayer:1.3.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.3.1")
+    implementation("androidx.media3:media3-ui:1.3.1")
+    implementation("com.github.bumptech.glide:glide:4.16.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+}

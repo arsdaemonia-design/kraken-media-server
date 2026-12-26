@@ -40,8 +40,19 @@ def setup_alexa(app):
         app=app, 
         verifiers=[]
     )
-    
-    # We register the Alexa webhook to Flask 
-    # Usually skill_adapter is called directly if we setup route manually:
-    app.add_url_rule('/alexa', view_func=skill_adapter.dispatch_request, methods=['POST'])
+
+    def _guarded_alexa_dispatch():
+        import os
+        from flask import request, jsonify
+        is_direct_local = (
+            not request.headers.get('CF-Connecting-IP')
+            and not request.headers.get('X-Forwarded-For')
+            and not request.headers.get('CF-Ray')
+            and (request.remote_addr or '') in ('127.0.0.1', '::1', 'localhost')
+        )
+        if os.getenv('KRAKEN_ENABLE_ALEXA') != '1' and not is_direct_local:
+            return jsonify({'error': 'Webhook de Alexa deshabilitado'}), 403
+        return skill_adapter.dispatch_request()
+
+    app.add_url_rule('/alexa', view_func=_guarded_alexa_dispatch, methods=['POST'])
     return skill_adapter

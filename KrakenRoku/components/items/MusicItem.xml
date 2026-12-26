@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="MusicItem" extends="Group">
+    <interface>
+        <field id="itemContent" type="node" onChange="onContentChanged" />
+        <field id="focusPercent" type="float" onChange="onFocusChanged" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/source/utils.brs" />
+    <script type="text/brightscript" uri="pkg:/components/items/MusicItem.brs" />
+    <children>
+        <Poster id="focusBorder" uri="pkg:/images/focus_ring_244x244.png" width="244" height="244" translation="[0, 0]" blendColor="0xFFFFFF00" />
+        <Rectangle width="236" height="236" translation="[4, 4]" color="0x0F172AFF" />
+        <Poster id="cover" width="236" height="236" translation="[4, 4]" loadWidth="236" loadHeight="236" loadDisplayMode="scaleToFit" loadingBitmapUri="pkg:/images/music_placeholder.png" failedBitmapUri="pkg:/images/music_placeholder.png" />
+        <Poster uri="pkg:/images/corner_mask_236x236.png" width="236" height="236" translation="[4, 4]" />
+
+        <Label id="titleLbl" width="236" height="26" translation="[4, 248]" color="0xF1F5F9FF" maxLines="1" ellipsizeOnBoundary="true">
+            <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="17" />
+        </Label>
+        <Label id="artistLbl" width="236" height="20" translation="[4, 276]" color="0x94A3B8FF" maxLines="1" ellipsizeOnBoundary="true">
+            <Font role="font" uri="pkg:/fonts/Inter-Regular.ttf" size="13" />
+        </Label>
+    </children>
+</component>

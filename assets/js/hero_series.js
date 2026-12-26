@@ -19,6 +19,15 @@
     let _modalEscHandlerBound = false;
     let _inlineInfoHostId = 'video-info-inline-host';
 
+    function _formatHeroEyebrow(category, isMovie) {
+        const raw = String(category || '').trim();
+        const low = raw.toLowerCase();
+        if (!raw || low === 'todo' || low === 'peliculas' || low === 'películas' || low === 'series') {
+            return isMovie ? 'PELÍCULA DESTACADA' : 'SERIE DESTACADA';
+        }
+        return `${raw} · ${isMovie ? 'PELÍCULA' : 'SERIE'}`;
+    }
+
     // PUBLIC: Called from index.html
     window.renderSeriesHero = async function (heroItem, netflixActiveCategory, opts) {
         if (!heroItem) return '';
@@ -30,9 +39,10 @@
         const isMovie = folderType === 'movie';
         const mediaType = isMovie ? 'movie' : 'tv';
 
-        const heroCover = source.tmdb_poster
-            ? `/caratula/${encodeURIComponent(source.tmdb_poster)}`
-            : `/caratula/${(source.path || source._normalizedPath || '').split('/').map(p => encodeURIComponent(p)).join('/')}`;
+        const heroPosterRaw = source.tmdb_poster || heroItem.tmdb_poster || '';
+        const normCoverFn = (typeof window.normalizeMediaImageUrl === 'function') ? window.normalizeMediaImageUrl : null;
+        const heroCover = (normCoverFn ? normCoverFn(heroPosterRaw, 'w500') : (heroPosterRaw ? `/caratula/${encodeURIComponent(heroPosterRaw)}` : ''))
+            || `/caratula/${(source.path || source._normalizedPath || '').replace(/\\/g, '/').split('/').map(p => encodeURIComponent(p)).join('/')}`;
 
         const heroTitle = (typeof window.getPreferredVideoTitle === 'function')
             ? window.getPreferredVideoTitle(heroItem, heroItem.name || heroItem.title || source.tmdb_title || 'Sin titulo')
@@ -52,15 +62,55 @@
             if (tmdbData) syncTmdbDetailsToMemory(tmdbId, tmdbData, source);
         }
 
-        const heroHorizontalBackdrop = source.tmdb_backdrop
-            ? (source.tmdb_backdrop.startsWith('http') ? source.tmdb_backdrop : `https://image.tmdb.org/t/p/w1280${source.tmdb_backdrop}`)
-            : '';
+        const _extractManualTrailerKey = (raw) => {
+            const val = String(raw || '').trim();
+            if (!val) return '';
+            const m = val.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([A-Za-z0-9_-]{11})/);
+            if (m) return m[1];
+            return /^[A-Za-z0-9_-]{11}$/.test(val) ? val : '';
+        };
+        const manualTrailerKey = _extractManualTrailerKey(source.tmdb_trailer || heroItem.tmdb_trailer);
+        const manualGenres = String(source.tmdb_genres || heroItem.tmdb_genres || '').split(',').map(g => g.trim()).filter(Boolean);
+        const manualDirectors = String(source.tmdb_director || heroItem.tmdb_director || '').split(',').map(d => d.trim()).filter(Boolean);
+        const manualCast = String(source.tmdb_cast || heroItem.tmdb_cast || '').split(',').map(n => n.trim()).filter(Boolean).map(name => ({ name, character: '', photo: '' }));
+        const hasManualFields = Boolean(
+            source.tmdb_overview || manualGenres.length || source.tmdb_year || source.tmdb_vote_average ||
+            manualDirectors.length || manualCast.length || manualTrailerKey
+        );
 
-        const backdrop = tmdbData?.backdrop
-            ? `<img src="${tmdbData.backdrop}" class="absolute inset-0 w-full h-full object-cover object-[center_18%] opacity-50 group-hover:opacity-65 group-hover:scale-105 transition duration-1000" onerror="this.style.display='none'">`
-            : (heroHorizontalBackdrop
-                ? `<img src="${heroHorizontalBackdrop}" class="absolute inset-0 w-full h-full object-cover object-[center_18%] opacity-50 group-hover:opacity-65 group-hover:scale-105 transition duration-1000" onerror="this.style.display='none'">`
-                : `<img src="${heroCover}" class="absolute inset-0 w-full h-full object-cover object-[center_18%] opacity-50 group-hover:opacity-65 group-hover:scale-105 transition duration-1000" onerror="this.style.display='none'">`);
+        if (!tmdbData && hasManualFields) {
+            tmdbData = {
+                title: heroTitle,
+                overview: source.tmdb_overview || '',
+                genres: manualGenres,
+                year: source.tmdb_year ? String(source.tmdb_year) : '',
+                vote_average: source.tmdb_vote_average ? Number(source.tmdb_vote_average) : 0,
+                directors: manualDirectors,
+                studios: source.tmdb_studio ? String(source.tmdb_studio).split(',').map(s => s.trim()).filter(Boolean) : [],
+                cast: manualCast,
+                trailer_key: manualTrailerKey,
+                backdrop: ''
+            };
+        } else if (tmdbData) {
+            if (!tmdbData.trailer_key && manualTrailerKey) tmdbData.trailer_key = manualTrailerKey;
+            if (source.metadata_locked) {
+                if (source.tmdb_overview) tmdbData.overview = source.tmdb_overview;
+                if (manualGenres.length) tmdbData.genres = manualGenres;
+                if (source.tmdb_year) tmdbData.year = String(source.tmdb_year);
+                if (source.tmdb_vote_average) tmdbData.vote_average = Number(source.tmdb_vote_average);
+                if (manualDirectors.length) tmdbData.directors = manualDirectors;
+                if (manualTrailerKey) tmdbData.trailer_key = manualTrailerKey;
+            }
+        }
+
+        const heroBackdropRaw = source.tmdb_backdrop || heroItem.tmdb_backdrop || '';
+        const heroHorizontalBackdrop = normCoverFn
+            ? normCoverFn(heroBackdropRaw, 'w1280')
+            : (heroBackdropRaw ? (heroBackdropRaw.startsWith('http') ? heroBackdropRaw : (heroBackdropRaw.startsWith('/') ? `https://image.tmdb.org/t/p/w1280${heroBackdropRaw}` : `/caratula/${encodeURIComponent(heroBackdropRaw)}`)) : '');
+        const preferLocalBackdrop = Boolean(heroHorizontalBackdrop && (source.metadata_locked || String(heroBackdropRaw).startsWith('custom_')));
+        const chosenBackdrop = preferLocalBackdrop ? heroHorizontalBackdrop : (tmdbData?.backdrop || heroHorizontalBackdrop || heroCover);
+
+        const backdrop = `<img src="${chosenBackdrop}" class="absolute inset-0 w-full h-full object-cover object-[center_18%] opacity-50 group-hover:opacity-65 group-hover:scale-105 transition duration-1000" onerror="this.style.display='none'">`;
 
         const overviewText = tmdbData?.overview || '';
         const genresHtml = (tmdbData?.genres || []).slice(0, 4).map(g =>
@@ -79,77 +129,91 @@
             : '';
         const castHtml = opts.showCastInHero ? buildCastCarousel(tmdbData?.cast || []) : '';
 
-        const actionBtn = buildActionButton(heroItem, isMovie, resumeData);
+        const actionBtn = buildActionButton(heroItem, isMovie, resumeData, opts);
         const trailerBtn = tmdbData?.trailer_key ? `
             <button onclick="event.stopPropagation(); openTrailerModal('${escapeStr(tmdbData.trailer_key)}', '${escapeStr(heroTitle)}')"
-                    class="bg-red-600/90 hover:bg-red-500 text-white font-extrabold text-xs md:text-sm py-2.5 md:py-3 px-5 md:px-7 rounded-full shadow-lg hover:scale-105 transition flex items-center justify-center gap-2 border border-red-400/30">
-                <i class="fa-brands fa-youtube text-base"></i> Ver Tráiler
+                    class="bg-red-600/85 hover:bg-red-500 text-white font-extrabold text-xs sm:text-sm py-2 sm:py-2.5 md:py-3 px-3.5 sm:px-5 md:px-6 rounded-lg shadow-lg hover:scale-105 transition flex items-center justify-center gap-1.5 sm:gap-2 border border-red-400/40 whitespace-nowrap tv-focusable">
+                <i class="fa-brands fa-youtube text-sm sm:text-base"></i><span>Tráiler</span>
             </button>
         ` : '';
         const showInfoButton = opts.showInfoButton !== false;
         const showFullInfo = !!opts.fullInfo;
         const infoButton = showInfoButton && !showFullInfo ? buildInfoButton(heroItem, tmdbData, resumeData, isMovie) : '';
-        const infoBanner = showFullInfo ? '' : buildInfoBanner(heroTagline ? `“${heroTagline}” — ${overviewText}` : overviewText);
+        const watchlistBtn = buildWatchlistButton(heroItem, source);
+        const inlineSummaryText = heroTagline ? `“${heroTagline}” — ${overviewText}` : overviewText;
+        const integratedSummaryHtml = (!showFullInfo && inlineSummaryText)
+            ? `<p class="text-zinc-300/90 text-xs sm:text-sm leading-relaxed line-clamp-2 md:line-clamp-3 max-w-2xl mt-2">${escapeHtml(inlineSummaryText)}</p>`
+            : '';
         const fullInfoBlock = showFullInfo
             ? `<div class="mt-3 text-zinc-200 text-sm md:text-base leading-relaxed">${escapeHtml(tmdbData?.overview || 'Sin descripcion disponible.')}</div>`
             : '';
         const castGridHtml = showFullInfo ? buildFullCastGrid(tmdbData?.cast || []) : '';
         const similarsGridHtml = showFullInfo ? buildSimilarsHtml(heroItem) : '';
-
-        const hasRichContent = overviewText || (tmdbData?.cast && tmdbData.cast.length > 0);
-        const heroHeightClass = hasRichContent
-            ? 'min-h-[280px] md:min-h-[360px]'
-            : 'h-[16vh] min-h-[140px] md:h-[22vh] md:min-h-[180px]';
+        const eyebrowText = _formatHeroEyebrow(netflixActiveCategory, isMovie);
 
         return `
-            <div class="w-full flex flex-col gap-3 mb-4">
-                <div class="relative w-full ${heroHeightClass} rounded-2xl md:rounded-3xl overflow-hidden shadow-2xl group border border-white/5 flex-shrink-0 transition-all duration-300">
+            <div class="w-full min-w-0 max-w-full overflow-x-hidden flex flex-col gap-3 mb-2">
+                <div class="relative w-full rounded-2xl md:rounded-3xl overflow-hidden shadow-2xl group border border-white/10 bg-[#09090b] flex-shrink-0 transition-all duration-300">
                     ${backdrop}
-                    <div class="absolute inset-0 bg-gradient-to-t from-[#0a0a0a] via-[#0a0a0a]/60 to-transparent"></div>
-                    <div class="absolute inset-0 bg-gradient-to-r from-[#0a0a0a]/90 via-[#0a0a0a]/40 to-transparent"></div>
+                    <div class="absolute inset-0 bg-gradient-to-t from-[#09090b] via-[#09090b]/75 to-black/15"></div>
+                    <div class="absolute inset-0 bg-gradient-to-r from-[#09090b]/95 via-[#09090b]/55 to-transparent"></div>
 
-                    <div class="absolute bottom-0 left-0 p-5 md:p-10 z-10 w-full md:w-full lg:w-3/4 flex flex-col justify-end">
-                        <div class="flex items-center gap-2 mb-2">
+                    <div class="relative z-10 pt-20 sm:pt-28 md:pt-32 px-4 pb-5 sm:px-6 sm:pb-6 md:px-9 md:pb-8 w-full lg:w-3/4 flex flex-col justify-end">
+                        <div class="flex items-center gap-2 mb-1.5">
                             <div class="w-1 h-3 bg-emerald-500 rounded"></div>
-                            <div class="text-[10px] md:text-xs font-black text-white tracking-[0.2em] drop-shadow-md shadow-black uppercase">${escapeHtml(netflixActiveCategory)} ${isMovie ? 'PELICULA' : 'SERIE'}</div>
+                            <div class="text-[10px] md:text-xs font-black text-emerald-300/90 tracking-[0.18em] drop-shadow-md uppercase">${escapeHtml(eyebrowText)}</div>
                         </div>
-                        <h2 class="text-2xl md:text-4xl lg:text-5xl font-black text-white leading-[1.1] drop-shadow-xl shadow-black mb-2 line-clamp-2">${escapeHtml(heroTitle)}</h2>
+                        <h2 class="text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-black text-white leading-[1.08] drop-shadow-xl mb-2 line-clamp-2">${escapeHtml(heroTitle)}</h2>
 
                         <div class="flex flex-wrap items-center gap-2 mb-2">
                             ${metaHtml}
                         </div>
-                        <div class="flex flex-wrap gap-1.5 mb-2">${genresHtml}</div>
+                        <div class="flex flex-wrap gap-1.5 mb-1.5">${genresHtml}</div>
                         ${directorsHtml}
+                        ${integratedSummaryHtml}
                         ${castHtml}
                         ${fullInfoBlock}
 
-                        <div class="flex flex-wrap gap-3 mt-3">
+                        <div class="flex flex-wrap items-center gap-2 sm:gap-2.5 mt-3.5">
                             ${actionBtn}
                             ${trailerBtn}
                             ${infoButton}
+                            ${watchlistBtn}
                             ${!isMovie ? `
-                                <button onclick="event.stopPropagation(); playShuffleSeries(this.dataset.seriesPath);" data-series-path="${escapeHtml(heroItem.path)}" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs md:text-sm py-2.5 md:py-3 px-6 md:px-8 rounded-full shadow-lg hover:scale-105 transition flex items-center justify-center gap-2 border border-emerald-400/30">
-                                    <i class="fa-solid fa-shuffle"></i> Aleatorio
+                                <button onclick="event.stopPropagation(); playShuffleSeries(this.dataset.seriesPath);" data-series-path="${escapeHtml(heroItem.path)}" class="bg-emerald-600/85 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm py-2 sm:py-2.5 md:py-3 px-4 sm:px-6 rounded-lg shadow-lg hover:scale-105 transition flex items-center justify-center gap-1.5 border border-emerald-400/40 whitespace-nowrap tv-focusable">
+                                    <i class="fa-solid fa-shuffle"></i><span>Aleatorio</span>
                                 </button>
-                                <button onclick="event.stopPropagation(); openFolderPath(this.dataset.seriesPath);" data-series-path="${escapeHtml(heroItem.path)}" class="bg-white/10 hover:bg-white/20 backdrop-blur text-white font-bold text-xs md:text-sm py-2.5 md:py-3 px-6 md:px-8 rounded-full shadow-lg hover:scale-105 transition flex items-center justify-center gap-2 border border-white/10">
-                                    <i class="fa-solid fa-list"></i> Episodios
-                                </button>
+                                ${opts.inSeriesDetail ? '' : `<button onclick="event.stopPropagation(); openFolderPath(this.dataset.seriesPath);" data-series-path="${escapeHtml(heroItem.path)}" class="bg-white/10 hover:bg-white/20 backdrop-blur text-white font-bold text-xs sm:text-sm py-2 sm:py-2.5 md:py-3 px-4 sm:px-6 rounded-lg shadow-lg hover:scale-105 transition flex items-center justify-center gap-1.5 border border-white/15 whitespace-nowrap tv-focusable">
+                                    <i class="fa-solid fa-list"></i><span>Episodios</span>
+                                </button>`}
                             ` : ''}
                         </div>
                     </div>
                 </div>
                 ${castGridHtml}
                 ${similarsGridHtml}
-                ${infoBanner}
             </div>`;
     };
+
+    function buildWatchlistButton(heroItem, source) {
+        const wlInfo = (typeof window.getWatchlistKeyForItem === 'function')
+            ? window.getWatchlistKeyForItem(heroItem || source)
+            : { key: String((heroItem?.path || source?.path || '')).replace(/\\/g, '/').replace(/\/+$/, ''), path: String(source?.path || heroItem?.path || '').replace(/\\/g, '/').replace(/\/+$/, '') };
+        if (!wlInfo.key) return '';
+        const inWl = Boolean((source && source.in_watchlist) || (heroItem && heroItem.in_watchlist));
+        return `<button type="button" onclick="event.stopPropagation(); if(typeof toggleVideoWatchlist==='function') toggleVideoWatchlist(this.dataset.watchlistKey, this.dataset.watchlistPath, this)"
+            data-watchlist-key="${escapeHtml(wlInfo.key)}" data-watchlist-path="${escapeHtml(wlInfo.path)}" data-wl-active="${inWl ? '1' : '0'}"
+            class="${inWl ? 'bg-amber-500/25 border-amber-400/50 text-amber-200' : 'bg-white/10 hover:bg-white/20 border-white/15 text-white'} backdrop-blur font-bold text-xs sm:text-sm py-2 sm:py-2.5 md:py-3 px-3.5 sm:px-5 rounded-lg shadow-lg hover:scale-105 transition flex items-center justify-center gap-1.5 border whitespace-nowrap tv-focusable">
+            <i class="fa-${inWl ? 'solid' : 'regular'} fa-bookmark"></i><span data-wl-label>${inWl ? 'En Por ver' : 'Por ver'}</span>
+        </button>`;
+    }
 
     function buildInfoButton(heroItem, tmdbData, resumeData, isMovie) {
         if (!tmdbData) return '';
         const infoKey = `hero_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         _heroInfoStore[infoKey] = { heroItem, tmdbData, resumeData, isMovie };
-        return `<button onclick="event.stopPropagation(); openHeroInfoModal(this.dataset.infoKey)" data-info-key="${escapeHtml(infoKey)}" class="bg-gradient-to-r from-emerald-500/25 via-cyan-500/15 to-emerald-500/25 hover:from-emerald-400/40 hover:to-cyan-400/30 text-emerald-100 hover:text-white font-extrabold text-sm md:text-base py-2.5 md:py-3 px-7 md:px-10 rounded-full shadow-[0_0_0_rgba(16,185,129,0)] hover:shadow-[0_0_24px_rgba(16,185,129,0.28)] hover:scale-105 transition-all duration-300 flex items-center justify-center gap-2 border border-emerald-300/35">
-            <i class="fa-solid fa-circle-info"></i> Más información
+        return `<button onclick="event.stopPropagation(); openHeroInfoModal(this.dataset.infoKey)" data-info-key="${escapeHtml(infoKey)}" class="bg-emerald-950/65 hover:bg-emerald-600/30 text-emerald-200 hover:text-white font-extrabold text-xs sm:text-sm py-2 sm:py-2.5 md:py-3 px-3.5 sm:px-5 md:px-6 rounded-lg hover:shadow-[0_0_20px_rgba(16,185,129,0.28)] hover:scale-105 transition-all duration-300 flex items-center justify-center gap-1.5 border border-emerald-500/35 backdrop-blur whitespace-nowrap tv-focusable">
+            <i class="fa-solid fa-circle-info"></i><span class="hidden sm:inline">Más info</span><span class="sm:hidden">Info</span>
         </button>`;
     }
 
@@ -207,7 +271,9 @@ function buildFullCastGrid(cast) {
   </div>`;
 }
 
-    function buildActionButton(heroItem, isMovie, resumeData) {
+    function buildActionButton(heroItem, isMovie, resumeData, opts) {
+        opts = opts || {};
+        const btnCls = "bg-white hover:bg-emerald-50 text-black font-extrabold text-xs sm:text-sm py-2 sm:py-2.5 md:py-3 px-4 sm:px-6 md:px-8 rounded-lg border border-white/80 shadow-xl hover:scale-105 transition flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap tv-focusable";
         if (resumeData && resumeData.has_progress && resumeData.resume_episode) {
             const ep = resumeData.resume_episode;
             const epPath = ep.path || heroItem.path;
@@ -220,26 +286,35 @@ function buildFullCastGrid(cast) {
             const hasRealMovieProgress = isMovie && ep.progress_seconds > 0 && !ep.is_finished;
 
             if (isMovie && !hasRealMovieProgress) {
-                return `<button onclick="event.stopPropagation(); playNow(this.dataset.path)" data-path="${escapeHtml(heroItem.path)}" class="bg-white hover:bg-emerald-50 text-black font-extrabold text-sm md:text-base py-2.5 md:py-3 px-7 md:px-10 rounded-full shadow-xl hover:scale-105 transition flex items-center justify-center gap-2">
-                    <i class="fa-solid fa-play"></i> Reproducir
+                return `<button onclick="event.stopPropagation(); playNow(this.dataset.path)" data-path="${escapeHtml(heroItem.path)}" class="${btnCls}">
+                    <i class="fa-solid fa-play"></i><span>Reproducir</span>
                 </button>`;
             }
 
-            return `<button onclick="event.stopPropagation(); playNow(this.dataset.path)" data-path="${escapeHtml(epPath)}" class="bg-white hover:bg-emerald-50 text-black font-extrabold text-sm md:text-base py-2.5 md:py-3 px-7 md:px-10 rounded-full shadow-xl hover:scale-105 transition flex items-center justify-center gap-2 relative overflow-hidden">
+            return `<button onclick="event.stopPropagation(); playNow(this.dataset.path, Number(this.dataset.resume || 0))" data-path="${escapeHtml(epPath)}" data-resume="${ep.is_finished ? 0 : Math.floor(Number(ep.progress_seconds || 0))}" class="${btnCls} relative overflow-hidden">
                 <div class="absolute bottom-0 left-0 h-[3px] bg-emerald-500 transition-all" style="width:${progressPct}%"></div>
-                <i class="fa-solid fa-play"></i> ${isMovie ? 'Continuar' : 'Continuar ' + escapeHtml(label)}
-                ${(!isMovie && resumeData.watched_count > 0) ? `<span class="text-[10px] opacity-60 ml-1">(${resumeData.watched_count}/${resumeData.total_episodes})</span>` : ''}
+                <i class="fa-solid fa-play"></i><span>${isMovie ? 'Continuar' : 'Continuar ' + escapeHtml(label)}</span>
+                ${(!isMovie && resumeData.watched_count > 0) ? `<span class="text-[10px] opacity-60 ml-0.5">(${resumeData.watched_count}/${resumeData.total_episodes})</span>` : ''}
             </button>`;
         }
 
         if (isMovie) {
-            return `<button onclick="event.stopPropagation(); playNow(this.dataset.path)" data-path="${escapeHtml(heroItem.path)}" class="bg-white hover:bg-emerald-50 text-black font-extrabold text-sm md:text-base py-2.5 md:py-3 px-7 md:px-10 rounded-full shadow-xl hover:scale-105 transition flex items-center justify-center gap-2">
-                <i class="fa-solid fa-play"></i> Reproducir
+            return `<button onclick="event.stopPropagation(); playNow(this.dataset.path)" data-path="${escapeHtml(heroItem.path)}" class="${btnCls}">
+                <i class="fa-solid fa-play"></i><span>Reproducir</span>
             </button>`;
         }
 
-        return `<button onclick="event.stopPropagation(); openFolderPath(this.dataset.seriesPath);" data-series-path="${escapeHtml(heroItem.path)}" class="bg-white hover:bg-emerald-50 text-black font-extrabold text-sm md:text-base py-2.5 md:py-3 px-7 md:px-10 rounded-full shadow-xl hover:scale-105 transition flex items-center justify-center gap-2">
-            <i class="fa-solid fa-play"></i> Reproducir
+        if (opts.inSeriesDetail) {
+            const epToPlay = opts.firstEpisodePath || heroItem.sample?.path || heroItem.path;
+            if (epToPlay && /\.[a-z0-9]{2,5}$/i.test(epToPlay)) {
+                return `<button onclick="event.stopPropagation(); playNow(this.dataset.path)" data-path="${escapeHtml(epToPlay)}" class="${btnCls}">
+                    <i class="fa-solid fa-play"></i><span>Reproducir</span>
+                </button>`;
+            }
+        }
+
+        return `<button onclick="event.stopPropagation(); openFolderPath(this.dataset.seriesPath);" data-series-path="${escapeHtml(heroItem.path)}" class="${btnCls}">
+            <i class="fa-solid fa-play"></i><span>Reproducir</span>
         </button>`;
     }
 
@@ -294,41 +369,117 @@ function buildFullCastGrid(cast) {
         return null;
     }
 
-    // PUBLIC: progress heartbeat while playing
+    function _parseDurationSeconds(val) {
+        if (typeof val === 'number') return (Number.isFinite(val) && val > 0) ? val : 0;
+        const raw = String(val || '').trim();
+        if (!raw) return 0;
+        if (/^\d+(?:\.\d+)?$/.test(raw)) {
+            const num = parseFloat(raw);
+            return (Number.isFinite(num) && num > 0) ? num : 0;
+        }
+        if (/^\d{1,3}(?::\d{1,2}){1,2}$/.test(raw)) {
+            const parts = raw.split(':').map(n => parseInt(n, 10));
+            if (parts.some(n => Number.isNaN(n))) return 0;
+            if (parts.length === 2) return parts[0] * 60 + parts[1];
+            if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+        }
+        return 0;
+    }
+
+    function _resolveActiveVideoDuration(playerInstance) {
+        const hlsOffset = Number(playerInstance?._hlsTimeOffset || 0);
+        const playerDur = _parseDurationSeconds(playerInstance?.duration);
+        return Math.max(
+            0,
+            _parseDurationSeconds(window.currentVideoData?.duration),
+            _parseDurationSeconds(window.currentVideoFile?.duration_sec),
+            _parseDurationSeconds(window.currentVideoFile?.duration_seconds),
+            _parseDurationSeconds(window.currentVideoFile?.duration),
+            playerDur > 0 ? (hlsOffset + playerDur) : 0
+        );
+    }
+
     window._progressInterval = null;
+    window._activeProgressTracker = null;
+    window._lastProgressSavePromise = null;
+
+    window.flushVideoProgressNow = function (opts = {}) {
+        try {
+            const tracker = window._activeProgressTracker || {};
+            const mediaId = opts.mediaId || tracker.mediaId || window.currentVideoFile?.id;
+            const player = opts.player || tracker.player || window.currentArtPlayer || document.getElementById('main-video');
+            if (!mediaId || !player) return null;
+
+            const hlsOffset = Number(player._hlsTimeOffset || 0);
+            const rawCurrent = Number(player.currentTime || 0);
+            let current = Math.max(0, hlsOffset + rawCurrent);
+            const knownDuration = _resolveActiveVideoDuration(player);
+            if (knownDuration <= 0) return null;
+
+            if (opts.forceFinished) {
+                current = Math.max(current, knownDuration);
+            } else if (current <= 0) {
+                return null;
+            }
+
+            const finished = Boolean(opts.forceFinished || (knownDuration > 60 && (current / knownDuration) >= 0.93));
+            if (window.currentVideoFile && Number(window.currentVideoFile.id) === Number(mediaId)) {
+                window.currentVideoFile.progress_seconds = current;
+                window.currentVideoFile.duration_seconds = knownDuration;
+                window.currentVideoFile.is_finished = finished;
+            }
+            if (window.libData && Array.isArray(window.libData.files)) {
+                const libMatch = window.libData.files.find(f => Number(f.id) === Number(mediaId));
+                if (libMatch) {
+                    libMatch.progress_seconds = current;
+                    libMatch.duration_seconds = knownDuration;
+                    libMatch.is_finished = finished;
+                }
+            }
+            window.krakenVideoProgress = window.krakenVideoProgress || {};
+            window.krakenVideoProgress[mediaId] = {
+                ...(window.krakenVideoProgress[mediaId] || {}),
+                id: mediaId,
+                progress_seconds: current,
+                duration_seconds: knownDuration,
+                is_finished: finished
+            };
+            Object.keys(_progressCache).forEach(k => delete _progressCache[k]);
+
+            const p = fetch('/api/progress', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                keepalive: Boolean(opts.keepalive),
+                body: JSON.stringify({
+                    media_id: mediaId,
+                    progress_seconds: current,
+                    duration_seconds: knownDuration,
+                    force_finished: Boolean(opts.forceFinished)
+                })
+            }).catch(() => { });
+            window._lastProgressSavePromise = p;
+            return p;
+        } catch (_e) {
+            return null;
+        }
+    };
 
     window.startProgressTracking = function (mediaId, artPlayerInstance) {
         stopProgressTracking();
         if (!mediaId || !artPlayerInstance) return;
 
-        window._progressInterval = setInterval(() => {
-            try {
-                const hlsOffset = Number(artPlayerInstance._hlsTimeOffset || 0);
-                const rawCurrent = Number(artPlayerInstance.currentTime || 0);
-                const current = hlsOffset + rawCurrent;
-                const knownDuration = Math.max(
-                    Number(window.currentVideoData?.duration || 0),
-                    Number(window.currentVideoFile?.duration || 0),
-                    hlsOffset + Number(artPlayerInstance.duration || 0)
-                );
-                if (rawCurrent > 0 && current > 0 && knownDuration > 0) {
-                    if (window.currentVideoFile && window.currentVideoFile.id === mediaId) {
-                        window.currentVideoFile.progress_seconds = current;
-                        window.currentVideoFile.duration_seconds = knownDuration;
-                    }
-                    fetch('/api/progress', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            media_id: mediaId,
-                            progress_seconds: current,
-                            duration_seconds: knownDuration
-                        })
-                    }).catch(() => { });
+        window._activeProgressTracker = { mediaId, player: artPlayerInstance };
+        if (!window._krkProgressPagehideBound) {
+            window._krkProgressPagehideBound = true;
+            window.addEventListener('pagehide', () => {
+                if (window._activeProgressTracker) {
+                    window.flushVideoProgressNow({ keepalive: true });
                 }
-            } catch (_e) {
-                // silent
-            }
+            });
+        }
+
+        window._progressInterval = setInterval(() => {
+            window.flushVideoProgressNow();
         }, 10000);
     };
 
@@ -337,6 +488,7 @@ function buildFullCastGrid(cast) {
             clearInterval(window._progressInterval);
             window._progressInterval = null;
         }
+        window._activeProgressTracker = null;
     };
 
     // PUBLIC: open details panel (inline when video host exists, modal fallback otherwise)
@@ -348,11 +500,16 @@ function buildFullCastGrid(cast) {
         const { heroItem, tmdbData, resumeData, isMovie } = info;
         const title = heroItem?.name || heroItem?.title || tmdbData?.title || 'Sin titulo';
         const source = heroItem?.sample || heroItem || {};
-        const modalHeroHorizontal = source.tmdb_backdrop
-            ? (source.tmdb_backdrop.startsWith('http') ? source.tmdb_backdrop : `https://image.tmdb.org/t/p/w1280${source.tmdb_backdrop}`)
-            : '';
-        const backdrop = (tmdbData?.backdrop || modalHeroHorizontal)
-            ? `<img src="${tmdbData?.backdrop || modalHeroHorizontal}" class="absolute inset-0 w-full h-full object-cover object-[center_18%] opacity-35" onerror="this.style.display='none'">`
+        const normUrl = (typeof window.normalizeMediaImageUrl === 'function') ? window.normalizeMediaImageUrl : null;
+        const rawBd = source.tmdb_backdrop || heroItem?.tmdb_backdrop || '';
+        const rawPoster = source.tmdb_poster || heroItem?.tmdb_poster || '';
+        const modalHeroHorizontal = normUrl
+            ? (normUrl(rawBd, 'w1280') || normUrl(rawPoster, 'w780'))
+            : (rawBd ? (rawBd.startsWith('http') ? rawBd : (rawBd.startsWith('/') ? `https://image.tmdb.org/t/p/w1280${rawBd}` : `/caratula/${encodeURIComponent(rawBd)}`)) : '');
+        const preferModalLocal = Boolean(modalHeroHorizontal && (source.metadata_locked || String(rawBd).startsWith('custom_')));
+        const backdropSrc = preferModalLocal ? modalHeroHorizontal : (tmdbData?.backdrop || modalHeroHorizontal);
+        const backdrop = backdropSrc
+            ? `<img src="${backdropSrc}" class="absolute inset-0 w-full h-full object-cover object-[center_18%] opacity-35" onerror="this.style.display='none'">`
             : '';
         const genres = (tmdbData?.genres || []).map(g =>
             `<span class="px-2 py-0.5 rounded-full text-[10px] bg-white/10 border border-white/10">${escapeHtml(g)}</span>`
@@ -379,7 +536,7 @@ function buildFullCastGrid(cast) {
         ` : '';
         const contentHtml = `
             <div class="mb-3 flex items-center justify-between">
-                <button onclick="closeInlineVideoInfo()" class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs md:text-sm font-bold border border-white/10 transition">
+                <button onclick="closeInlineVideoInfo(); if (typeof closeHeroInfoModal === 'function') closeHeroInfoModal();" class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs md:text-sm font-bold border border-white/10 transition">
                     <i class="fa-solid fa-arrow-left"></i> Regresar
                 </button>
             </div>
@@ -401,7 +558,7 @@ function buildFullCastGrid(cast) {
                     <p class="text-sm md:text-base text-zinc-200 mt-4 leading-relaxed">${escapeHtml(tmdbData?.overview || 'Sin descripcion disponible.')}</p>
                     ${(tmdbData?.directors || []).length ? `<div class="mt-3 text-xs text-zinc-400">${isMovie ? 'Director' : 'Creador'}: ${tmdbData.directors.map(d => `<button onclick="event.stopPropagation(); filterCatalogByPerson('Director', this.dataset.personName)" data-person-name="${escapeHtml(d)}" class="text-emerald-400 hover:text-emerald-300 font-bold hover:underline transition">${escapeHtml(d)}</button>`).join(', ')}</div>` : ''}
 ${(tmdbData?.studios || []).length ? `<div class="mt-1 text-xs text-zinc-400">Estudio / Cadena: ${tmdbData.studios.map(s => `<button onclick="event.stopPropagation(); filterCatalogByPerson('Estudio', this.dataset.personName)" data-person-name="${escapeHtml(s)}" class="text-cyan-400 hover:text-cyan-300 font-bold hover:underline transition">${escapeHtml(s)}</button>`).join(', ')}</div>` : ''}
-                    <div class="flex flex-wrap gap-2 mt-5">${actionBtn}${modalTrailerBtn}</div>
+                    <div class="flex flex-wrap gap-2 mt-5">${actionBtn}${modalTrailerBtn}${buildWatchlistButton(heroItem, source)}</div>
                 </div>
             </div>
             ${cast ? `<div class="mt-4">
@@ -415,7 +572,7 @@ ${(tmdbData?.studios || []).length ? `<div class="mt-1 text-xs text-zinc-400">Es
         if (inlineHost) {
             inlineHost.innerHTML = contentHtml;
             inlineHost.classList.remove('hidden');
-            inlineHost.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            if (typeof window.scrollKrakenMainTo === 'function') window.scrollKrakenMainTo(inlineHost, 'smooth');
             return;
         }
 
@@ -424,14 +581,15 @@ ${(tmdbData?.studios || []).length ? `<div class="mt-1 text-xs text-zinc-400">Es
         if (!body) return;
         body.innerHTML = contentHtml;
         modalRoot.classList.remove('hidden');
-        document.body.classList.add('overflow-hidden');
+        document.body.classList.add('overflow-hidden', 'modal-open');
     };
 
     window.closeHeroInfoModal = function () {
         const modalRoot = document.getElementById('hero-info-modal');
         if (!modalRoot) return;
         modalRoot.classList.add('hidden');
-        document.body.classList.remove('overflow-hidden');
+        document.body.classList.remove('modal-open');
+        document.body.classList.add('overflow-hidden');
     };
 
     // PUBLIC: close inline info panel and restore base video view
@@ -618,6 +776,15 @@ ${(tmdbData?.studios || []).length ? `<div class="mt-1 text-xs text-zinc-400">Es
         window.closeInlineVideoInfo?.();
         window.closeCollectionModal?.();
 
+        if (!window.netflixActivePersonFilter) {
+            window._prevVideoPersonState = {
+                path: (typeof currentPath !== 'undefined' && currentPath) ? currentPath : '',
+                folderView: (typeof currentFolderView !== 'undefined') ? currentFolderView : null,
+                category: window.netflixActiveCategory || 'Todo',
+                view: (typeof currentView !== 'undefined') ? currentView : 'library'
+            };
+        }
+
         // Salir de cualquier vista de detalle (carpeta de película o serie) para volver al catálogo raíz
         if (typeof currentPath !== 'undefined') currentPath = '';
         if (typeof window.currentPath !== 'undefined') window.currentPath = '';
@@ -642,16 +809,26 @@ ${(tmdbData?.studios || []).length ? `<div class="mt-1 text-xs text-zinc-400">Es
         if (typeof renderLib === 'function') {
             renderLib();
             setTimeout(() => {
-                const mainScroll = document.getElementById('main-scroll');
-                if (mainScroll) mainScroll.scrollTo({ top: 0, behavior: 'smooth' });
-                const grid = document.getElementById('netflix-catalog-grid') || document.getElementById('lib-container');
-                if (grid) grid.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                if (typeof window.scrollKrakenMainTo === 'function') {
+                    const grid = document.getElementById('netflix-catalog-grid') || document.getElementById('lib-container');
+                    window.scrollKrakenMainTo(grid || 0, 'smooth');
+                }
             }, 280);
         }
     };
 
     window.clearPersonFilter = function () {
         window.netflixActivePersonFilter = null;
+        const prev = window._prevVideoPersonState;
+        window._prevVideoPersonState = null;
+        if (prev) {
+            if (typeof currentPath !== 'undefined') currentPath = prev.path || '';
+            if (typeof window.currentPath !== 'undefined') window.currentPath = prev.path || '';
+            if (typeof currentFolderView !== 'undefined') currentFolderView = prev.folderView || null;
+            if (typeof window.currentFolderView !== 'undefined') window.currentFolderView = prev.folderView || null;
+            if (prev.category) window.netflixActiveCategory = prev.category;
+            if (typeof currentView !== 'undefined' && prev.view) currentView = prev.view;
+        }
         if (typeof renderLib === 'function') renderLib();
     };
 
@@ -660,10 +837,12 @@ ${(tmdbData?.studios || []).length ? `<div class="mt-1 text-xs text-zinc-400">Es
         const similars = window.getSimilarLibraryItems(heroItem, 10);
         if (!similars || similars.length === 0) return '';
 
+        const normUrl = (typeof window.normalizeMediaImageUrl === 'function') ? window.normalizeMediaImageUrl : null;
         const cards = similars.map(sim => {
-            const simCover = sim.tmdb_poster
-                ? (sim.tmdb_poster.startsWith('http') || sim.tmdb_poster.startsWith('/caratula/') ? sim.tmdb_poster : `/caratula/${encodeURIComponent(sim.tmdb_poster)}`)
-                : `/caratula/${(sim.path || '').split('/').map(p => encodeURIComponent(p)).join('/')}`;
+            const simCover = (normUrl ? normUrl(sim.tmdb_poster, 'w500') : '')
+                || (sim.tmdb_poster
+                    ? (sim.tmdb_poster.startsWith('http') || sim.tmdb_poster.startsWith('/caratula/') ? sim.tmdb_poster : `/caratula/${encodeURIComponent(sim.tmdb_poster)}`)
+                    : `/caratula/${(sim.path || '').replace(/\\/g, '/').split('/').map(p => encodeURIComponent(p)).join('/')}`);
             const simTitle = sim._displayTitle || sim.tmdb_title || sim.clean_title || sim.title || 'Video';
             const simYear = sim.tmdb_year ? `<span>${escapeHtml(sim.tmdb_year)}</span>` : '';
             const simVote = sim.tmdb_vote_average ? `<span class="text-amber-400 font-bold"><i class="fa-solid fa-star text-[9px] mr-0.5"></i>${sim.tmdb_vote_average}</span>` : '';
@@ -726,12 +905,16 @@ ${(tmdbData?.studios || []).length ? `<div class="mt-1 text-xs text-zinc-400">Es
         const movies = coll.items || [];
         const collTitle = coll.name || 'Colección';
         const sample = coll.sample || movies[0] || {};
-        const backdrop = sample.tmdb_backdrop
-            ? (sample.tmdb_backdrop.startsWith('http') ? sample.tmdb_backdrop : `https://image.tmdb.org/t/p/w1280${sample.tmdb_backdrop}`)
-            : (coll.poster ? (coll.poster.startsWith('http') ? coll.poster : `/caratula/${encodeURIComponent(coll.poster)}`) : '');
+        const normUrl = (typeof window.normalizeMediaImageUrl === 'function') ? window.normalizeMediaImageUrl : null;
+        const backdrop = normUrl
+            ? (normUrl(sample.tmdb_backdrop, 'w1280') || normUrl(coll.poster || sample.tmdb_poster, 'w500'))
+            : (sample.tmdb_backdrop
+                ? (sample.tmdb_backdrop.startsWith('http') ? sample.tmdb_backdrop : `https://image.tmdb.org/t/p/w1280${sample.tmdb_backdrop}`)
+                : (coll.poster ? (coll.poster.startsWith('http') ? coll.poster : `/caratula/${encodeURIComponent(coll.poster)}`) : ''));
 
         const movieCards = movies.map((m, idx) => {
-            const mCover = m.tmdb_poster ? (m.tmdb_poster.startsWith('http') || m.tmdb_poster.startsWith('/caratula/') ? m.tmdb_poster : `/caratula/${encodeURIComponent(m.tmdb_poster)}`) : `/caratula/${(m.path || '').split('/').map(p => encodeURIComponent(p)).join('/')}`;
+            const mCover = (normUrl ? normUrl(m.tmdb_poster, 'w500') : '')
+                || (m.tmdb_poster ? (m.tmdb_poster.startsWith('http') || m.tmdb_poster.startsWith('/caratula/') ? m.tmdb_poster : `/caratula/${encodeURIComponent(m.tmdb_poster)}`) : `/caratula/${(m.path || '').replace(/\\/g, '/').split('/').map(p => encodeURIComponent(p)).join('/')}`);
             const mTitle = (window.getPreferredVideoTitle ? window.getPreferredVideoTitle(m, m.clean_title || m.title) : (m.tmdb_title || m.clean_title || m.title)) || `Película ${idx + 1}`;
             const mYear = m.tmdb_year ? `<span>${escapeHtml(m.tmdb_year)}</span>` : '';
             const mDur = m.duration || (m.duration_sec ? `${Math.round(m.duration_sec / 60)} min` : '');
@@ -803,13 +986,14 @@ ${(tmdbData?.studios || []).length ? `<div class="mt-1 text-xs text-zinc-400">Es
         const wrapper = document.createElement('div');
         wrapper.innerHTML = modalHtml;
         document.body.appendChild(wrapper.firstElementChild);
-        document.body.classList.add('overflow-hidden');
+        document.body.classList.add('overflow-hidden', 'modal-open');
     };
 
     window.closeCollectionModal = function () {
         const modal = document.getElementById('collection-modal');
         if (modal) modal.remove();
-        document.body.classList.remove('overflow-hidden');
+        document.body.classList.remove('modal-open');
+        document.body.classList.add('overflow-hidden');
     };
 
     window.playCollectionMarathon = function (collectionKey) {
@@ -864,7 +1048,7 @@ ${(tmdbData?.studios || []).length ? `<div class="mt-1 text-xs text-zinc-400">Es
             </div>
         `;
         modal.classList.remove('hidden');
-        document.body.classList.add('overflow-hidden');
+        document.body.classList.add('overflow-hidden', 'modal-open');
     };
 
     window.closeTrailerModal = function () {
@@ -873,7 +1057,8 @@ ${(tmdbData?.studios || []).length ? `<div class="mt-1 text-xs text-zinc-400">Es
         const iframe = document.getElementById('krk-trailer-iframe');
         if (iframe) iframe.src = '';
         modal.classList.add('hidden');
-        document.body.classList.remove('overflow-hidden');
+        document.body.classList.remove('modal-open');
+        document.body.classList.add('overflow-hidden');
     };
 
     document.addEventListener('keydown', function (e) {

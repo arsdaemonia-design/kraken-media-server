@@ -1,16 +1,20 @@
 #!/bin/bash
-# Kraken Media Server - Lanzador para Mac
+# Kraken Media Server v5.0.2 - Lanzador para Mac
 cd "$(dirname "$0")"
-echo "🐙 Levantando Kraken en Mac..."
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+echo "🐙 Levantando Kraken Media Server v5.0.2 en Mac..."
 
 # Activar venv si existe
 if [ -d "venv" ]; then
     source venv/bin/activate
 else
-    echo "⚠️ venv no encontrado. ¿Ejecutaste instalar_mac.sh?"
-    python3 --version || exit 1
+    echo "⚠️ venv no encontrado. Ejecutando instalar_mac.sh primero..."
+    bash ./instalar_mac.sh
+    source venv/bin/activate
 fi
 
-# Iniciar servidor
-echo "🚀 Servidor arrancando..."
-python3 app_offline.py
+# Iniciar servidor (evitando suspensión de disco/red con caffeinate en macOS)
+echo "🚀 Kraken usa el puerto 7777 por defecto (si está ocupado indicará el alternativo)."
+# Mantiene despiertos el sistema y los discos en corriente, pero permite apagar la pantalla.
+caffeinate -ims python3 app_offline.py

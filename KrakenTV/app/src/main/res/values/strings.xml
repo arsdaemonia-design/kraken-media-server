@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Kraken TV</string>
+    <string name="login_title">Conectar con Kraken</string>
+    <string name="server_url">Servidor</string>
+    <string name="email">Usuario o correo</string>
+    <string name="password">Contraseña</string>
+    <string name="connect">Conectar</string>
+    <string name="loading">Cargando biblioteca…</string>
+</resources>

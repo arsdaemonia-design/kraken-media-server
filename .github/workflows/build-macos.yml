@@ -1,0 +1,209 @@
+name: Build Kraken Media Server macOS (.dmg)
+
+on:
+  # Pushes to mac-support build the DMG without requiring a default-branch change.
+  # workflow_dispatch is available only after this file exists on the default branch.
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versión del instalador (ej. 5.0.2)'
+        required: false
+        default: '5.0.2'
+  push:
+    branches:
+      - mac-support
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    name: Build macOS (${{ matrix.arch_label }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            ffmpeg_arch: arm64
+            arch_label: Apple-Silicon
+            cloudflared_arch: darwin-arm64
+            deno_arch: aarch64-apple-darwin
+          - os: macos-15-intel
+            ffmpeg_arch: amd64
+            arch_label: Intel
+            cloudflared_arch: darwin-amd64
+            deno_arch: x86_64-apple-darwin
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      # FFmpeg de Homebrew depende de decenas de dylibs externas: copiar solo el binario NO
+      # funciona en una Mac sin Homebrew. Se usan builds estáticos autocontenidos.
+      - name: Download static FFmpeg/FFprobe & Cloudflared
+        run: |
+          set -e
+          for tool in ffmpeg ffprobe; do
+            curl -fL --retry 3 "https://ffmpeg.martin-riedl.de/redirect/latest/macos/${{ matrix.ffmpeg_arch }}/release/${tool}.zip" -o "${tool}.zip"
+            unzip -o "${tool}.zip"
+            rm -f "${tool}.zip"
+            chmod +x "./${tool}"
+          done
+          curl -fL --retry 3 "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-${{ matrix.cloudflared_arch }}.tgz" -o cloudflared.tgz
+          tar -xzf cloudflared.tgz
+          chmod +x ./cloudflared
+          rm -f cloudflared.tgz
+          curl -fL --retry 3 "https://github.com/denoland/deno/releases/latest/download/deno-${{ matrix.deno_arch }}.zip" -o deno.zip
+          unzip -o deno.zip
+          rm -f deno.zip
+          chmod +x ./deno
+
+      - name: Verify FFmpeg is self-contained and has VideoToolbox
+        run: |
+          set -e
+          ./ffmpeg -version | head -n 1
+          ./ffprobe -version | head -n 1
+          ./deno --version | head -n 1
+          echo "--- Librerías dinámicas no-sistema (debe estar vacío) ---"
+          otool -L ./ffmpeg | tail -n +2 | awk '{print $1}' | grep -v -E '^(/usr/lib/|/System/Library/)' || true
+          if otool -L ./ffmpeg | tail -n +2 | awk '{print $1}' | grep -v -E '^(/usr/lib/|/System/Library/)' | grep -q .; then
+            echo "❌ ffmpeg depende de librerías externas; no es portable"; exit 1
+          fi
+          if otool -L ./deno | tail -n +2 | awk '{print $1}' | grep -v -E '^(/usr/lib/|/System/Library/)' | grep -q .; then
+            echo "❌ deno depende de librerías externas; no es portable"; exit 1
+          fi
+          ./ffmpeg -hide_banner -encoders | grep -q h264_videotoolbox || { echo "❌ Sin h264_videotoolbox"; exit 1; }
+          ./ffmpeg -hide_banner -encoders | grep -q libx264 || echo "⚠️ Sin libx264 (el fallback CPU no estará disponible)"
+
+      - name: Generate macOS .icns from assets/kraken-512.png
+        run: |
+          set -e
+          mkdir -p Kraken.iconset
+          for s in 16 32 64 128 256 512; do
+            sips -z $s $s assets/kraken-512.png --out "Kraken.iconset/tmp_${s}.png" >/dev/null
+          done
+          mv Kraken.iconset/tmp_16.png  Kraken.iconset/icon_16x16.png
+          cp Kraken.iconset/tmp_32.png  Kraken.iconset/icon_16x16@2x.png
+          mv Kraken.iconset/tmp_32.png  Kraken.iconset/icon_32x32.png
+          cp Kraken.iconset/tmp_64.png  Kraken.iconset/icon_32x32@2x.png
+          rm Kraken.iconset/tmp_64.png
+          mv Kraken.iconset/tmp_128.png Kraken.iconset/icon_128x128.png
+          cp Kraken.iconset/tmp_256.png Kraken.iconset/icon_128x128@2x.png
+          mv Kraken.iconset/tmp_256.png Kraken.iconset/icon_256x256.png
+          cp Kraken.iconset/tmp_512.png Kraken.iconset/icon_256x256@2x.png
+          mv Kraken.iconset/tmp_512.png Kraken.iconset/icon_512x512.png
+          cp assets/kraken-512.png Kraken.iconset/icon_512x512@2x.png
+          iconutil -c icns Kraken.iconset -o assets/kraken.icns
+          rm -rf Kraken.iconset
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip wheel setuptools
+          pip install -r requirements.txt
+
+      - name: Syntax check
+        run: |
+          python -m py_compile app.py app_offline.py config.py utils.py routes/api.py routes/hls.py routes/tv_api.py services/auth.py services/database.py services/hls_transcoder.py
+
+      - name: Build Kraken Media Server.app with PyInstaller
+        run: pyinstaller KrakenOffline.spec --noconfirm --clean
+
+      - name: Ad-hoc codesign .app
+        run: |
+          set -e
+          xattr -cr "dist/Kraken Media Server.app"
+          codesign --force --deep --sign - "dist/Kraken Media Server.app"
+          codesign --verify --deep --strict --verbose=2 "dist/Kraken Media Server.app"
+
+      # Arranca el binario EMPAQUETADO (headless) y comprueba que responde: detecta
+      # hiddenimports faltantes, dylibs rotas o rutas de solo-lectura antes de publicar.
+      - name: Smoke test the packaged app
+        run: |
+          set -e
+          APP="dist/Kraken Media Server.app/Contents/MacOS/KrakenOffline"
+          export KRAKEN_HEADLESS=1 PORT=5055 KRAKEN_MEDIA_PATH="$RUNNER_TEMP/kraken-smoke-lib"
+          mkdir -p "$KRAKEN_MEDIA_PATH"
+          "$APP" > smoke.log 2>&1 &
+          APP_PID=$!
+          OK=0
+          for i in $(seq 1 90); do
+            if curl -fs http://127.0.0.1:5055/api/setup/status >/dev/null 2>&1; then OK=1; break; fi
+            if ! kill -0 $APP_PID 2>/dev/null; then break; fi
+            sleep 1
+          done
+          kill $APP_PID 2>/dev/null || true
+          if [ "$OK" != "1" ]; then
+            echo "❌ La app empaquetada no respondió. Log:"; cat smoke.log; exit 1
+          fi
+          echo "✅ App empaquetada responde en /api/setup/status"
+          FF="$(find "dist/Kraken Media Server.app" -name ffmpeg -type f -perm +111 | head -n 1)"
+          test -n "$FF" || { echo "❌ ffmpeg no está dentro del .app"; exit 1; }
+          "$FF" -version | head -n 1
+          DENO_BIN="$(find "dist/Kraken Media Server.app" -name deno -type f -perm +111 | head -n 1)"
+          test -n "$DENO_BIN" || { echo "❌ deno no está dentro del .app"; exit 1; }
+          "$DENO_BIN" --version | head -n 1
+
+      - name: Package .dmg
+        run: |
+          set -e
+          VERSION="${{ github.event.inputs.version || '5.0.2' }}"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then VERSION="${GITHUB_REF#refs/tags/v}"; fi
+          DMG_NAME="Kraken_Media_Server_macOS_${{ matrix.arch_label }}_v${VERSION}.dmg"
+
+          rm -rf dmg_staging && mkdir -p dmg_staging
+          cp -R "dist/Kraken Media Server.app" dmg_staging/
+          cp instalar_servicio_mac.command dmg_staging/
+          chmod +x dmg_staging/instalar_servicio_mac.command
+          cat > dmg_staging/LEEME.txt <<'EOF'
+          BETA PRIVADA - INSTALACION EN macOS
+          Esta compilación tiene firma ad-hoc y no está notarizada por Apple.
+          Descarga también el .sha256 y, con ambos archivos en la misma carpeta, verifica:
+          shasum -a 256 -c NOMBRE_DEL_ARCHIVO.dmg.sha256
+
+          1) Arrastra "Kraken Media Server.app" a Applications.
+          2) Si Gatekeeper la bloquea, en macOS 15+ intenta abrirla y luego usa
+             Ajustes del Sistema > Privacidad y seguridad > "Abrir de todos modos".
+             En versiones anteriores, usa Control-clic > Abrir y confirma.
+             No elimines la cuarentena de una descarga cuyo checksum no verificaste.
+          3) El servicio opcional se inicia al iniciar sesión del usuario y se reinicia
+             si falla; no arranca antes del inicio de sesión.
+             Ejecuta instalar_servicio_mac.command para instalarlo.
+          4) Kraken usa el puerto 7777 por defecto; si está ocupado elegirá otro e indicará
+             cuál en los logs del servicio.
+          EOF
+          sed -i '' 's/^          //' dmg_staging/LEEME.txt
+          ln -s /Applications dmg_staging/Applications
+
+          hdiutil create -volname "Kraken Media Server v${VERSION}" -srcfolder dmg_staging -ov -format UDZO "dist/${DMG_NAME}"
+          hdiutil verify "dist/${DMG_NAME}"
+          (cd dist && shasum -a 256 "${DMG_NAME}" > "${DMG_NAME}.sha256")
+
+          echo "DMG_PATH=dist/${DMG_NAME}" >> $GITHUB_ENV
+          echo "SHA_PATH=dist/${DMG_NAME}.sha256" >> $GITHUB_ENV
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kraken-macOS-${{ matrix.arch_label }}
+          path: |
+            ${{ env.DMG_PATH }}
+            ${{ env.SHA_PATH }}
+          if-no-files-found: error
+
+      - name: Attach to GitHub Release (tag push)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ${{ env.DMG_PATH }}
+            ${{ env.SHA_PATH }}

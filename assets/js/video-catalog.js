@@ -46,6 +46,31 @@ const GENRE_SUBTHEMES_MAP = {
     'Fantasía': [
         { id: 'epica_magia', label: '🧙 Magia y Mundos Épicos', terms: ['magic', 'wizard', 'dragon', 'sword', 'kingdom', 'mythology', 'magia', 'dragón', 'reino', 'hechicero', 'mitología'] },
         { id: 'oscura', label: '🌑 Fantasía Oscura', terms: ['dark fantasy', 'curse', 'demon', 'vampire', 'gothic', 'maldición', 'demonio', 'oscuro', 'gótico'] }
+    ],
+    'Drama': [
+        { id: 'biografico', label: '⚖️ Basado en Hechos', terms: ['biography', 'based on true story', 'true story', 'historical', 'biografía', 'hechos reales', 'historia real'] },
+        { id: 'psico_drama', label: '🧠 Psicológico y Existencial', terms: ['psychological', 'loneliness', 'trauma', 'obsession', 'madness', 'psicológico', 'obsesión', 'soledad'] },
+        { id: 'belico_hist', label: '⚔️ Histórico y Bélico', terms: ['war', 'world war', 'soldier', 'revolution', 'period drama', 'guerra', 'soldado', 'histórico'] },
+        { id: 'romance_drama', label: '💔 Amor y Desamor', terms: ['love', 'romance', 'heartbreak', 'marriage', 'affair', 'amor', 'pareja', 'matrimonio'] }
+    ],
+    'Crimen': [
+        { id: 'mafia_cartel', label: '🕶️ Mafia y Cárteles', terms: ['mafia', 'gangster', 'cartel', 'mob', 'organized crime', 'yakuza', 'narco', 'crimen organizado'] },
+        { id: 'atracos', label: '💰 Atracos y Estafas', terms: ['heist', 'robbery', 'bank', 'con artist', 'scam', 'atraco', 'robo', 'estafa'] },
+        { id: 'detectives_cr', label: '🕵️ Detectives y Forenses', terms: ['detective', 'serial killer', 'investigation', 'police', 'fbi', 'investigación', 'asesino'] }
+    ],
+    'Aventura': [
+        { id: 'tesoros', label: '🗺️ Expediciones y Tesoros', terms: ['treasure', 'expedition', 'jungle', 'island', 'archaeologist', 'tesoro', 'selva', 'isla', 'expedición'] },
+        { id: 'espacial_av', label: '🚀 Odiseas Espaciales', terms: ['space', 'planet', 'galaxy', 'starship', 'astronaut', 'espacio', 'galaxia', 'planeta'] },
+        { id: 'supervivencia_av', label: '🏔️ Supervivencia Extrema', terms: ['survival', 'mountain', 'ocean', 'desert', 'lost', 'supervivencia', 'náufrago', 'aventura'] }
+    ],
+    'Romance': [
+        { id: 'romcom', label: '💘 Comedia Romántica', terms: ['romantic comedy', 'wedding', 'dating', 'love', 'boda', 'comedia'] },
+        { id: 'melodrama', label: '🥀 Romance Intenso', terms: ['tragic', 'forbidden love', 'drama', 'period', 'amor prohibido', 'pasión'] }
+    ],
+    'Documental': [
+        { id: 'true_crime', label: '🕵️ True Crime y Misterio', terms: ['murder', 'crime', 'serial killer', 'mystery', 'conspiracy', 'crimen', 'misterio'] },
+        { id: 'ciencia_nat', label: '🧬 Ciencia y Naturaleza', terms: ['space', 'nature', 'science', 'ocean', 'earth', 'ciencia', 'naturaleza', 'universo'] },
+        { id: 'cultura_mus', label: '🎵 Música y Cultura', terms: ['music', 'band', 'cinema', 'art', 'biography', 'música', 'arte', 'historia'] }
     ]
 };
 
@@ -56,19 +81,95 @@ function getSubthemesForGenre(genreName) {
     if (norm === 'thriller' || norm === 'misterio' || norm === 'suspenso') return GENRE_SUBTHEMES_MAP['Suspense'];
     if (norm === 'horror') return GENRE_SUBTHEMES_MAP['Terror'];
     if (norm === 'sci-fi' || norm === 'ciencia ficcion') return GENRE_SUBTHEMES_MAP['Ciencia ficción'];
+    if (norm === 'crime' || norm === 'crimen') return GENRE_SUBTHEMES_MAP['Crimen'];
+    if (norm === 'adventure' || norm === 'aventura') return GENRE_SUBTHEMES_MAP['Aventura'];
+    if (norm === 'documentary' || norm === 'documental') return GENRE_SUBTHEMES_MAP['Documental'];
     const foundKey = Object.keys(GENRE_SUBTHEMES_MAP).find(k => normalizeText(k) === norm);
     return foundKey ? GENRE_SUBTHEMES_MAP[foundKey] : null;
 }
+
+const CINE_THEME_CATALOG = [
+    { id: 'theme:vampires', label: 'Vampiros y Gótico', icon: 'fa-droplet', gradient: 'from-rose-700/35 to-black', border: 'border-rose-500/40', terms: ['vampire', 'dracula', 'nosferatu', 'vampiro', 'gothic', 'gótico', 'bloodsucker'] },
+    { id: 'theme:cult', label: 'Cine de Culto', icon: 'fa-compact-disc', gradient: 'from-fuchsia-700/30 to-black', border: 'border-fuchsia-500/40', terms: ['cult film', 'cult classic', 'midnight movie', 'neo-noir', 'surrealism', 'surreal', 'de culto', 'culto'] },
+    { id: 'theme:mindfuck', label: 'Mindfuck y Giros', icon: 'fa-brain', gradient: 'from-violet-700/35 to-black', border: 'border-violet-500/40', terms: ['time loop', 'time travel', 'plot twist', 'parallel universe', 'multiverse', 'paradox', 'amnesia', 'dream', 'viaje en el tiempo', 'paradoja', 'multiverso'] },
+    { id: 'theme:cyberpunk', label: 'Cyberpunk e IA', icon: 'fa-microchip', gradient: 'from-cyan-700/35 to-black', border: 'border-cyan-500/40', terms: ['cyberpunk', 'artificial intelligence', 'android', 'cyborg', 'hacker', 'virtual reality', 'dystopia', 'inteligencia artificial', 'androide'] },
+    { id: 'theme:zombies', label: 'Zombis e Infección', icon: 'fa-biohazard', gradient: 'from-lime-700/30 to-black', border: 'border-lime-500/40', terms: ['zombie', 'undead', 'outbreak', 'infection', 'virus', 'epidemic', 'cannibal', 'zombi', 'infectado'] },
+    { id: 'theme:serial', label: 'Asesinos y Detectives', icon: 'fa-magnifying-glass', gradient: 'from-red-700/30 to-black', border: 'border-red-500/40', terms: ['serial killer', 'detective', 'investigation', 'murder mystery', 'whodunit', 'slasher', 'asesino', 'investigación'] },
+    { id: 'theme:occult', label: 'Brujas, Sectas y Posesión', icon: 'fa-ghost', gradient: 'from-purple-700/35 to-black', border: 'border-purple-500/40', terms: ['witch', 'cult', 'possession', 'exorcism', 'occult', 'demon', 'haunted', 'bruja', 'secta', 'exorcismo', 'posesión'] },
+    { id: 'theme:space', label: 'Espacio y Aliens', icon: 'fa-user-astronaut', gradient: 'from-sky-700/35 to-black', border: 'border-sky-500/40', terms: ['space', 'alien', 'astronaut', 'spaceship', 'extraterrestrial', 'galaxy', 'espacio', 'extraterrestre'] },
+    { id: 'theme:postapoc', label: 'Post-Apocalipsis', icon: 'fa-radiation', gradient: 'from-amber-700/35 to-black', border: 'border-amber-500/40', terms: ['post-apocalyptic', 'apocalypse', 'wasteland', 'nuclear', 'end of the world', 'apocalipsis', 'distopía'] },
+    { id: 'theme:heist', label: 'Atracos y Mafia', icon: 'fa-sack-dollar', gradient: 'from-emerald-700/35 to-black', border: 'border-emerald-500/40', terms: ['heist', 'robbery', 'mafia', 'gangster', 'cartel', 'bank robbery', 'atraco', 'robo'] },
+    { id: 'theme:martial', label: 'Artes Marciales y Samuráis', icon: 'fa-khanda', gradient: 'from-orange-700/35 to-black', border: 'border-orange-500/40', terms: ['martial arts', 'kung fu', 'samurai', 'ninja', 'karate', 'katana', 'artes marciales', 'samurái'] },
+    { id: 'theme:monsters', label: 'Monstruos y Kaijus', icon: 'fa-dragon', gradient: 'from-teal-700/35 to-black', border: 'border-teal-500/40', terms: ['monster', 'kaiju', 'werewolf', 'creature', 'beast', 'shark', 'monstruo', 'criatura'] },
+    { id: 'theme:darkcomedy', label: 'Humor Negro y Sátira', icon: 'fa-skull', gradient: 'from-pink-700/30 to-black', border: 'border-pink-500/40', terms: ['dark comedy', 'black comedy', 'satire', 'parody', 'humor negro', 'sátira'] }
+];
+window.CINE_THEME_CATALOG = CINE_THEME_CATALOG;
+window.getSubthemesForGenre = getSubthemesForGenre;
 
 // Estados globales de filtrado multicriterio
 window.netflixActiveCategory = window.netflixActiveCategory || 'Todo';
 window.netflixGenreFilter = window.netflixGenreFilter || null;
 window.netflixActiveSubtheme = window.netflixActiveSubtheme || 'Todos';
+window.netflixActiveCineMix = window.netflixActiveCineMix || null;
+window.netflixCineMixSeed = Number(window.netflixCineMixSeed || 0);
 window.netflixActiveDecade = window.netflixActiveDecade || 'Todas';
 window.netflixActiveDuration = window.netflixActiveDuration || 'Todas';
 window.netflixActiveTech = window.netflixActiveTech || 'Todos';
+window.netflixActiveCountry = window.netflixActiveCountry || 'Todos';
 window.netflixSortBy = window.netflixSortBy || 'recent';
-window.netflixGroupCollections = window.netflixGroupCollections !== undefined ? window.netflixGroupCollections : true;
+
+const KRAKEN_COUNTRY_MAP = {
+    US: { flag: '🇺🇸', name: 'Estados Unidos' },
+    MX: { flag: '🇲🇽', name: 'México' },
+    JP: { flag: '🇯🇵', name: 'Japón' },
+    KR: { flag: '🇰🇷', name: 'Corea del Sur' },
+    FR: { flag: '🇫🇷', name: 'Francia' },
+    GB: { flag: '🇬🇧', name: 'Reino Unido' },
+    ES: { flag: '🇪🇸', name: 'España' },
+    IT: { flag: '🇮🇹', name: 'Italia' },
+    DE: { flag: '🇩🇪', name: 'Alemania' },
+    CA: { flag: '🇨🇦', name: 'Canadá' },
+    AR: { flag: '🇦🇷', name: 'Argentina' },
+    BR: { flag: '🇧🇷', name: 'Brasil' },
+    CL: { flag: '🇨🇱', name: 'Chile' },
+    CO: { flag: '🇨🇴', name: 'Colombia' },
+    AU: { flag: '🇦🇺', name: 'Australia' },
+    NZ: { flag: '🇳🇿', name: 'Nueva Zelanda' },
+    CN: { flag: '🇨🇳', name: 'China' },
+    HK: { flag: '🇭🇰', name: 'Hong Kong' },
+    TW: { flag: '🇹🇼', name: 'Taiwán' },
+    IN: { flag: '🇮🇳', name: 'India' },
+    SE: { flag: '🇸🇪', name: 'Suecia' },
+    DK: { flag: '🇩🇰', name: 'Dinamarca' },
+    NO: { flag: '🇳🇴', name: 'Noruega' },
+    FI: { flag: '🇫🇮', name: 'Finlandia' },
+    PL: { flag: '🇵🇱', name: 'Polonia' },
+    RU: { flag: '🇷🇺', name: 'Rusia' },
+    IR: { flag: '🇮🇷', name: 'Irán' },
+    BE: { flag: '🇧🇪', name: 'Bélgica' },
+    NL: { flag: '🇳🇱', name: 'Países Bajos' },
+    AT: { flag: '🇦🇹', name: 'Austria' },
+    CH: { flag: '🇨🇭', name: 'Suiza' },
+    IE: { flag: '🇮🇪', name: 'Irlanda' },
+    TH: { flag: '🇹🇭', name: 'Tailandia' },
+    ID: { flag: '🇮🇩', name: 'Indonesia' },
+    TR: { flag: '🇹🇷', name: 'Turquía' },
+    GR: { flag: '🇬🇷', name: 'Grecia' },
+    CZ: { flag: '🇨🇿', name: 'Rep. Checa' },
+    HU: { flag: '🇭🇺', name: 'Hungría' },
+    PT: { flag: '🇵🇹', name: 'Portugal' },
+    ZA: { flag: '🇿🇦', name: 'Sudáfrica' }
+};
+
+function formatKrakenCountry(code) {
+    const c = String(code || '').trim().toUpperCase();
+    if (!c) return { code: '', flag: '🌍', name: 'Desconocido' };
+    if (KRAKEN_COUNTRY_MAP[c]) return { code: c, ...KRAKEN_COUNTRY_MAP[c] };
+    return { code: c, flag: '🌍', name: c };
+}
+window.netflixGroupCollections = window.netflixGroupCollections !== undefined
+    ? window.netflixGroupCollections
+    : (localStorage.getItem('kraken_group_collections') !== 'false');
 window.netflixActivePersonFilter = window.netflixActivePersonFilter || null;
 window._collectionsStore = window._collectionsStore || {};
 window.krakenTitleLang = localStorage.getItem('kraken_title_lang') || 'es';
@@ -468,8 +569,9 @@ function setupNetflixRootFilters(categoriesArray, genresArray) {
         const targetGenre = (typeof genre === 'string') ? genre : (genre?.dataset?.genre ?? null);
         window.netflixGenreFilter = (window.netflixGenreFilter === targetGenre) ? null : targetGenre;
         window.netflixActiveSubtheme = 'Todos';
+        window.netflixActiveCineMix = null;
         window.netflixGridRenderLimit = 84;
-        if (window.netflixGenreFilter) videoUIState.recommendationsOpen = false;
+        videoUIState.recommendationsOpen = false;
         renderLib();
     };
 
@@ -497,6 +599,7 @@ function setupNetflixRootFilters(categoriesArray, genresArray) {
                 window.netflixActiveCategory = newCat;
                 window.netflixGenreFilter = null;
                 window.netflixActiveSubtheme = 'Todos';
+                window.netflixActiveCineMix = null;
                 window.netflixGridRenderLimit = 84;
                 videoUIState.recommendationsOpen = false;
                 const mobileInput = document.getElementById('lib-search-mobile');
@@ -516,13 +619,98 @@ function setupNetflixRootFilters(categoriesArray, genresArray) {
         window.netflixActiveCategory = newCat;
         window.netflixGenreFilter = null;
         window.netflixActiveSubtheme = 'Todos';
+        window.netflixActiveCineMix = null;
         window.netflixGridRenderLimit = 84;
-        videoUIState.recommendationsOpen = true;
+        videoUIState.recommendationsOpen = false;
         const mobileInput = document.getElementById('lib-search-mobile');
         const desktopInput = document.getElementById('lib-search-desktop');
         if (mobileInput) mobileInput.value = '';
         if (desktopInput) desktopInput.value = '';
+        if (typeof updateSidebarAndBottomNav === 'function') updateSidebarAndBottomNav('video');
         renderLib();
+    };
+
+    window.getWatchlistKeyForItem = function (item) {
+        if (!item) return { key: '', path: '' };
+        const src = item.sample || item;
+        const normItem = String(item._normalizedPath || item.path || '').replace(/\\/g, '/').trim().replace(/\/+$/, '');
+        const normSrc = String(src._normalizedPath || src.path || '').replace(/\\/g, '/').trim().replace(/\/+$/, '');
+        const isSeriesItem = item.type === 'folder' || item.folder_type === 'series' || src.folder_type === 'series';
+        if (isSeriesItem) {
+            const parts = (normItem || normSrc).split('/').filter(Boolean);
+            if (parts.length >= 3) {
+                return { key: parts.slice(0, 3).join('/'), path: normSrc || normItem };
+            }
+        }
+        return { key: normItem || normSrc, path: normSrc || normItem };
+    };
+
+    window.updateVideoWatchlistBadge = function () {
+        const badge = document.getElementById('sidebar-watchlist-count');
+        if (!badge) return;
+        const files = (libData && Array.isArray(libData.files)) ? libData.files : [];
+        const keys = new Set();
+        files.forEach(f => {
+            if (!f || f.type !== 'video' || f.is_adult || !f.in_watchlist) return;
+            const info = window.getWatchlistKeyForItem(f);
+            if (info.key) keys.add(info.key);
+        });
+        const cnt = keys.size;
+        badge.textContent = String(cnt);
+        badge.classList.toggle('hidden', cnt === 0);
+    };
+
+    window.toggleVideoWatchlist = async function (itemKey, mediaPath, btnEl) {
+        const cleanKey = String(itemKey || mediaPath || '').replace(/\\/g, '/').trim().replace(/\/+$/, '');
+        const cleanPath = String(mediaPath || cleanKey).replace(/\\/g, '/').trim().replace(/\/+$/, '');
+        if (!cleanKey) return;
+
+        const hdrs = { 'Content-Type': 'application/json' };
+        if (window.krakenAuth && typeof window.krakenAuth.headers === 'function') {
+            Object.assign(hdrs, window.krakenAuth.headers());
+        }
+        try {
+            const res = await fetch('/api/watchlist/toggle', {
+                method: 'POST',
+                headers: hdrs,
+                body: JSON.stringify({ item_key: cleanKey, media_path: cleanPath, media_type: 'video' })
+            });
+            const data = await res.json();
+            if (!res.ok || !data.ok) {
+                showToast(data.error || 'No se pudo actualizar Por ver', 'error');
+                return;
+            }
+            const nextState = Boolean(data.in_watchlist);
+            if (libData && Array.isArray(libData.files)) {
+                libData.files.forEach(f => {
+                    if (!f || f.type !== 'video') return;
+                    const pNorm = String(f.path || '').replace(/\\/g, '/').trim().replace(/\/+$/, '');
+                    if (pNorm === cleanKey || pNorm === cleanPath || pNorm.startsWith(cleanKey + '/')) {
+                        f.in_watchlist = nextState;
+                    }
+                });
+            }
+            if (btnEl) {
+                btnEl.dataset.wlActive = nextState ? '1' : '0';
+                const lbl = btnEl.querySelector('[data-wl-label]');
+                if (lbl) lbl.textContent = nextState ? 'En Por ver' : 'Por ver';
+                const ico = btnEl.querySelector('i');
+                if (ico) {
+                    ico.classList.toggle('fa-solid', nextState);
+                    ico.classList.toggle('fa-regular', !nextState);
+                }
+                btnEl.classList.toggle('text-amber-300', nextState);
+                btnEl.classList.toggle('border-amber-400/50', nextState);
+            }
+            window.updateVideoWatchlistBadge();
+            showToast(nextState ? '🔖 Añadido a Por ver' : '🔖 Quitado de Por ver', 'success');
+            if (currentLibrary === 'video' && (window.netflixActiveCategory === '🔖 Por ver' || currentPath === '')) {
+                if (window.netflixActiveCategory === '🔖 Por ver') renderLib();
+            }
+        } catch (e) {
+            console.warn('Error toggleVideoWatchlist:', e);
+            showToast('Error al actualizar Por ver', 'error');
+        }
     };
 
     window.changeNetflixDecade = function (dec) {
@@ -549,20 +737,32 @@ function setupNetflixRootFilters(categoriesArray, genresArray) {
         renderLib();
     };
 
+    window.changeNetflixCountry = function (code) {
+        window.netflixActiveCountry = code || 'Todos';
+        window.netflixGridRenderLimit = 84;
+        window.hideDropdownByType('country');
+        renderLib();
+    };
+
     window.resetNetflixAdvancedFilters = function () {
         window.netflixActiveDecade = 'Todas';
         window.netflixActiveDuration = 'Todas';
         window.netflixActiveTech = 'Todos';
+        window.netflixActiveCountry = 'Todos';
         window.netflixActiveSubtheme = 'Todos';
+        window.netflixActiveCineMix = null;
+        window.netflixSortBy = 'recent';
         window.netflixActivePersonFilter = null;
         window.netflixGridRenderLimit = 84;
         window.hideDropdownByType('advfilters');
+        window.hideDropdownByType('country');
         renderLib();
     };
 
     window.changeNetflixSort = function (sort) {
         window.netflixSortBy = sort;
         window.hideDropdownByType('sort');
+        window.hideDropdownByType('advfilters');
         renderLib();
     };
 
@@ -574,6 +774,7 @@ function setupNetflixRootFilters(categoriesArray, genresArray) {
 
     window.toggleGroupCollections = function () {
         window.netflixGroupCollections = !window.netflixGroupCollections;
+        try { localStorage.setItem('kraken_group_collections', String(window.netflixGroupCollections)); } catch (_) {}
         window.netflixGridRenderLimit = 84;
         if (typeof showToast === 'function') {
             showToast(window.netflixGroupCollections ? '📚 Agrupación de Sagas activada' : '🎬 Modo Películas individuales', 'info');
@@ -591,16 +792,33 @@ function setupNetflixRootFilters(categoriesArray, genresArray) {
         const menu = root.querySelector(`[data-${type}-menu]`);
         const chev = root.querySelector(`[data-${type}-chevron]`);
         const isHidden = menu ? menu.classList.contains('hidden') : true;
-        ['category', 'genre', 'advfilters', 'decade', 'duration', 'tech', 'sort'].forEach(t => window.hideDropdownByType(t));
+        ['category', 'genre', 'advfilters', 'discover', 'country', 'decade', 'duration', 'tech', 'sort'].forEach(t => window.hideDropdownByType(t));
         if (menu && isHidden) {
+            menu.style.position = '';
+            menu.style.top = '';
             menu.style.left = '';
             menu.style.right = '';
+            menu.style.zIndex = '';
             menu.classList.remove('hidden');
-            const rect = menu.getBoundingClientRect();
             const vw = window.innerWidth || 360;
-            if (rect.right > vw - 10) {
-                const shift = Math.min(rect.left - 8, rect.right - (vw - 10));
-                if (shift > 0) menu.style.left = `-${Math.round(shift)}px`;
+            const rootRect = root.getBoundingClientRect();
+            if (vw < 768) {
+                menu.style.position = 'fixed';
+                menu.style.zIndex = '120';
+                menu.style.right = 'auto';
+                menu.style.top = `${Math.min(window.innerHeight - 180, Math.round(rootRect.bottom + 8))}px`;
+                const menuW = Math.min(vw - 24, menu.offsetWidth || 280);
+                const clampedLeft = Math.max(12, Math.min(Math.round(rootRect.left), vw - menuW - 12));
+                menu.style.left = `${clampedLeft}px`;
+            } else {
+                const rect = menu.getBoundingClientRect();
+                if (rect.left < 8) {
+                    menu.style.right = 'auto';
+                    menu.style.left = '0px';
+                } else if (rect.right > vw - 10) {
+                    const shift = Math.min(rect.left - 8, rect.right - (vw - 10));
+                    if (shift > 0) menu.style.left = `-${Math.round(shift)}px`;
+                }
             }
             if (chev) chev.style.transform = 'rotate(180deg)';
         }
@@ -612,7 +830,7 @@ function setupNetflixRootFilters(categoriesArray, genresArray) {
     if (!window.__krakenDropdownOutsideBound) {
         window.__krakenDropdownOutsideBound = true;
         document.addEventListener('click', function (e) {
-            ['category', 'genre', 'advfilters', 'decade', 'duration', 'tech', 'sort'].forEach(t => {
+            ['category', 'genre', 'advfilters', 'discover', 'country', 'decade', 'duration', 'tech', 'sort'].forEach(t => {
                 if (!e.target.closest(`[data-${t}-root]`)) window.hideDropdownByType?.(t);
             });
         });
@@ -627,7 +845,9 @@ function setupNetflixRootFilters(categoriesArray, genresArray) {
                 section.classList.remove('hidden');
                 videoUIState.recommendationsOpen = true;
                 if (btn) btn.classList.add('ring-2', 'ring-emerald-400/50');
-                setTimeout(() => { section.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 100);
+                setTimeout(() => {
+                    if (typeof window.scrollKrakenMainTo === 'function') window.scrollKrakenMainTo(section, 'smooth');
+                }, 100);
             } else {
                 section.classList.add('hidden');
                 videoUIState.recommendationsOpen = false;
@@ -697,6 +917,12 @@ window.applyVideoAdvancedFilters = function (shows) {
         }
     }
 
+    // 2b. Filtro por Cine Mix activo (Temas, Directores, Estudios, Curados o Género)
+    if (window.netflixActiveCineMix && typeof window.netflixActiveCineMix.matchFn === 'function') {
+        const mixMatchFn = window.netflixActiveCineMix.matchFn;
+        result = result.filter(show => _matchShowOrCollection(show, (src, parent) => mixMatchFn(src, parent)));
+    }
+
     // 3. Filtro por Década
     if (window.netflixActiveDecade && window.netflixActiveDecade !== 'Todas') {
         const dec = window.netflixActiveDecade;
@@ -725,6 +951,15 @@ window.applyVideoAdvancedFilters = function (shows) {
         }));
     }
 
+    // 4b. Filtro por País (estilo MUBI — botón mundito junto a ¿Qué veo?)
+    if (window.netflixActiveCountry && window.netflixActiveCountry !== 'Todos') {
+        const targetC = String(window.netflixActiveCountry).trim().toUpperCase();
+        result = result.filter(show => _matchShowOrCollection(show, (src) => {
+            const codes = String(src.tmdb_country || '').split(',').map(c => c.trim().toUpperCase()).filter(Boolean);
+            return codes.includes(targetC);
+        }));
+    }
+
     // 5. Filtro Rápido / Calidad / Estado
     if (window.netflixActiveTech && window.netflixActiveTech !== 'Todos') {
         const tech = window.netflixActiveTech;
@@ -750,6 +985,13 @@ window.applyVideoAdvancedFilters = function (shows) {
                 const vote = Number(src.tmdb_vote_average || 0);
                 const fav = Number(src.rating || 0) === 1;
                 return vote >= 7.5 || fav;
+            }
+            if (tech === 'erotic') {
+                if (src.is_adult) return true;
+                const cert = String(src.tmdb_rating || '').trim().toLowerCase();
+                if (['nc-17', 'x', '18', '18+', 'd'].includes(cert)) return true;
+                const blob = normalizeText(`${src.tmdb_keywords || ''} ${src.tmdb_overview || ''} ${src.genre || ''}`);
+                return ['erotic', 'eroticism', 'erotic thriller', 'softcore', 'sexploitation', 'erotica', 'unsimulated sex', 'pink film', 'bdsm', 'voyeurism', 'sensual', 'erotico', 'erotica', 'erotismo', 'pornography'].some(k => blob.includes(k));
             }
             return true;
         }));
@@ -795,136 +1037,390 @@ window.applyVideoAdvancedFilters = function (shows) {
     return result;
 };
 
-function appendNetflixRecommendationsSection(container, uniqueShows) {
-    /**
-     * `createRecommendationsRow(title, items, rowId)`
-     * Construye el HTML de la fila de recomendaciones destacadas de video.
-     */
-    function createRecommendationsRow(title, items, rowId) {
-        if (items.length < 2) return '';
-        const encodedGenre = encodeURIComponent(title.replace(/^Explora\s+/i, '')).replace(/'/g, '%27');
-        const cardsHtml = items.slice(0, 20).map(item => `
-            <div class="flex-none w-[140px] md:w-[170px] lg:w-[190px] xl:w-[200px]">
-                ${createCard(item)}
-            </div>
-        `).join('');
+window._cineMixStore = window._cineMixStore || {};
 
-        const scrollLeft = `scrollRowLeft('${rowId}')`;
-        const scrollRight = `scrollRowRight('${rowId}')`;
+window.clearActiveCineMix = function () {
+    window.netflixActiveCineMix = null;
+    window.netflixActiveSubtheme = 'Todos';
+    window.netflixGridRenderLimit = 84;
+    if (typeof renderLib === 'function') renderLib();
+};
 
-        return `
-            <div class="mb-8 relative group/row">
-                <h3 class="text-sm font-bold text-white mb-3 px-2 md:px-0 flex items-center gap-2">
-                    <i class="fa-solid fa-film text-emerald-500"></i>
-                    ${escapeHtml(title)}
-                    <span class="text-[10px] text-zinc-500 font-normal">(${items.length})</span>
-                    <button onclick="openVideoGenreFromRail('${encodedGenre}')" class="ml-auto text-[10px] font-semibold text-emerald-400 hover:text-white transition">Ver todo <i class="fa-solid fa-chevron-right ml-1"></i></button>
-                </h3>
-                <div class="relative">
-                    <button onclick="${scrollLeft}"
-                        class="hidden md:flex absolute left-0 top-1/2 -translate-y-1/2 z-20 w-10 h-20 items-center justify-center
-                        bg-black/60 hover:bg-black/80 text-white rounded-r-xl opacity-0 group-hover/row:opacity-100 transition-opacity">
-                        <i class="fa-solid fa-chevron-left text-2xl"></i>
-                    </button>
+window.selectCineMix = function (mixId) {
+    const mix = window._cineMixStore && window._cineMixStore[mixId];
+    if (!mix) return;
+    if (mix.subthemeId && window.netflixGenreFilter) {
+        window.netflixActiveCineMix = null;
+        window.netflixActiveSubtheme = (window.netflixActiveSubtheme === mix.subthemeId) ? 'Todos' : mix.subthemeId;
+    } else {
+        const already = window.netflixActiveCineMix && window.netflixActiveCineMix.id === mix.id;
+        window.netflixActiveCineMix = already ? null : mix;
+    }
+    window.netflixGridRenderLimit = 84;
+    if (typeof renderLib === 'function') renderLib();
+};
 
-                    <div id="${rowId}" class="flex gap-3 overflow-x-auto no-scrollbar pb-2 px-2 md:px-0 scroll-smooth"
-                        style="-webkit-overflow-scrolling: touch; scrollbar-width: none; -ms-overflow-style: none;">
-                        ${cardsHtml}
-                    </div>
+window.rotateCineMixes = function () {
+    window.netflixCineMixSeed = Number(window.netflixCineMixSeed || 0) + 1;
+    if (typeof renderLib === 'function') renderLib();
+};
 
-                    <button onclick="${scrollRight}"
-                        class="hidden md:flex absolute right-0 top-1/2 -translate-y-1/2 z-20 w-10 h-20 items-center justify-center
-                        bg-black/60 hover:bg-black/80 text-white rounded-l-xl opacity-0 group-hover/row:opacity-100 transition-opacity">
-                        <i class="fa-solid fa-chevron-right text-2xl"></i>
-                    </button>
-                </div>
-            </div>
-        `;
+window.playCineMixMarathon = function (mixId) {
+    const mix = window._cineMixStore && window._cineMixStore[mixId];
+    if (!mix || !Array.isArray(mix.items) || mix.items.length === 0) return;
+    const queue = [];
+    mix.items.forEach(item => {
+        if (item.type === 'folder' && item.folder_type !== 'movie') {
+            const fp = (item.path || '').replace(/\\/g, '/').replace(/\/$/, '');
+            const eps = (libData.files || []).filter(f => f.type === 'video' && (f.path || '').replace(/\\/g, '/').startsWith(fp + '/'));
+            if (eps.length > 0) queue.push(eps[0]);
+        } else {
+            const f = item.sample || item;
+            if (f && f.path) queue.push(f);
+        }
+    });
+    if (queue.length === 0) return;
+    for (let i = queue.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [queue[i], queue[j]] = [queue[j], queue[i]];
+    }
+    playerQueue = queue.slice(0, 30);
+    currentTrackIndex = 0;
+    if (typeof showToast === 'function') showToast(`🎬 Maratón ${mix.label}: ${playerQueue.length} títulos`, 'success');
+    if (typeof playVideoMode === 'function') playVideoMode(playerQueue[0]);
+};
+
+function _getShowNormSearchBlob(src, parent) {
+    if (typeof src._cineNormBlob === 'string') return src._cineNormBlob;
+    const blob = normalizeText(
+        `${src.tmdb_keywords || ''} ${src.tmdb_title || src.title || parent?.name || ''} ${src.tmdb_overview || ''} ${src.genre || ''}`
+    );
+    src._cineNormBlob = blob;
+    return blob;
+}
+
+function _pickCineMixArt(items) {
+    const normFn = (typeof window.normalizeMediaImageUrl === 'function') ? window.normalizeMediaImageUrl : null;
+    for (let i = 0; i < items.length; i++) {
+        const s = items[i].sample || items[i];
+        const raw = s.tmdb_poster || s.tmdb_backdrop || '';
+        if (raw) {
+            return normFn ? normFn(raw, s.tmdb_poster ? 'w500' : 'w780') : raw;
+        }
+    }
+    return '';
+}
+
+window.appendVideoSmartMixesRow = function (container, uniqueShows) {
+    if (!container || !Array.isArray(uniqueShows) || uniqueShows.length === 0) return;
+
+    const activeGenre = window.netflixGenreFilter || null;
+    const normFn = (typeof window.normalizeMediaImageUrl === 'function') ? window.normalizeMediaImageUrl : null;
+    const minCount = uniqueShows.length < 18 ? 2 : 3;
+    window._cineMixStore = {};
+
+    let selectedMixes = [];
+
+    if (activeGenre) {
+        const targetG = normalizeText(activeGenre);
+        const genreShows = uniqueShows.filter(show => _matchShowOrCollection(show, (src) => {
+            const gs = (show.genre || src.genre || '').split(',').map(x => normalizeText(x.trim()));
+            return gs.includes(targetG);
+        }));
+        const subMin = genreShows.length < 10 ? 1 : 2;
+        const subList = getSubthemesForGenre(activeGenre) || [];
+
+        subList.forEach(sub => {
+            const normTerms = sub.terms.map(t => normalizeText(t)).filter(Boolean);
+            const matchFn = (src, parent) => {
+                const blob = _getShowNormSearchBlob(src, parent);
+                return normTerms.some(nt => blob.includes(nt));
+            };
+            const matched = genreShows.filter(sh => _matchShowOrCollection(sh, matchFn));
+            if (matched.length >= subMin) {
+                selectedMixes.push({
+                    id: `sub:${sub.id}`,
+                    subthemeId: sub.id,
+                    label: sub.label.replace(/^[^\w\s]+\s*/, ''),
+                    fullLabel: sub.label,
+                    icon: 'fa-sparkles',
+                    gradient: 'from-cyan-700/35 to-black',
+                    border: 'border-cyan-500/40',
+                    items: matched,
+                    matchFn
+                });
+            }
+        });
+
+        // Directores destacados dentro del género activo
+        const dirCounts = new Map();
+        genreShows.forEach(sh => {
+            const s = sh.sample || sh;
+            (s.tmdb_director || '').split(',').map(d => d.trim()).filter(Boolean).forEach(d => {
+                if (!dirCounts.has(d)) dirCounts.set(d, []);
+                dirCounts.get(d).push(sh);
+            });
+        });
+        Array.from(dirCounts.entries())
+            .filter(([, list]) => list.length >= 2)
+            .sort((a, b) => b[1].length - a[1].length)
+            .slice(0, 3)
+            .forEach(([dir, list]) => {
+                const normDir = normalizeText(dir);
+                selectedMixes.push({
+                    id: `dir:${normDir}`,
+                    label: dir,
+                    fullLabel: `🎬 ${dir}`,
+                    icon: 'fa-clapperboard',
+                    gradient: 'from-emerald-700/30 to-black',
+                    border: 'border-emerald-500/35',
+                    items: list,
+                    matchFn: (src) => normalizeText(src.tmdb_director || '').includes(normDir)
+                });
+            });
+    } else {
+        const themePool = [];
+        const creatorPool = [];
+        const curatedPool = [];
+        const genrePool = [];
+
+        // 1. Temas / Subgéneros transversales (Vampiros, Culto, Cyberpunk, etc.)
+        CINE_THEME_CATALOG.forEach(t => {
+            const normTerms = t.terms.map(x => normalizeText(x)).filter(Boolean);
+            const matchFn = (src, parent) => {
+                const blob = _getShowNormSearchBlob(src, parent);
+                return normTerms.some(nt => blob.includes(nt));
+            };
+            const matched = uniqueShows.filter(sh => _matchShowOrCollection(sh, matchFn));
+            if (matched.length >= minCount) {
+                themePool.push({
+                    id: t.id,
+                    label: t.label,
+                    icon: t.icon,
+                    gradient: t.gradient,
+                    border: t.border,
+                    items: matched,
+                    matchFn
+                });
+            }
+        });
+
+        // 2. Directores y Estudios reales en tu colección
+        const dirMap = new Map();
+        const studioMap = new Map();
+        uniqueShows.forEach(sh => {
+            const s = sh.sample || sh;
+            (s.tmdb_director || '').split(',').map(x => x.trim()).filter(Boolean).forEach(d => {
+                if (!dirMap.has(d)) dirMap.set(d, []);
+                dirMap.get(d).push(sh);
+            });
+            (s.tmdb_studio || '').split(',').map(x => x.trim()).filter(x => x.length >= 2).slice(0, 1).forEach(st => {
+                if (!studioMap.has(st)) studioMap.set(st, []);
+                studioMap.get(st).push(sh);
+            });
+        });
+        Array.from(dirMap.entries())
+            .filter(([, list]) => list.length >= minCount)
+            .sort((a, b) => b[1].length - a[1].length)
+            .slice(0, 8)
+            .forEach(([dir, list]) => {
+                const normDir = normalizeText(dir);
+                creatorPool.push({
+                    id: `dir:${normDir}`,
+                    label: `Cine de ${dir}`,
+                    icon: 'fa-clapperboard',
+                    gradient: 'from-emerald-700/30 to-black',
+                    border: 'border-emerald-500/35',
+                    items: list,
+                    matchFn: (src) => normalizeText(src.tmdb_director || '').includes(normDir)
+                });
+            });
+        Array.from(studioMap.entries())
+            .filter(([, list]) => list.length >= minCount)
+            .sort((a, b) => b[1].length - a[1].length)
+            .slice(0, 5)
+            .forEach(([st, list]) => {
+                const normSt = normalizeText(st);
+                creatorPool.push({
+                    id: `studio:${normSt}`,
+                    label: `Sello ${st}`,
+                    icon: 'fa-building',
+                    gradient: 'from-amber-700/30 to-black',
+                    border: 'border-amber-500/35',
+                    items: list,
+                    matchFn: (src) => normalizeText(src.tmdb_studio || '').includes(normSt)
+                });
+            });
+
+        // 3. Curados por estado/tiempo
+        const gemFn = (src) => Number(src.tmdb_vote_average || 0) >= 7.5 && Number(src.progress_seconds || 0) === 0 && !src.is_finished;
+        const gemItems = uniqueShows.filter(sh => _matchShowOrCollection(sh, gemFn));
+        if (gemItems.length >= minCount) {
+            curatedPool.push({ id: 'cur:gems', label: 'Joyas Sin Ver (7.5+)', icon: 'fa-gem', gradient: 'from-amber-600/35 to-black', border: 'border-amber-400/40', items: gemItems, matchFn: gemFn });
+        }
+        const shortFn = (src) => { const sec = Number(src.duration_sec || 0); return sec > 0 && sec < 5880; };
+        const shortItems = uniqueShows.filter(sh => _matchShowOrCollection(sh, shortFn));
+        if (shortItems.length >= minCount) {
+            curatedPool.push({ id: 'cur:short', label: 'Cortas (< 98 min)', icon: 'fa-bolt', gradient: 'from-cyan-600/30 to-black', border: 'border-cyan-400/40', items: shortItems, matchFn: shortFn });
+        }
+        const retroFn = (src) => { const y = parseInt(src.tmdb_year || 0, 10); return y >= 1980 && y <= 1999; };
+        const retroItems = uniqueShows.filter(sh => _matchShowOrCollection(sh, retroFn));
+        if (retroItems.length >= minCount) {
+            curatedPool.push({ id: 'cur:retro', label: 'Clásicos 80s–90s', icon: 'fa-film', gradient: 'from-purple-600/30 to-black', border: 'border-purple-400/40', items: retroItems, matchFn: retroFn });
+        }
+
+        // 4. Mixes por Género (conservando variedad por género)
+        const gMap = new Map();
+        uniqueShows.forEach(sh => {
+            const s = sh.sample || sh;
+            (showGenres(sh, s)).forEach(g => {
+                if (!gMap.has(g)) gMap.set(g, []);
+                gMap.get(g).push(sh);
+            });
+        });
+        function showGenres(sh, s) {
+            return (sh.genre || s.genre || '').split(',').map(x => x.trim()).filter(Boolean);
+        }
+        Array.from(gMap.entries())
+            .filter(([, list]) => list.length >= minCount)
+            .sort((a, b) => b[1].length - a[1].length)
+            .slice(0, 10)
+            .forEach(([g, list]) => {
+                const normG = normalizeText(g);
+                genrePool.push({
+                    id: `genre:${normG}`,
+                    label: `Mix ${g}`,
+                    icon: 'fa-masks-theater',
+                    gradient: 'from-indigo-700/30 to-black',
+                    border: 'border-indigo-500/35',
+                    items: list,
+                    matchFn: (src, parent) => ((parent?.genre || src.genre || '').split(',').map(x => normalizeText(x.trim()))).includes(normG)
+                });
+            });
+
+        // Shuffle determinista con semilla diaria + giro manual (🎲)
+        const today = new Date();
+        const dayKey = `${today.getFullYear()}-${today.getMonth() + 1}-${today.getDate()}`;
+        const seedStr = `${dayKey}|${window.netflixActiveCategory || 'Todo'}|${window.netflixCineMixSeed || 0}`;
+        let seed = Array.from(seedStr).reduce((acc, ch) => ((acc * 31) + ch.charCodeAt(0)) >>> 0, 2166136261);
+        const seededPick = (arr) => {
+            const cp = [...arr];
+            for (let i = cp.length - 1; i > 0; i--) {
+                seed = (seed * 1664525 + 1013904223) >>> 0;
+                const j = seed % (i + 1);
+                [cp[i], cp[j]] = [cp[j], cp[i]];
+            }
+            return cp;
+        };
+
+        selectedMixes = [
+            ...seededPick(themePool).slice(0, 4),
+            ...seededPick(creatorPool).slice(0, 2),
+            ...seededPick(curatedPool).slice(0, 1),
+            ...seededPick(genrePool).slice(0, 2),
+        ];
+
+        // Rellenar hasta 8 si algún pool quedó corto
+        const usedIds = new Set(selectedMixes.map(m => m.id));
+        const remainder = seededPick([...themePool, ...creatorPool, ...curatedPool, ...genrePool]).filter(m => !usedIds.has(m.id));
+        while (selectedMixes.length < 8 && remainder.length > 0) {
+            selectedMixes.push(remainder.shift());
+        }
+        // Mantener el mix activo visible si el usuario lo seleccionó
+        if (window.netflixActiveCineMix && !selectedMixes.some(m => m.id === window.netflixActiveCineMix.id)) {
+            selectedMixes.unshift(window.netflixActiveCineMix);
+        }
     }
 
-    /**
-     * `scrollRowLeft(rowId)`
-     * Desplaza un carrusel de video hacia la izquierda.
-     */
-    window.scrollRowLeft = function (rowId) {
-        const row = document.getElementById(rowId);
-        if (row) row.scrollBy({ left: -400, behavior: 'smooth' });
-    };
+    if (selectedMixes.length === 0) return;
 
-    /**
-     * `scrollRowRight(rowId)`
-     * Desplaza un carrusel de video hacia la derecha.
-     */
-    window.scrollRowRight = function (rowId) {
-        const row = document.getElementById(rowId);
-        if (row) row.scrollBy({ left: 400, behavior: 'smooth' });
-    };
+    selectedMixes.forEach(m => { window._cineMixStore[m.id] = m; });
 
-    /**
-     * `openVideoGenreFromRail(encodedGenre)`
-     * Filtra el catálogo de video al hacer clic en un género desde un carrusel.
-     */
-    window.openVideoGenreFromRail = function (encodedGenre) {
-        window.netflixGenreFilter = decodeURIComponent(encodedGenre || '');
-        window.netflixGridRenderLimit = 84;
-        videoUIState.recommendationsOpen = false;
-        renderLib();
-        setTimeout(() => document.getElementById('netflix-catalog-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
-    };
+    const activeMixId = window.netflixActiveCineMix ? window.netflixActiveCineMix.id : '';
+    const activeSubId = window.netflixActiveSubtheme && window.netflixActiveSubtheme !== 'Todos' ? `sub:${window.netflixActiveSubtheme}` : '';
 
-    const genreGroups = {};
-    uniqueShows.forEach(show => {
-        const src = show.sample ? show.sample : show;
-        const genres = (src.genre || '').split(',').map(s => s.trim()).filter(Boolean);
-        genres.forEach(g => {
-            if (!genreGroups[g]) genreGroups[g] = [];
-            genreGroups[g].push(show);
-        });
-    });
-
-    const eligibleGenres = Object.keys(genreGroups)
-        .filter(g => genreGroups[g].length >= 3)
-        .sort((a, b) => genreGroups[b].length - genreGroups[a].length || a.localeCompare(b));
-
-    // Keep today's recommendations stable across re-renders, then rotate them tomorrow.
-    const today = new Date();
-    const dayKey = `${today.getFullYear()}-${today.getMonth() + 1}-${today.getDate()}`;
-    const seedText = `${dayKey}|${window.netflixActiveCategory || 'Todo'}`;
-    let seed = Array.from(seedText).reduce((value, char) => ((value * 31) + char.charCodeAt(0)) >>> 0, 2166136261);
-    const seededShuffle = (items) => {
-        const shuffled = [...items];
-        for (let i = shuffled.length - 1; i > 0; i--) {
-            seed = (seed * 1664525 + 1013904223) >>> 0;
-            const j = seed % (i + 1);
-            [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-        }
-        return shuffled;
-    };
-    const selectedGenres = seededShuffle(eligibleGenres.slice(0, 10)).slice(0, 4);
-
-    let recommendationsHtml = '';
-    let rowIndex = 0;
-    selectedGenres.forEach(genre => {
-        const items = genreGroups[genre];
-        recommendationsHtml += createRecommendationsRow(`Explora ${genre}`, seededShuffle(items), 'rec-row-' + rowIndex);
-        rowIndex++;
-    });
-
-    if (recommendationsHtml) {
-        container.innerHTML += `
-            <div id="recommendations-section" class="${videoUIState.recommendationsOpen ? '' : 'hidden'} mt-2 pt-5 border-t border-white/10">
-                <div class="px-2 md:px-0 mb-6">
-                    <h2 class="text-lg font-bold text-white flex items-center gap-2">
-                        <i class="fa-solid fa-wand-magic-sparkles text-emerald-500"></i>
-                        Descubre hoy
-                    </h2>
-                    <p class="text-xs text-zinc-500 mt-1">Una selección diaria de tu biblioteca. El catálogo completo está abajo.</p>
-                </div>
-                ${recommendationsHtml}
+    const cardsHtml = selectedMixes.map(mix => {
+        const isActive = (mix.id === activeMixId) || (mix.id === activeSubId);
+        const artUrl = _pickCineMixArt(mix.items) || (normFn ? '' : '');
+        const subKind = mix.subthemeId ? 'Subgénero' : (String(mix.id || '').startsWith('dir:') ? 'Director' : (String(mix.id || '').startsWith('studio:') ? 'Estudio' : 'Cine Mix'));
+        return `
+            <div class="relative shrink-0 w-28 sm:w-40 md:w-44 h-40 sm:h-56 md:h-60 rounded-xl overflow-hidden border transition-all duration-200 group bg-zinc-950 ${isActive ? 'border-emerald-400 ring-2 ring-emerald-400/50 scale-[1.02]' : `${mix.border || 'border-white/15'} hover:border-white/40`}">
+                ${artUrl ? `<img src="${artUrl}" loading="lazy" class="absolute inset-0 w-full h-full object-cover opacity-80 group-hover:opacity-95 group-hover:scale-105 transition duration-500 pointer-events-none" onerror="this.style.display='none'">` : ''}
+                <div class="absolute inset-0 bg-gradient-to-br ${mix.gradient || 'from-zinc-900/40 to-black'} opacity-55"></div>
+                <div class="absolute inset-0 bg-gradient-to-t from-black via-black/45 to-black/15"></div>
+                <button type="button" onclick="selectCineMix(this.dataset.mixId)" data-mix-id="${escapeHtml(mix.id)}"
+                    class="relative z-10 w-full h-full p-2.5 sm:p-3 flex flex-col justify-between text-left tv-focusable">
+                    <div class="flex items-center justify-between gap-2 w-full">
+                        <span class="w-7 h-7 rounded-lg bg-black/65 backdrop-blur border border-white/15 flex items-center justify-center text-emerald-300 text-xs shadow">
+                            <i class="fa-solid ${mix.icon || 'fa-film'}"></i>
+                        </span>
+                        <span class="text-[10px] font-black px-2 py-0.5 rounded-md bg-black/75 text-zinc-200 border border-white/15">${mix.items.length}</span>
+                    </div>
+                    <div class="pr-8">
+                        <div class="text-[9px] font-bold uppercase tracking-wider text-emerald-300/90 mb-0.5">${escapeHtml(subKind)}</div>
+                        <div class="text-xs sm:text-sm font-black text-white leading-tight line-clamp-2 drop-shadow">${escapeHtml(mix.fullLabel || mix.label)}</div>
+                    </div>
+                </button>
+                <button type="button" onclick="event.stopPropagation(); playCineMixMarathon(this.dataset.mixId)" data-mix-id="${escapeHtml(mix.id)}"
+                    title="Maratón de este mix" aria-label="Reproducir maratón ${escapeHtml(mix.label)}"
+                    class="absolute right-2.5 bottom-2.5 z-20 w-8 h-8 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black flex items-center justify-center shadow-lg opacity-95 md:opacity-0 md:group-hover:opacity-100 transition tv-focusable">
+                    <i class="fa-solid fa-play text-[11px] ml-0.5"></i>
+                </button>
             </div>
         `;
+    }).join('');
+
+    const sectionTitle = activeGenre
+        ? `<i class="fa-solid fa-sliders text-cyan-400"></i> Subgéneros en ${escapeHtml(activeGenre)}`
+        : `<i class="fa-solid fa-wand-magic-sparkles text-emerald-400"></i> Cine Mixes`;
+
+    const actionRightHtml = activeGenre
+        ? ((activeSubId || activeMixId)
+            ? `<button onclick="clearActiveCineMix()" class="text-[11px] font-bold px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-white transition tv-focusable">✕ Ver todo ${escapeHtml(activeGenre)}</button>`
+            : '')
+        : `<div class="flex items-center gap-2">
+               ${activeMixId ? `<button onclick="clearActiveCineMix()" class="text-[11px] font-bold px-3 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/30 transition tv-focusable">✕ Quitar mix</button>` : ''}
+               <button onclick="rotateCineMixes()" class="text-[11px] font-bold px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-zinc-200 border border-white/15 transition flex items-center gap-1.5 tv-focusable">
+                   <i class="fa-solid fa-dice text-amber-300"></i><span>Otros Mixes</span>
+               </button>
+               <button onclick="if(typeof openVideoSynapseModal==='function') openVideoSynapseModal();" class="hidden sm:inline-flex text-[11px] font-bold px-3 py-1.5 rounded-lg bg-violet-600/30 hover:bg-violet-600/50 text-violet-200 border border-violet-400/40 transition items-center gap-1.5 tv-focusable">
+                   <i class="fa-solid fa-brain text-violet-300"></i><span>Sinapsis</span>
+               </button>
+           </div>`;
+
+    container.innerHTML += `
+        <section id="krk-cine-mixes-section" class="w-full mb-0 md:mb-2">
+            <div class="flex items-center justify-between gap-2 mb-2 px-1 md:px-0">
+                <h2 class="text-white text-sm md:text-base font-black tracking-tight flex items-center gap-2">${sectionTitle}</h2>
+                ${actionRightHtml}
+            </div>
+            <div class="flex gap-2 md:gap-3 overflow-x-auto no-scrollbar pb-1 px-1 md:px-0">
+                ${cardsHtml}
+            </div>
+        </section>
+    `;
+};
+
+function appendNetflixRecommendationsSection(container, uniqueShows) {
+    if (typeof window.appendVideoSmartMixesRow === 'function') {
+        window.appendVideoSmartMixesRow(container, uniqueShows);
     }
 }
+
+window.scrollRowLeft = function (rowId) {
+    const row = document.getElementById(rowId);
+    if (row) row.scrollBy({ left: -400, behavior: 'smooth' });
+};
+window.scrollRowRight = function (rowId) {
+    const row = document.getElementById(rowId);
+    if (row) row.scrollBy({ left: 400, behavior: 'smooth' });
+};
+window.openVideoGenreFromRail = function (encodedGenre) {
+    window.netflixGenreFilter = decodeURIComponent(encodedGenre || '');
+    window.netflixActiveCineMix = null;
+    window.netflixGridRenderLimit = 84;
+    renderLib();
+};
 
 /**
  * `appendNetflixHero(container, heroItem)`
@@ -932,25 +1428,34 @@ function appendNetflixRecommendationsSection(container, uniqueShows) {
  */
 function appendNetflixHero(container, heroItem) {
     const heroSource = heroItem.sample ? heroItem.sample : heroItem;
-    const heroHorizontal = heroSource.tmdb_backdrop
-        ? (heroSource.tmdb_backdrop.startsWith('http') ? heroSource.tmdb_backdrop : `https://image.tmdb.org/t/p/w1280${heroSource.tmdb_backdrop}`)
-        : '';
-    const heroCover = heroHorizontal || (heroSource.tmdb_poster
-        ? `/caratula/${encodeURIComponent(heroSource.tmdb_poster)}`
-        : `/caratula/${(heroSource._normalizedPath || heroSource.path || '').split('/').map(p => encodeURIComponent(p)).join('/')}`);
+    const normUrl = (typeof window.normalizeMediaImageUrl === 'function') ? window.normalizeMediaImageUrl : null;
+    const rawHeroBd = heroSource.tmdb_backdrop || heroItem.tmdb_backdrop || '';
+    const rawHeroPoster = heroSource.tmdb_poster || heroItem.tmdb_poster || '';
+    const heroHorizontal = normUrl
+        ? normUrl(rawHeroBd, 'w1280')
+        : (rawHeroBd ? (rawHeroBd.startsWith('http') ? rawHeroBd : (rawHeroBd.startsWith('/') ? `https://image.tmdb.org/t/p/w1280${rawHeroBd}` : `/caratula/${encodeURIComponent(rawHeroBd)}`)) : '');
+    const heroPosterFallback = normUrl
+        ? normUrl(rawHeroPoster, 'w500')
+        : (rawHeroPoster ? `/caratula/${encodeURIComponent(rawHeroPoster)}` : '');
+    const heroCover = heroHorizontal || heroPosterFallback || `/caratula/${(heroSource._normalizedPath || heroSource.path || '').replace(/\\/g, '/').split('/').map(p => encodeURIComponent(p)).join('/')}`;
     const isHeroMovie = heroItem.folder_type === 'movie';
+    const rawCat = String(window.netflixActiveCategory || '').trim();
+    const lowCat = rawCat.toLowerCase();
+    const eyebrowText = (!rawCat || lowCat === 'todo' || lowCat === 'peliculas' || lowCat === 'películas' || lowCat === 'series')
+        ? (isHeroMovie ? 'PELÍCULA DESTACADA' : 'SERIE DESTACADA')
+        : `${rawCat} · ${isHeroMovie ? 'PELÍCULA' : 'SERIE'}`;
     const heroClickAction = isHeroMovie
         ? `playNow(this.dataset.path)`
         : (heroItem.type === 'folder' ? `openFolderPath(this.dataset.path)` : `playNow(this.dataset.path)`);
 
     const heroPlaceholderId = 'hero-placeholder-' + Date.now();
-    container.innerHTML += `<div id="${heroPlaceholderId}" data-path="${escapeHtml(heroItem.path)}" class="relative w-full h-[16vh] min-h-[140px] md:h-[22vh] md:min-h-[180px] rounded-2xl md:rounded-3xl overflow-hidden shadow-2xl group border border-white/5 flex-shrink-0 mb-4 cursor-pointer transition-all duration-500" onclick="${heroClickAction}">
-        <img src="${heroCover}" class="absolute inset-0 w-full h-full object-cover object-[center_18%] opacity-60 group-hover:opacity-75 group-hover:scale-105 transition duration-1000" onerror="this.style.display='none'">
-        <div class="absolute inset-0 bg-gradient-to-t from-[#0a0a0a] via-[#0a0a0a]/60 to-transparent"></div>
-        <div class="absolute inset-0 bg-gradient-to-r from-[#0a0a0a]/90 via-[#0a0a0a]/40 to-transparent"></div>
-        <div class="absolute bottom-0 left-0 p-6 md:p-12 z-10">
-            <div class="flex items-center gap-2 mb-2"><div class="w-1 h-3 bg-emerald-500 rounded"></div><div class="text-[10px] md:text-xs font-black text-white tracking-[0.2em] uppercase">${window.netflixActiveCategory} ${isHeroMovie ? 'PEL\u00cdCULA' : 'DESTACADO'}</div></div>
-            <h2 class="text-3xl md:text-5xl lg:text-6xl font-black text-white leading-[1.1] drop-shadow-xl mb-3 line-clamp-2">${heroItem.name || heroItem.title}</h2>
+    container.innerHTML += `<div id="${heroPlaceholderId}" data-path="${escapeHtml(heroItem.path)}" class="relative w-full rounded-2xl md:rounded-3xl overflow-hidden shadow-2xl group border border-white/10 flex-shrink-0 mb-2 cursor-pointer transition-all duration-500 bg-[#09090b]" onclick="${heroClickAction}">
+        <img src="${heroCover}" class="absolute inset-0 w-full h-full object-cover object-[center_18%] opacity-55 group-hover:opacity-70 group-hover:scale-105 transition duration-1000" onerror="this.style.display='none'">
+        <div class="absolute inset-0 bg-gradient-to-t from-[#09090b] via-[#09090b]/75 to-black/15"></div>
+        <div class="absolute inset-0 bg-gradient-to-r from-[#09090b]/95 via-[#09090b]/55 to-transparent"></div>
+        <div class="relative z-10 pt-20 sm:pt-28 md:pt-32 px-4 pb-5 sm:px-6 sm:pb-6 md:px-9 md:pb-8 w-full lg:w-3/4 flex flex-col justify-end">
+            <div class="flex items-center gap-2 mb-1.5"><div class="w-1 h-3 bg-emerald-500 rounded"></div><div class="text-[10px] md:text-xs font-black text-emerald-300/90 tracking-[0.18em] uppercase">${escapeHtml(eyebrowText)}</div></div>
+            <h2 class="text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-black text-white leading-[1.08] drop-shadow-xl mb-2 line-clamp-2">${escapeHtml(heroItem.name || heroItem.title || '')}</h2>
         </div>
     </div>`;
 
@@ -999,11 +1504,14 @@ window.appendPersonHeroBanner = function (container, showsToDisplay, uniqueShows
 
     const bestShow = sorted[0] || uniqueShows[0];
     const bestSrc = bestShow ? (bestShow.sample || bestShow) : {};
-    const backdropUrl = bestSrc.tmdb_backdrop
-        ? (bestSrc.tmdb_backdrop.startsWith('http') ? bestSrc.tmdb_backdrop : `https://image.tmdb.org/t/p/w1280${bestSrc.tmdb_backdrop}`)
-        : (bestSrc.tmdb_poster
-            ? (bestSrc.tmdb_poster.startsWith('http') || bestSrc.tmdb_poster.startsWith('/caratula/') ? bestSrc.tmdb_poster : `/caratula/${encodeURIComponent(bestSrc.tmdb_poster)}`)
-            : '');
+    const normUrl = (typeof window.normalizeMediaImageUrl === 'function') ? window.normalizeMediaImageUrl : null;
+    const backdropUrl = normUrl
+        ? (normUrl(bestSrc.tmdb_backdrop, 'w1280') || normUrl(bestSrc.tmdb_poster, 'w500'))
+        : (bestSrc.tmdb_backdrop
+            ? (bestSrc.tmdb_backdrop.startsWith('http') ? bestSrc.tmdb_backdrop : (bestSrc.tmdb_backdrop.startsWith('/') ? `https://image.tmdb.org/t/p/w1280${bestSrc.tmdb_backdrop}` : `/caratula/${encodeURIComponent(bestSrc.tmdb_backdrop)}`))
+            : (bestSrc.tmdb_poster
+                ? (bestSrc.tmdb_poster.startsWith('http') || bestSrc.tmdb_poster.startsWith('/caratula/') ? bestSrc.tmdb_poster : `/caratula/${encodeURIComponent(bestSrc.tmdb_poster)}`)
+                : ''));
 
     // Estadísticas de su filmografía en la biblioteca
     const genresFreq = {};
@@ -1042,9 +1550,10 @@ window.appendPersonHeroBanner = function (container, showsToDisplay, uniqueShows
     // Mini-posters flotantes a la derecha en pantallas grandes
     const showcasePosters = sorted.slice(0, 3).map((it, idx) => {
         const s = it.sample || it;
-        const pUrl = s.tmdb_poster
-            ? (s.tmdb_poster.startsWith('http') || s.tmdb_poster.startsWith('/caratula/') ? s.tmdb_poster : `/caratula/${encodeURIComponent(s.tmdb_poster)}`)
-            : `/caratula/${(s.path || '').split('/').map(p => encodeURIComponent(p)).join('/')}`;
+        const pUrl = (normUrl ? normUrl(s.tmdb_poster, 'w500') : '')
+            || (s.tmdb_poster
+                ? (s.tmdb_poster.startsWith('http') || s.tmdb_poster.startsWith('/caratula/') ? s.tmdb_poster : `/caratula/${encodeURIComponent(s.tmdb_poster)}`)
+                : `/caratula/${(s.path || '').replace(/\\/g, '/').split('/').map(p => encodeURIComponent(p)).join('/')}`);
         const rot = idx === 0 ? '-rotate-6 translate-y-2' : (idx === 1 ? 'rotate-0 -translate-y-1 z-10 scale-105' : 'rotate-6 translate-y-2');
         return `<div class="w-20 md:w-28 aspect-[2/3] rounded-xl overflow-hidden border border-white/20 shadow-2xl transform ${rot} transition duration-500 hover:scale-110">
             <img src="${pUrl}" class="w-full h-full object-cover" onerror="this.style.display='none'">
@@ -1209,21 +1718,52 @@ window.appendPersonRecommendationsSection = function (container, showsToDisplay)
 
 function appendNetflixGrid(container, showsToDisplay) {
     const NETFLIX_GRID_BATCH = 84;
+    window._netflixGridShows = Array.isArray(showsToDisplay) ? showsToDisplay : [];
     const currentGridLimit = Math.max(
         NETFLIX_GRID_BATCH,
         Number(window.netflixGridRenderLimit || NETFLIX_GRID_BATCH)
     );
-    const visibleShows = showsToDisplay.slice(0, currentGridLimit);
+    const visibleShows = window._netflixGridShows.slice(0, currentGridLimit);
 
     /**
      * `loadMoreNetflixGrid(step = NETFLIX_GRID_BATCH)`
-     * Incrementa el límite de elementos visibles en la cuadrícula principal de video.
+     * Incrementa el límite de elementos visibles en la cuadrícula principal de video sin reconstruir tarjetas previas.
      */
     window.loadMoreNetflixGrid = function (step = NETFLIX_GRID_BATCH) {
         const safeStep = Number(step) > 0 ? Number(step) : NETFLIX_GRID_BATCH;
         const prev = Math.max(NETFLIX_GRID_BATCH, Number(window.netflixGridRenderLimit || NETFLIX_GRID_BATCH));
-        window.netflixGridRenderLimit = prev + safeStep;
-        renderLib();
+        const nextLimit = prev + safeStep;
+        window.netflixGridRenderLimit = nextLimit;
+
+        const gridEl = document.getElementById('netflix-catalog-grid');
+        const shows = window._netflixGridShows;
+        if (!gridEl || !Array.isArray(shows)) {
+            renderLib();
+            return;
+        }
+
+        const nextSlice = shows.slice(prev, nextLimit);
+        if (nextSlice.length > 0) {
+            const nextHtml = nextSlice
+                .map(item => `<div class="w-full h-full">${createCard(item)}</div>`)
+                .join('');
+            gridEl.insertAdjacentHTML('beforeend', nextHtml);
+            if (typeof observeLazyImages === 'function') observeLazyImages(gridEl);
+        }
+
+        const wrapEl = document.getElementById('netflix-load-more-wrap');
+        if (shows.length > nextLimit) {
+            const pending = shows.length - nextLimit;
+            const btnHtml = `
+                <button onclick="loadMoreNetflixGrid(${NETFLIX_GRID_BATCH})"
+                    class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition">
+                    ➕ Cargar más (${Math.min(NETFLIX_GRID_BATCH, pending)} más)
+                </button>
+            `;
+            if (wrapEl) wrapEl.innerHTML = btnHtml;
+        } else if (wrapEl) {
+            wrapEl.remove();
+        }
     };
 
     const allCardsHtml = visibleShows
@@ -1232,14 +1772,14 @@ function appendNetflixGrid(container, showsToDisplay) {
 
     const gridSizeClass = videoZoomLevels[currentVideoZoomIndex] || videoZoomLevels[1];
     container.innerHTML += `
-        <div id="netflix-catalog-grid" class="grid ${gridSizeClass} gap-3 md:gap-4 px-1 md:px-0 pb-4">
+        <div id="netflix-catalog-grid" class="krk-video-grid grid ${gridSizeClass} gap-3 md:gap-4 px-1 md:px-0 pb-4">
             ${allCardsHtml}
         </div>
     `;
-    if (showsToDisplay.length > currentGridLimit) {
-        const pending = showsToDisplay.length - currentGridLimit;
+    if (window._netflixGridShows.length > currentGridLimit) {
+        const pending = window._netflixGridShows.length - currentGridLimit;
         container.innerHTML += `
-            <div class="w-full flex justify-center mt-2 mb-6">
+            <div id="netflix-load-more-wrap" class="w-full flex justify-center mt-2 mb-6">
                 <button onclick="loadMoreNetflixGrid(${NETFLIX_GRID_BATCH})"
                     class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition">
                     ➕ Cargar más (${Math.min(NETFLIX_GRID_BATCH, pending)} más)
@@ -1325,24 +1865,7 @@ function setupNetflixMarathon(uniqueShows) {
  * `buildNetflixPillsHtml(categoryDropdownHtml, genreDropdownHtml, recommendationsBtnHtml, marathonBtnHtml)`
  * Genera la barra de píldoras de filtrado rápido (categorías, géneros y botón de maratón).
  */
-function buildNetflixPillsHtml(categoryDropdownHtml, genreDropdownHtml, recommendationsBtnHtml, marathonBtnHtml) {
-    const rouletteBtnHtml = `
-        <button onclick="openVideoRouletteModal()" id="btn-video-roulette"
-                class="flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs md:text-sm font-bold bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white shadow-lg hover:scale-105 transition"
-                title="Ruleta interactiva: ¿Qué vemos hoy?">
-            <i class="fa-solid fa-dice text-amber-300"></i>
-            <span>Ruleta</span>
-        </button>
-    `;
-    const sizeSelectorHtml = `
-        <div class="flex items-center gap-0.5 bg-[#18181b] border border-white/10 rounded-full p-1 shrink-0" title="Tamaño de miniaturas">
-            <i class="fa-solid fa-grip text-[11px] text-emerald-400 pl-2 pr-1"></i>
-            <button onclick="changeVideoZoom(0)" class="px-2 py-0.5 rounded-full text-[11px] font-bold transition ${currentVideoZoomIndex === 0 ? 'bg-emerald-500 text-black shadow' : 'text-zinc-400 hover:text-white'}" title="Miniaturas pequeñas">S</button>
-            <button onclick="changeVideoZoom(1)" class="px-2 py-0.5 rounded-full text-[11px] font-bold transition ${currentVideoZoomIndex === 1 ? 'bg-emerald-500 text-black shadow' : 'text-zinc-400 hover:text-white'}" title="Miniaturas medianas">M</button>
-            <button onclick="changeVideoZoom(2)" class="px-2 py-0.5 rounded-full text-[11px] font-bold transition ${currentVideoZoomIndex === 2 ? 'bg-emerald-500 text-black shadow' : 'text-zinc-400 hover:text-white'}" title="Miniaturas grandes">L</button>
-        </div>
-    `;
-
+function buildNetflixPillsHtml(categoryDropdownHtml, genreDropdownHtml, _recommendationsBtnHtml, _marathonBtnHtml, uniqueShows) {
     const decades = [
         { id: 'Todas', label: 'Todas' },
         { id: '2020s', label: '2020s' },
@@ -1363,32 +1886,53 @@ function buildNetflixPillsHtml(categoryDropdownHtml, genreDropdownHtml, recommen
         { id: '4k', label: '✨ 4K UHD' },
         { id: 'es', label: '🇲🇽 Español' },
         { id: 'sin_ver', label: '🆕 Sin ver' },
-        { id: 'top_rated', label: '⭐ Top 7.5+' }
+        { id: 'top_rated', label: '⭐ Top 7.5+' },
+        { id: 'erotic', label: '🔥 Erótico / +18' }
+    ];
+    const sorts = [
+        { id: 'recent', label: '🕒 Recientes', short: 'Recientes' },
+        { id: 'rating_desc', label: '⭐ Mejor nota', short: 'Mejor nota' },
+        { id: 'year_desc', label: '📅 Más nuevas', short: 'Más nuevas' },
+        { id: 'year_asc', label: '📅 Clásicas', short: 'Clásicas' },
+        { id: 'title_asc', label: '🔤 A - Z', short: 'A - Z' },
+        { id: 'duration_asc', label: '⏱️ Más cortas', short: 'Más cortas' }
     ];
 
     const hasDecade = Boolean(window.netflixActiveDecade && window.netflixActiveDecade !== 'Todas');
     const hasDur = Boolean(window.netflixActiveDuration && window.netflixActiveDuration !== 'Todas');
     const hasTech = Boolean(window.netflixActiveTech && window.netflixActiveTech !== 'Todos');
-    const activeAdvCount = (hasDecade ? 1 : 0) + (hasDur ? 1 : 0) + (hasTech ? 1 : 0);
+    const hasSort = Boolean(window.netflixSortBy && window.netflixSortBy !== 'recent');
+    const activeAdvCount = (hasDecade ? 1 : 0) + (hasDur ? 1 : 0) + (hasTech ? 1 : 0) + (hasSort ? 1 : 0);
 
-    // Popover unificado y limpio de "Filtros" (Década, Duración, Calidad y Sagas)
+    // Botón cuadrado con icono de embudo junto al buscador ("Filtros, Orden y Vista")
     const advFiltersDropdownHtml = `
         <div class="relative shrink-0" data-advfilters-root>
-            <button onclick="toggleCustomFilterDropdown(event, 'advfilters')"
-                class="flex items-center gap-2 px-3.5 py-2 rounded-full text-xs md:text-sm font-bold transition
+            <button onclick="toggleCustomFilterDropdown(event, 'advfilters')" title="Filtros, Orden y Vista" aria-label="Filtros, Orden y Vista"
+                class="w-9 h-9 rounded-lg flex items-center justify-center border transition relative shrink-0 tv-focusable
                 ${activeAdvCount > 0
-                    ? 'bg-amber-500 text-black shadow-lg shadow-amber-500/25'
-                    : 'bg-white/10 hover:bg-white/15 text-zinc-200 border border-white/10'}">
-                <i class="fa-solid fa-sliders text-xs"></i>
-                <span>Filtros</span>
-                ${activeAdvCount > 0 ? `<span class="px-1.5 py-0.2 rounded-full bg-black/25 text-[10px] font-black">${activeAdvCount}</span>` : ''}
-                <i class="fa-solid fa-chevron-down text-[10px] transition-transform" data-advfilters-chevron></i>
+                    ? 'bg-amber-500/20 border-amber-400 text-amber-300 shadow-[0_0_10px_rgba(245,158,11,0.25)]'
+                    : 'bg-[#18181b] border-emerald-700 hover:border-emerald-500 text-emerald-400 hover:text-white'}">
+                <i class="fa-solid fa-filter text-xs"></i>
+                ${activeAdvCount > 0 ? `<span class="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-md bg-amber-500 text-black text-[9px] font-black flex items-center justify-center shadow">${activeAdvCount}</span>` : ''}
             </button>
             <div data-advfilters-menu onclick="event.stopPropagation()"
-                class="hidden absolute top-full left-0 mt-2 w-72 md:w-80 bg-[#141417]/95 backdrop-blur-xl rounded-2xl border border-white/15 shadow-2xl p-4 z-50 space-y-3.5">
+                style="background:rgba(14,16,21,0.92); backdrop-filter:blur(22px); -webkit-backdrop-filter:blur(22px);"
+                class="hidden absolute right-0 top-full mt-2 w-72 max-w-[calc(100vw-24px)] md:w-80 max-h-[75vh] overflow-y-auto custom-scroll bg-[#0e1015]/90 backdrop-blur-2xl rounded-xl border border-white/15 shadow-[0_14px_38px_rgba(0,0,0,0.82)] p-4 z-50 space-y-3.5">
                 <div class="flex items-center justify-between pb-2 border-b border-white/10">
-                    <span class="text-xs font-extrabold uppercase tracking-wider text-zinc-300">Opciones de catálogo</span>
+                    <span class="text-xs font-extrabold uppercase tracking-wider text-zinc-300">Filtros, Orden y Vista</span>
                     ${activeAdvCount > 0 ? `<button onclick="resetNetflixAdvancedFilters()" class="text-[11px] font-bold text-emerald-400 hover:text-emerald-300 transition">Limpiar (${activeAdvCount})</button>` : ''}
+                </div>
+
+                <div class="flex items-center justify-between gap-2 bg-white/[0.04] rounded-xl px-3 py-2 border border-white/5">
+                    <div>
+                        <div class="text-xs font-bold text-white flex items-center gap-1.5"><i class="fa-solid fa-grip text-emerald-400"></i>Tamaño de tarjetas</div>
+                        <div class="text-[10px] text-zinc-400">Densidad de la cuadrícula</div>
+                    </div>
+                    <div class="flex items-center gap-0.5 bg-black/50 border border-white/10 rounded-full p-0.5 shrink-0">
+                        <button onclick="changeVideoZoom(0)" class="px-2.5 py-1 rounded-full text-[11px] font-bold transition ${currentVideoZoomIndex === 0 ? 'bg-emerald-500 text-black shadow' : 'text-zinc-400 hover:text-white'}" title="Pequeñas">S</button>
+                        <button onclick="changeVideoZoom(1)" class="px-2.5 py-1 rounded-full text-[11px] font-bold transition ${currentVideoZoomIndex === 1 ? 'bg-emerald-500 text-black shadow' : 'text-zinc-400 hover:text-white'}" title="Medianas">M</button>
+                        <button onclick="changeVideoZoom(2)" class="px-2.5 py-1 rounded-full text-[11px] font-bold transition ${currentVideoZoomIndex === 2 ? 'bg-emerald-500 text-black shadow' : 'text-zinc-400 hover:text-white'}" title="Grandes">L</button>
+                    </div>
                 </div>
 
                 <div class="flex items-center justify-between bg-white/[0.04] rounded-xl px-3 py-2 border border-white/5">
@@ -1403,6 +1947,13 @@ function buildNetflixPillsHtml(categoryDropdownHtml, genreDropdownHtml, recommen
                         class="px-3 py-1 rounded-full text-[11px] font-extrabold transition ${window.netflixGroupCollections ? 'bg-amber-500 text-black shadow' : 'bg-white/10 text-zinc-400 hover:text-white'}">
                         ${window.netflixGroupCollections ? 'ACTIVO' : 'OFF'}
                     </button>
+                </div>
+
+                <div>
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1.5">Ordenar por</div>
+                    <div class="flex flex-wrap gap-1.5">
+                        ${sorts.map(s => `<button onclick="changeNetflixSort('${s.id}')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${(window.netflixSortBy || 'recent') === s.id ? 'bg-emerald-600 text-white' : 'bg-white/5 text-zinc-300 hover:bg-white/10'}">${s.label}</button>`).join('')}
+                    </div>
                 </div>
 
                 <div>
@@ -1425,122 +1976,178 @@ function buildNetflixPillsHtml(categoryDropdownHtml, genreDropdownHtml, recommen
                         ${durations.map(d => `<button onclick="changeNetflixDuration('${d.id}')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${(window.netflixActiveDuration || 'Todas') === d.id ? 'bg-blue-600 text-white' : 'bg-white/5 text-zinc-300 hover:bg-white/10'}">${d.label}</button>`).join('')}
                     </div>
                 </div>
-
-                <div class="pt-2 border-t border-white/10">
-                    <div class="text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1.5">Idioma de Títulos</div>
-                    <div class="grid grid-cols-3 gap-1.5">
-                        <button onclick="changeKrakenTitleLang('es')" class="px-2 py-1.5 rounded-lg text-[11px] font-bold transition ${(window.krakenTitleLang || 'es') === 'es' ? 'bg-emerald-500 text-black' : 'bg-white/5 text-zinc-300 hover:bg-white/10'}">🇲🇽 Español</button>
-                        <button onclick="changeKrakenTitleLang('en')" class="px-2 py-1.5 rounded-lg text-[11px] font-bold transition ${window.krakenTitleLang === 'en' ? 'bg-emerald-500 text-black' : 'bg-white/5 text-zinc-300 hover:bg-white/10'}">🇺🇸 Inglés</button>
-                        <button onclick="changeKrakenTitleLang('orig')" class="px-2 py-1.5 rounded-lg text-[11px] font-bold transition ${window.krakenTitleLang === 'orig' ? 'bg-emerald-500 text-black' : 'bg-white/5 text-zinc-300 hover:bg-white/10'}">🌐 Original</button>
-                    </div>
-                </div>
             </div>
         </div>
     `;
 
-    // Dropdown de ORDENAMIENTO
-    const sorts = [
-        { id: 'recent', label: '🕒 Recién agregadas', short: 'Recién' },
-        { id: 'rating_desc', label: '⭐ Mejor calificación', short: 'Mejor nota' },
-        { id: 'year_desc', label: '📅 Año (más recientes)', short: 'Más nuevas' },
-        { id: 'year_asc', label: '📅 Año (clásicas primero)', short: 'Clásicas' },
-        { id: 'title_asc', label: '🔤 Título (A - Z)', short: 'A - Z' },
-        { id: 'duration_asc', label: '⏱️ Duración (más cortas)', short: 'Más cortas' }
-    ];
-    const currentSortObj = sorts.find(s => s.id === (window.netflixSortBy || 'recent')) || sorts[0];
-    const sortDropdownHtml = `
-        <div class="relative shrink-0" data-sort-root>
-            <button onclick="toggleCustomFilterDropdown(event, 'sort')"
-                class="flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs md:text-sm font-bold
-                ${window.netflixSortBy && window.netflixSortBy !== 'recent' ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/25' : 'bg-white/10 hover:bg-white/15 text-zinc-200 border border-white/10'}
-                transition">
-                <i class="fa-solid fa-arrow-down-short-wide text-xs"></i>
-                <span>${currentSortObj.short}</span>
-                <i class="fa-solid fa-chevron-down text-[10px] ml-0.5 transition-transform" data-sort-chevron></i>
+    // Menú unificado de descubrimiento: Sinapsis + Ruleta + Maratón (estética cuadrada unificada)
+    const discoverDropdownHtml = `
+        <div class="relative shrink-0" data-discover-root>
+            <button onclick="toggleCustomFilterDropdown(event, 'discover')"
+                class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs md:text-sm font-bold whitespace-nowrap
+                bg-violet-600/25 hover:bg-violet-600/40 border border-violet-400/45 hover:border-violet-300 text-violet-200 hover:text-white shadow-[0_0_10px_rgba(0,0,0,0.45)] transition tv-focusable ${videoUIState.recommendationsOpen ? 'ring-2 ring-emerald-400/50' : ''}">
+                <i class="fa-solid fa-wand-magic-sparkles text-amber-300 text-xs"></i>
+                <span>¿Qué veo?</span>
+                <i class="fa-solid fa-chevron-down text-[10px] ml-0.5 transition-transform" data-discover-chevron></i>
             </button>
-            <div data-sort-menu class="hidden absolute top-full left-0 mt-2 w-52 bg-[#141417]/95 backdrop-blur-xl rounded-xl border border-white/15 shadow-2xl overflow-hidden z-50">
-                ${sorts.map(s => `<button onclick="changeNetflixSort('${s.id}')" class="w-full text-left px-3.5 py-2.5 text-xs font-bold transition ${(window.netflixSortBy || 'recent') === s.id ? 'bg-emerald-600 text-white' : 'text-zinc-300 hover:bg-white/10'}">${s.label}</button>`).join('')}
+            <div data-discover-menu onclick="event.stopPropagation()"
+                style="background:rgba(14,16,21,0.90); backdrop-filter:blur(22px); -webkit-backdrop-filter:blur(22px);"
+                class="hidden absolute top-full left-0 mt-2 w-64 max-w-[calc(100vw-24px)] bg-[#0e1015]/90 backdrop-blur-2xl rounded-xl border border-white/15 shadow-[0_14px_38px_rgba(0,0,0,0.78)] p-2 z-50 space-y-1">
+                ${!window.netflixActivePersonFilter ? `
+                <button id="recommendations-btn" onclick="window.hideDropdownByType?.('discover'); if (typeof window.openVideoSynapseModal === 'function') { window.openVideoSynapseModal(); } else { toggleRecommendations(); }"
+                    class="w-full flex items-start gap-2.5 px-3 py-2.5 rounded-lg text-left hover:bg-violet-600/20 transition tv-focusable">
+                    <i class="fa-solid fa-brain text-violet-400 mt-0.5 w-4 text-center shrink-0"></i>
+                    <div>
+                        <div class="text-xs font-bold text-white flex items-center gap-1.5">Sinapsis Kraken <span class="text-[9px] px-1.5 py-0.2 rounded-md bg-violet-500/25 text-violet-200 border border-violet-400/30">NUEVO</span></div>
+                        <div class="text-[10px] text-zinc-400">Mapa cerebral y match interactivo</div>
+                    </div>
+                </button>` : ''}
+                <button id="btn-video-roulette" onclick="window.hideDropdownByType?.('discover'); openVideoRouletteModal();"
+                    class="w-full flex items-start gap-2.5 px-3 py-2.5 rounded-lg text-left hover:bg-indigo-600/20 transition tv-focusable">
+                    <i class="fa-solid fa-dice text-amber-400 mt-0.5 w-4 text-center shrink-0"></i>
+                    <div>
+                        <div class="text-xs font-bold text-white">Ruleta</div>
+                        <div class="text-[10px] text-zinc-400">Elige un título al azar con estilo</div>
+                    </div>
+                </button>
+                <button onclick="window.hideDropdownByType?.('discover'); shuffleVideoMarathon();"
+                    class="w-full flex items-start gap-2.5 px-3 py-2.5 rounded-lg text-left hover:bg-amber-600/20 transition tv-focusable">
+                    <i class="fa-solid fa-shuffle text-orange-400 mt-0.5 w-4 text-center shrink-0"></i>
+                    <div>
+                        <div class="text-xs font-bold text-white">Maratón</div>
+                        <div class="text-[10px] text-zinc-400">Reproducción aleatoria continua</div>
+                    </div>
+                </button>
             </div>
         </div>
     `;
 
-    // Chips rápidos de filtros activos (si el usuario activó alguno en el popover)
+    // Botón cuadrado del mundito (Países estilo MUBI) junto a "¿Qué veo?"
+    const countryCounts = new Map();
+    const countrySource = Array.isArray(uniqueShows) && uniqueShows.length > 0
+        ? uniqueShows
+        : ((window.libData && Array.isArray(window.libData.files)) ? window.libData.files.filter(f => f && f.type === 'video') : []);
+    countrySource.forEach(sh => {
+        const s = (sh && sh.sample) ? sh.sample : sh;
+        if (!s || !s.tmdb_country) return;
+        String(s.tmdb_country).split(',').map(c => c.trim().toUpperCase()).filter(c => c.length === 2).forEach(code => {
+            countryCounts.set(code, (countryCounts.get(code) || 0) + 1);
+        });
+    });
+    const sortedCountries = Array.from(countryCounts.entries())
+        .sort((a, b) => b[1] - a[1]);
+    const hasCountry = Boolean(window.netflixActiveCountry && window.netflixActiveCountry !== 'Todos');
+    const activeCountryMeta = hasCountry ? formatKrakenCountry(window.netflixActiveCountry) : null;
+
+    const countryDropdownHtml = sortedCountries.length > 0 ? `
+        <div class="relative shrink-0" data-country-root>
+            <button onclick="toggleCustomFilterDropdown(event, 'country')" title="Filtrar por país" aria-label="Filtrar por país"
+                class="flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg text-xs md:text-sm font-bold whitespace-nowrap transition tv-focusable
+                ${hasCountry
+                    ? 'bg-sky-500/30 hover:bg-sky-500/40 border border-sky-400 text-white shadow-[0_0_10px_rgba(14,165,233,0.3)]'
+                    : 'bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/40 hover:border-sky-400 text-sky-300 hover:text-white shadow-[0_0_10px_rgba(0,0,0,0.45)]'}">
+                ${hasCountry
+                    ? `<span>${activeCountryMeta.flag}</span><span class="hidden sm:inline">${escapeHtml(activeCountryMeta.code)}</span>`
+                    : '<i class="fa-solid fa-earth-americas text-xs"></i>'}
+                <i class="fa-solid fa-chevron-down text-[9px] transition-transform" data-country-chevron></i>
+            </button>
+            <div data-country-menu onclick="event.stopPropagation()"
+                style="background:rgba(14,16,21,0.92); backdrop-filter:blur(22px); -webkit-backdrop-filter:blur(22px);"
+                class="hidden absolute right-0 top-full mt-2 w-60 max-w-[calc(100vw-24px)] bg-[#0e1015]/90 backdrop-blur-2xl rounded-xl border border-white/15 shadow-[0_14px_38px_rgba(0,0,0,0.82)] overflow-hidden z-50 max-h-[60vh] overflow-y-auto custom-scroll">
+                <div class="px-3.5 py-2 border-b border-white/10 text-[10px] font-extrabold uppercase tracking-wider text-zinc-400">
+                    🌍 Cine del Mundo (Países)
+                </div>
+                <button onclick="changeNetflixCountry('Todos')"
+                    class="w-full flex items-center justify-between px-3.5 py-2 text-xs font-bold transition
+                    ${!hasCountry ? 'bg-emerald-500 text-black' : 'text-zinc-300 hover:bg-white/10 hover:text-white'}">
+                    <span>🌐 Todos los países</span>
+                </button>
+                ${sortedCountries.map(([code, cnt]) => {
+                    const meta = formatKrakenCountry(code);
+                    const active = hasCountry && window.netflixActiveCountry === code;
+                    return `<button onclick="changeNetflixCountry('${escapeStr(code)}')"
+                        class="w-full flex items-center justify-between px-3.5 py-2 text-xs font-bold transition
+                        ${active ? 'bg-sky-500 text-black' : 'text-zinc-200 hover:bg-white/10 hover:text-white'}">
+                        <span class="truncate">${meta.flag} ${escapeHtml(meta.name)}</span>
+                        <span class="text-[10px] px-1.5 py-0.5 rounded-md ${active ? 'bg-black/20 text-black' : 'bg-white/10 text-zinc-400'}">${cnt}</span>
+                    </button>`;
+                }).join('')}
+            </div>
+        </div>
+    ` : '';
+
+    // Chips rápidos de filtros activos (estética cuadrada unificada)
     const activeFilterChips = [];
+    if (window.quickKidMode && !(window.libData && window.libData.account_kid_locked)) {
+        activeFilterChips.push(`<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-400/50 text-amber-200 text-[11px] font-black">👶 Modo Niños<button type="button" onclick="toggleQuickKidMode()" class="hover:text-white ml-0.5" title="Salir de Modo Niños">✕</button></span>`);
+    }
+    if (hasCountry && activeCountryMeta) {
+        activeFilterChips.push(`<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-200 text-[11px] font-bold">${activeCountryMeta.flag} ${escapeHtml(activeCountryMeta.name)}<button onclick="changeNetflixCountry('Todos')" class="hover:text-white">✕</button></span>`);
+    }
+    if (hasSort) {
+        const lbl = sorts.find(s => s.id === window.netflixSortBy)?.short || window.netflixSortBy;
+        activeFilterChips.push(`<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold">⇅ ${escapeHtml(lbl)}<button onclick="changeNetflixSort('recent')" class="hover:text-white">✕</button></span>`);
+    }
     if (hasTech) {
         const lbl = techs.find(t => t.id === window.netflixActiveTech)?.label || window.netflixActiveTech;
-        activeFilterChips.push(`<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[11px] font-bold">${lbl}<button onclick="changeNetflixTech('Todos')" class="hover:text-white">✕</button></span>`);
+        activeFilterChips.push(`<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[11px] font-bold">${lbl}<button onclick="changeNetflixTech('Todos')" class="hover:text-white">✕</button></span>`);
     }
     if (hasDecade) {
-        activeFilterChips.push(`<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-purple-500/20 border border-purple-500/40 text-purple-300 text-[11px] font-bold">📅 ${escapeHtml(window.netflixActiveDecade)}<button onclick="changeNetflixDecade('Todas')" class="hover:text-white">✕</button></span>`);
+        activeFilterChips.push(`<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-500/20 border border-purple-500/40 text-purple-300 text-[11px] font-bold">📅 ${escapeHtml(window.netflixActiveDecade)}<button onclick="changeNetflixDecade('Todas')" class="hover:text-white">✕</button></span>`);
     }
     if (hasDur) {
         const lbl = durations.find(d => d.id === window.netflixActiveDuration)?.label || window.netflixActiveDuration;
-        activeFilterChips.push(`<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-500/20 border border-blue-500/40 text-blue-300 text-[11px] font-bold">${lbl}<button onclick="changeNetflixDuration('Todas')" class="hover:text-white">✕</button></span>`);
+        activeFilterChips.push(`<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-500/20 border border-blue-500/40 text-blue-300 text-[11px] font-bold">${lbl}<button onclick="changeNetflixDuration('Todas')" class="hover:text-white">✕</button></span>`);
+    }
+    if (window.netflixActiveSubtheme && window.netflixActiveSubtheme !== 'Todos') {
+        activeFilterChips.push(`<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold">🎬 ${escapeHtml(window.netflixActiveSubtheme)}<button onclick="changeNetflixSubtheme('Todos')" class="hover:text-white">✕</button></span>`);
+    }
+    const activeMixLabel = window.netflixActiveCineMix && (window.netflixActiveCineMix.label || window.netflixActiveCineMix.title);
+    if (activeMixLabel) {
+        const rawIcon = String(window.netflixActiveCineMix.icon || 'fa-wand-magic-sparkles');
+        const iconHtml = rawIcon.startsWith('fa-') ? `<i class="fa-solid ${escapeHtml(rawIcon)}"></i>` : escapeHtml(rawIcon);
+        activeFilterChips.push(`<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-500/20 border border-violet-500/40 text-violet-200 text-[11px] font-bold">${iconHtml} ${escapeHtml(activeMixLabel)}<button onclick="clearActiveCineMix()" class="hover:text-white">✕</button></span>`);
     }
     const activeChipsRowHtml = activeFilterChips.length > 0
         ? `<div class="flex flex-wrap items-center gap-1.5">${activeFilterChips.join('')}</div>`
         : '';
 
-    // Píldoras de SUB-TEMÁTICA contextual (si el género activo tiene sub-temas)
-    let subthemePillsHtml = '';
-    const activeSubList = getSubthemesForGenre(window.netflixGenreFilter);
-    if (window.netflixGenreFilter && activeSubList) {
-        const pills = [
-            { id: 'Todos', label: 'Todos' },
-            ...activeSubList
-        ].map(sub => {
-            const isActive = window.netflixActiveSubtheme === sub.id;
-            return `
-            <button onclick="changeNetflixSubtheme('${sub.id}')"
-                class="px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition
-                ${isActive
-                    ? 'bg-emerald-500 text-black font-extrabold shadow-md'
-                    : 'bg-white/5 hover:bg-white/10 text-zinc-300 border border-white/5'}">
-                ${escapeHtml(sub.label)}
-            </button>`;
-        }).join('');
-
-        subthemePillsHtml = `
-            <div class="w-full flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
-                ${pills}
-            </div>
-        `;
-    }
+    const iptvSoonPillHtml = `
+        <button type="button" onclick="openIptvComingSoonModal()" title="TV en Vivo (IPTV) · Próximamente Fase 3"
+            class="shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 text-sky-300 transition tv-focusable">
+            <i class="fa-solid fa-tv text-[11px]"></i>
+            <span>TV en Vivo</span>
+            <span class="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.2 rounded bg-sky-500/20 text-sky-200">Próx.</span>
+        </button>
+    `;
 
     return {
+        funnel: advFiltersDropdownHtml,
         desktop: `
             <div class="w-full flex flex-col gap-2 relative z-50">
                 <div class="w-full flex flex-wrap items-center gap-2">
                     ${categoryDropdownHtml}
                     ${genreDropdownHtml}
-                    ${advFiltersDropdownHtml}
-                    ${sortDropdownHtml}
-                    ${!window.netflixActivePersonFilter ? recommendationsBtnHtml : ''}
-                    ${marathonBtnHtml}
-                    ${rouletteBtnHtml}
+                    ${discoverDropdownHtml}
+                    ${countryDropdownHtml}
+                    ${iptvSoonPillHtml}
                     ${activeChipsRowHtml}
                     <div class="flex items-center gap-2 ml-auto">
-                        ${sizeSelectorHtml}
                         <div id="video-selection-anchor" class="flex items-center gap-2"></div>
                     </div>
                 </div>
-                ${subthemePillsHtml}
             </div>
         `,
         mobile: `
             <div class="w-full flex flex-col gap-2 relative z-50">
-                <div class="w-full flex flex-wrap items-center gap-1.5">
+                <div class="w-full flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                     ${categoryDropdownHtml}
                     ${genreDropdownHtml}
-                    ${advFiltersDropdownHtml}
-                    ${sortDropdownHtml}
-                    ${!window.netflixActivePersonFilter ? recommendationsBtnHtml : ''}
-                    ${marathonBtnHtml}
-                    ${rouletteBtnHtml}
-                    ${sizeSelectorHtml}
+                    ${discoverDropdownHtml}
+                    ${countryDropdownHtml}
+                    ${iptvSoonPillHtml}
                 </div>
                 ${activeChipsRowHtml}
-                ${subthemePillsHtml}
             </div>
         `
     };
@@ -1556,7 +2163,7 @@ function getVideoRenderState(searchValue) {
     const pathDepth = path.split('/').filter(Boolean).length;
     return {
         isRoot: path === "" || path === "Video",
-        isSearching: normalizedSearch.length > 0 || (filters.sort !== 'default' && filters.sort != undefined),
+        isSearching: normalizedSearch.length > 0,
         shouldForceVideoList: pathDepth >= 3,
         isEpisodeQuery: /\b(s\d{1,2}e\d{1,3}|e\d{1,3}|cap(?:itulo)?\s*\d{1,3}|episodio\s*\d{1,3})\b/i.test(normalizedSearch)
     };
@@ -1588,10 +2195,11 @@ function buildVideoRootSearchEntities(filtered, searchValue, activeCategory) {
             if (categoryScope && category && category !== categoryScope) return;
         }
 
-        // Video/<Categoria>/<Serie>/... => entidad serie (solo si no es película)
-        if (parts.length >= 4 && f.folder_type !== 'movie') {
-            const showKey = parts.slice(0, 3).join('/');
-            const showTitle = parts[2] || f.title || 'Serie';
+        // Video/<Categoria>/<Serie>/... o Video/<Serie>/<Ep> => entidad serie (solo si no es película)
+        if ((parts.length >= 4 && f.folder_type !== 'movie') || (parts.length === 3 && f.folder_type === 'series')) {
+            const showDepth = parts.length === 3 ? 2 : 3;
+            const showKey = parts.slice(0, showDepth).join('/');
+            const showTitle = parts[showDepth - 1] || f.title || 'Serie';
             const existing = map.get(showKey);
             if (!existing) {
                 map.set(showKey, {
@@ -1600,9 +2208,10 @@ function buildVideoRootSearchEntities(filtered, searchValue, activeCategory) {
                     title: window.getPreferredVideoTitle(f, showTitle.replace(/\s*[\(\[\{]?tmdb[-_]?\d+[\)\]]?/gi, '').trim()),
                     path: showKey + '/',
                     sample: f,
-                    folder_type: f.folder_type,
+                    folder_type: f.folder_type || 'series',
                     tmdb_id: f.tmdb_id,
                     tmdb_poster: f.tmdb_poster,
+                    tmdb_backdrop: f.tmdb_backdrop || '',
                     tmdb_rating: f.tmdb_rating,
                     id: f.id,
                     date: f.date,
@@ -1614,14 +2223,25 @@ function buildVideoRootSearchEntities(filtered, searchValue, activeCategory) {
                 if ((f.id || 0) > (existing.id || 0)) existing.id = f.id;
                 if ((f.date || 0) > (existing.date || 0)) existing.date = f.date;
                 if ((f.rating || 0) > (existing.rating || 0)) existing.rating = f.rating;
+                if (!existing.tmdb_poster && f.tmdb_poster) {
+                    existing.tmdb_poster = f.tmdb_poster;
+                    existing.sample = f;
+                }
+                if (!existing.tmdb_id && f.tmdb_id) existing.tmdb_id = f.tmdb_id;
+                if (!existing.tmdb_rating && f.tmdb_rating) existing.tmdb_rating = f.tmdb_rating;
+                if ((!existing.name || existing.name === showTitle) && f.tmdb_title) {
+                    const preferred = window.getPreferredVideoTitle(f, existing.name);
+                    existing.name = preferred;
+                    existing.title = preferred;
+                }
             }
             return;
         }
 
         // Búsqueda omnicanal por Director, Reparto, Estudio, Saga o Keywords
-        const searchNorm = normalizeText(searchValue || '');
-        if (searchNorm) {
-            const extraText = normalizeText(
+        const searchRaw = String(searchValue || '').trim();
+        if (searchRaw) {
+            const extraRaw =
                 (f.tmdb_title || '') + ' ' +
                 (f.tmdb_title_original || '') + ' ' +
                 (f.tmdb_title_en || '') + ' ' +
@@ -1631,9 +2251,11 @@ function buildVideoRootSearchEntities(filtered, searchValue, activeCategory) {
                 (f.tmdb_studio || '') + ' ' +
                 (f.tmdb_collection_name || '') + ' ' +
                 (f.tmdb_keywords || '') + ' ' +
-                (f.video_resolution || '')
-            );
-            if (extraText.includes(searchNorm)) {
+                (f.video_resolution || '');
+            const matchesOmnichannel = (typeof window.matchesSmartText === 'function')
+                ? window.matchesSmartText(extraRaw, searchRaw)
+                : normalizeText(extraRaw).includes(normalizeText(searchRaw));
+            if (matchesOmnichannel) {
                 f._searchScore = Math.max(f._searchScore || 0, 80);
             }
         }
@@ -1648,6 +2270,28 @@ function buildVideoRootSearchEntities(filtered, searchValue, activeCategory) {
             }
             const safeTitle = window.getPreferredVideoTitle(f, fallbackMovie);
             map.set(movieKey, { ...f, clean_title: safeTitle, name: safeTitle, _entityScore: (f._searchScore || 0) });
+        }
+    });
+
+    // Si alguna serie quedó sin póster en los resultados filtrados, buscar póster en cualquier episodio de la misma carpeta
+    const allLib = (libData && Array.isArray(libData.files)) ? libData.files : [];
+    map.forEach((entity) => {
+        if (entity.type === 'folder' && !entity.tmdb_poster && entity.path) {
+            const prefix = entity.path.replace(/\\/g, '/').toLowerCase();
+            const matchWithPoster = allLib.find(x =>
+                x.type === 'video' &&
+                x.tmdb_poster &&
+                (x.path || '').replace(/\\/g, '/').toLowerCase().startsWith(prefix)
+            );
+            if (matchWithPoster) {
+                entity.tmdb_poster = matchWithPoster.tmdb_poster;
+                entity.tmdb_id = entity.tmdb_id || matchWithPoster.tmdb_id;
+                entity.tmdb_rating = entity.tmdb_rating || matchWithPoster.tmdb_rating;
+                entity.sample = matchWithPoster;
+            } else {
+                const rawShowFolder = entity.path.replace(/\\/g, '/').split('/').filter(Boolean)[2] || entity.name || '';
+                if (rawShowFolder) entity.tmdb_poster = rawShowFolder + '.jpg';
+            }
         }
     });
 
@@ -1667,7 +2311,7 @@ function buildVideoRootSearchEntities(filtered, searchValue, activeCategory) {
  */
 function renderVideoRootSearchResults(container, filtered, searchValue) {
     const gridSizeClass = videoZoomLevels[currentVideoZoomIndex] || videoZoomLevels[1];
-    container.className = `grid ${gridSizeClass} gap-3 md:gap-4`;
+    container.className = `krk-video-grid grid ${gridSizeClass} gap-3 md:gap-4`;
     const activeCategory = window.netflixActiveCategory || '';
     const entities = buildVideoRootSearchEntities(filtered, searchValue, activeCategory);
 
@@ -1712,8 +2356,10 @@ function buildNetflixRootCatalog(filtered) {
         else if (parts.length > 1) availableCategories.add(parts[1]);
     });
 
+    if (typeof window.updateVideoWatchlistBadge === 'function') window.updateVideoWatchlistBadge();
+
     const allCategoryLabel = 'Todo';
-    const categoriesArray = [allCategoryLabel, '❤️ Favoritos', '📚 Colecciones', ...Array.from(availableCategories).sort()];
+    const categoriesArray = [allCategoryLabel, '🔖 Por ver', '❤️ Favoritos', '📚 Colecciones', ...Array.from(availableCategories).sort()];
     if (hasAdultContent) categoriesArray.push('🔞 Adult');
     if (!window.netflixActiveCategory || !categoriesArray.includes(window.netflixActiveCategory)) {
         if (categoriesArray.includes('Peliculas')) window.netflixActiveCategory = 'Peliculas';
@@ -1732,6 +2378,8 @@ function buildNetflixRootCatalog(filtered) {
         
         if (window.netflixActiveCategory === '🔞 Adult') {
             if (!f.is_adult) return;
+        } else if (window.netflixActiveCategory === '🔖 Por ver') {
+            if (f.is_adult || !f.in_watchlist) return;
         } else if (window.netflixActiveCategory === '❤️ Favoritos') {
             if (f.is_adult || Number(f.rating || 0) !== 1) return;
         } else if (window.netflixActiveCategory === '📚 Colecciones') {
@@ -1744,9 +2392,10 @@ function buildNetflixRootCatalog(filtered) {
         let showKey, showTitle, showPathToOpen;
         let isSeries = false;
 
-        if (parts.length > 3 && f.folder_type !== 'movie') {
-            showKey = parts.slice(0, 3).join('/');
-            showTitle = parts[2];
+        if ((parts.length > 3 && f.folder_type !== 'movie') || (parts.length === 3 && f.folder_type === 'series')) {
+            const showDepth = parts.length === 3 ? 2 : 3;
+            showKey = parts.slice(0, showDepth).join('/');
+            showTitle = parts[showDepth - 1];
             showPathToOpen = showKey + '/';
             isSeries = true;
         } else {
@@ -1775,11 +2424,13 @@ function buildNetflixRootCatalog(filtered) {
                     id: f.id,
                     date: f.date,
                     rating: f.rating,
-                    folder_type: f.folder_type,
+                    in_watchlist: Boolean(f.in_watchlist),
+                    folder_type: f.folder_type || 'series',
                     tmdb_id: f.tmdb_id,
                     tmdb_poster: folderPoster,
-                    tmdb_rating: f.tmdb_rating || libData.files.find(v => v.path.startsWith(showPathToOpen) && v.tmdb_rating)?.tmdb_rating,
-                    tmdb_vote_average: f.tmdb_vote_average || libData.files.find(v => v.path.startsWith(showPathToOpen) && v.tmdb_vote_average)?.tmdb_vote_average
+                    tmdb_backdrop: f.tmdb_backdrop || '',
+                    tmdb_rating: f.tmdb_rating || '',
+                    tmdb_vote_average: f.tmdb_vote_average || 0
                 });
             } else {
                 uniqueShowsMap.set(showKey, f);
@@ -1789,6 +2440,22 @@ function buildNetflixRootCatalog(filtered) {
             if (existingShow) {
                 if ((f.id || 0) > (existingShow.id || 0)) existingShow.id = f.id;
                 if ((f.date || 0) > (existingShow.date || 0)) existingShow.date = f.date;
+                if (Number(f.rating || 0) === 1) existingShow.rating = 1;
+                if (f.in_watchlist) existingShow.in_watchlist = true;
+                if (!existingShow.tmdb_rating && f.tmdb_rating) existingShow.tmdb_rating = f.tmdb_rating;
+                if (!existingShow.tmdb_vote_average && f.tmdb_vote_average) existingShow.tmdb_vote_average = f.tmdb_vote_average;
+                if (!existingShow.tmdb_id && f.tmdb_id) existingShow.tmdb_id = f.tmdb_id;
+                if (!existingShow.tmdb_backdrop && f.tmdb_backdrop) existingShow.tmdb_backdrop = f.tmdb_backdrop;
+                if (f.tmdb_poster && (!existingShow.tmdb_poster || existingShow.tmdb_poster === `${showTitle}.jpg`)) {
+                    existingShow.tmdb_poster = f.tmdb_poster;
+                    if (!existingShow.sample || !existingShow.sample.tmdb_poster) existingShow.sample = f;
+                }
+                if (f.tmdb_title && (!existingShow.sample || !existingShow.sample.tmdb_title)) {
+                    existingShow.sample = f;
+                    const preferred = window.getPreferredVideoTitle(f, showTitle.replace(/\s*[\(\[\{]?tmdb[-_]?\d+[\)\]]?/gi, '').trim());
+                    existingShow.name = preferred;
+                    existingShow.title = preferred;
+                }
             }
         }
     });
@@ -1860,15 +2527,21 @@ function renderVideoDetailHeroAndSeasonControls(container, filtered) {
     const showFiles = filtered.filter(f => (f.path || '').replace(/\\/g, '/').startsWith(baseShowPath));
     if (showFiles.length === 0) return;
 
+    const sortedShowFiles = [...showFiles].sort((a, b) =>
+        (a.path || a.title || '').localeCompare(b.path || b.title || '', undefined, { numeric: true, sensitivity: 'base' })
+    );
+    const firstEpisodePath = sortedShowFiles[0]?.path || '';
     const showTitle = navParts[2];
     const categoryName = navParts[1] || window.netflixActiveCategory || 'Video';
-    const heroSource = showFiles.find(f => f.rating === 1) || showFiles[0];
-    const heroHorizontal = heroSource.tmdb_backdrop
-        ? (heroSource.tmdb_backdrop.startsWith('http') ? heroSource.tmdb_backdrop : `https://image.tmdb.org/t/p/w1280${heroSource.tmdb_backdrop}`)
-        : '';
-    const heroCover = heroHorizontal || (heroSource.tmdb_poster
-        ? `/caratula/${encodeURIComponent(heroSource.tmdb_poster)}`
-        : `/caratula/${heroSource.path.split('/').map(p => encodeURIComponent(p)).join('/')}`);
+    const heroSource = showFiles.find(f => f.rating === 1) || showFiles.find(f => f.tmdb_poster || f.tmdb_backdrop) || sortedShowFiles[0];
+    const normUrl = (typeof window.normalizeMediaImageUrl === 'function') ? window.normalizeMediaImageUrl : null;
+    const heroHorizontal = normUrl
+        ? normUrl(heroSource.tmdb_backdrop, 'w1280')
+        : (heroSource.tmdb_backdrop ? (heroSource.tmdb_backdrop.startsWith('http') ? heroSource.tmdb_backdrop : (heroSource.tmdb_backdrop.startsWith('/') ? `https://image.tmdb.org/t/p/w1280${heroSource.tmdb_backdrop}` : `/caratula/${encodeURIComponent(heroSource.tmdb_backdrop)}`)) : '');
+    const heroPoster = normUrl
+        ? normUrl(heroSource.tmdb_poster, 'w500')
+        : (heroSource.tmdb_poster ? `/caratula/${encodeURIComponent(heroSource.tmdb_poster)}` : '');
+    const heroCover = heroHorizontal || heroPoster || `/caratula/${heroSource.path.replace(/\\/g, '/').split('/').map(p => encodeURIComponent(p)).join('/')}`;
     const isMovieDetail = heroSource.folder_type === 'movie';
     const detailHeroItem = {
         type: isMovieDetail ? 'video' : 'folder',
@@ -1878,26 +2551,32 @@ function renderVideoDetailHeroAndSeasonControls(container, filtered) {
         sample: heroSource,
         folder_type: heroSource.folder_type,
         tmdb_id: heroSource.tmdb_id,
-        tmdb_poster: heroSource.tmdb_poster
+        tmdb_poster: heroSource.tmdb_poster,
+        tmdb_backdrop: heroSource.tmdb_backdrop
     };
 
     const seasonSet = new Set();
     showFiles.forEach(f => {
-        const rel = f.path.substring(baseShowPath.length);
+        const rel = (f.path || '').replace(/\\/g, '/').substring(baseShowPath.length);
         const season = rel.split('/')[0];
         if (season && rel.includes('/')) seasonSet.add(season);
     });
     const allSeasons = Array.from(seasonSet).sort((a, b) =>
         a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
     );
-    const activeSeason = navParts[3] || currentFolderView || allSeasons[0] || '';
+    const activeSeason = navParts[3] || currentFolderView || '__ALL__';
 
     /**
      * `goToSeasonSelect(seasonName)`
      * Filtra y muestra los episodios correspondientes a la temporada seleccionada.
      */
     window.goToSeasonSelect = function (seasonName) {
-        if (!seasonName) return;
+        if (!seasonName || seasonName === '__ALL__') {
+            currentFolderView = null;
+            currentPath = baseShowPath;
+            renderLib();
+            return;
+        }
         currentFolderView = seasonName;
         currentPath = `${baseShowPath}${seasonName}/`;
         renderLib();
@@ -1907,6 +2586,7 @@ function renderVideoDetailHeroAndSeasonControls(container, filtered) {
         <div class="flex items-center gap-2 bg-black/35 border border-white/15 rounded-full px-3 py-2 backdrop-blur">
             <i class="fa-solid fa-layer-group text-emerald-400 text-xs"></i>
             <select onchange="goToSeasonSelect(this.value)" class="bg-transparent text-white text-xs md:text-sm font-bold outline-none">
+                <option value="__ALL__" ${activeSeason === '__ALL__' ? 'selected' : ''} class="bg-[#111] text-white">Todas las temporadas (${allSeasons.length})</option>
                 ${allSeasons.map(s => `<option value="${escapeHtml(s)}" ${s === activeSeason ? 'selected' : ''} class="bg-[#111] text-white">${escapeHtml(s)}</option>`).join('')}
             </select>
         </div>
@@ -1921,13 +2601,19 @@ function renderVideoDetailHeroAndSeasonControls(container, filtered) {
             <div class="relative z-10 h-full p-4 md:p-6 flex flex-col justify-end">
                 <div class="flex items-center gap-2 mb-2">
                     <div class="w-1 h-3 bg-emerald-500 rounded"></div>
-                    <span class="text-[10px] md:text-xs font-black tracking-[0.2em] text-white/90 uppercase">${escapeHtml(categoryName)} · ${isMovieDetail ? 'PELÍCULA' : 'TEMPORADAS'}</span>
+                    <span class="text-[10px] md:text-xs font-black tracking-[0.2em] text-white/90 uppercase">${escapeHtml(categoryName)} · ${isMovieDetail ? 'PELÍCULA' : 'SERIE'}</span>
                 </div>
-                <h2 class="text-2xl md:text-4xl font-black text-white leading-tight line-clamp-2 mb-3">${escapeHtml(showTitle)}</h2>
+                <h2 class="text-2xl md:text-4xl font-black text-white leading-tight line-clamp-2 mb-3">${escapeHtml(heroSource.tmdb_title || showTitle)}</h2>
             </div>
         </div>`;
 
-        renderSeriesHero(detailHeroItem, categoryName, { showCastInHero: false, fullInfo: true, showInfoButton: false }).then(richHtml => {
+        renderSeriesHero(detailHeroItem, categoryName, {
+            showCastInHero: false,
+            fullInfo: true,
+            showInfoButton: false,
+            inSeriesDetail: !isMovieDetail,
+            firstEpisodePath: firstEpisodePath
+        }).then(richHtml => {
             const ph = document.getElementById(detailHeroPlaceholderId);
             if (!ph || !richHtml) return;
             const wrap = document.createElement('div');
@@ -1950,21 +2636,42 @@ function renderVideoDetailHeroAndSeasonControls(container, filtered) {
         ? `<button onclick="playNow(this.dataset.path)" data-path="${escapeHtml(heroSource.path)}" class="bg-emerald-500 hover:bg-emerald-400 text-black font-extrabold text-xs md:text-sm py-2.5 px-6 rounded-full transition flex items-center gap-2 shadow-lg">
             <i class="fa-solid fa-play"></i> Reproducir Película
         </button>`
-        : `<button onclick="openFolderPath(this.dataset.basePath)" data-base-path="${escapeHtml(baseShowPath)}" class="bg-white hover:bg-emerald-50 text-black font-extrabold text-xs md:text-sm py-2.5 px-5 rounded-full transition flex items-center gap-2">
-            <i class="fa-solid fa-folder-open"></i> Explorar Temporadas
-        </button>`;
+        : '';
+    const wlInfo = (typeof window.getWatchlistKeyForItem === 'function')
+        ? window.getWatchlistKeyForItem(detailHeroItem)
+        : { key: detailHeroItem.path.replace(/\/+$/, ''), path: heroSource.path };
+    const inWlDetail = Boolean(heroSource.in_watchlist || showFiles.some(sf => sf.in_watchlist));
+    const detailWatchlistBtn = `
+        <button type="button" onclick="toggleVideoWatchlist(this.dataset.watchlistKey, this.dataset.watchlistPath, this)"
+            data-watchlist-key="${escapeHtml(wlInfo.key)}" data-watchlist-path="${escapeHtml(wlInfo.path)}" data-wl-active="${inWlDetail ? '1' : '0'}"
+            class="px-4 py-2 rounded-full text-xs md:text-sm font-bold border transition flex items-center gap-2 ${inWlDetail ? 'bg-amber-500/20 border-amber-400/50 text-amber-300' : 'bg-white/10 hover:bg-white/20 border-white/15 text-white'}">
+            <i class="fa-${inWlDetail ? 'solid' : 'regular'} fa-bookmark"></i>
+            <span data-wl-label>${inWlDetail ? 'En Por ver' : 'Por ver'}</span>
+        </button>
+    `;
+
+    const detailShareBtn = isMovieDetail
+        ? `<button type="button" onclick="if(typeof openShareModal==='function') openShareModal(this.dataset.sharePath)"
+            data-share-path="${escapeHtml(heroSource.path)}"
+            class="px-4 py-2 rounded-full text-xs md:text-sm font-bold border transition flex items-center gap-2 bg-white/10 hover:bg-emerald-500/20 border-white/15 hover:border-emerald-400/50 text-white hover:text-emerald-200">
+            <i class="fa-solid fa-share-nodes"></i>
+            <span>Compartir</span>
+        </button>`
+        : '';
 
     container.innerHTML += `
         <div class="w-full flex items-center justify-between gap-2 px-2 md:px-0 mt-1 mb-4 overflow-x-auto no-scrollbar">
-            <div class="flex items-center gap-3">
+            <div class="flex items-center gap-3 flex-wrap">
                 ${primaryDetailBtn}
+                ${detailWatchlistBtn}
+                ${detailShareBtn}
                 ${seasonSelect}
             </div>
             <div class="flex gap-2 shrink-0">
-                <button onclick="toggleSelectionMode()" class="px-3 py-1.5 rounded-full text-xs font-bold bg-white/10 text-white/70 hover:bg-white/20 border border-white/10 transition">
+                <button onclick="toggleSelectionMode()" class="px-3 py-1.5 rounded-full text-xs font-bold bg-white/10 text-white/70 hover:bg-white/20 border border-white/10 transition" title="Seleccionar varios">
                     <i class="fa-regular fa-square-check"></i>
                 </button>
-                <button onclick="selectAllVisible()" class="px-3 py-1.5 rounded-full text-xs font-bold bg-white/10 text-white/70 hover:bg-white/20 border border-white/10 transition">
+                <button onclick="selectAllVisible()" class="px-3 py-1.5 rounded-full text-xs font-bold bg-white/10 text-white/70 hover:bg-white/20 border border-white/10 transition" title="Seleccionar todos">
                     <i class="fa-solid fa-check-double"></i>
                 </button>
             </div>
@@ -2156,13 +2863,14 @@ window.openVideoRouletteModal = function () {
     `;
 
     modal.classList.remove('hidden');
-    document.body.classList.add('overflow-hidden');
+    document.body.classList.add('overflow-hidden', 'modal-open');
 };
 
 window.closeVideoRouletteModal = function () {
     const modal = document.getElementById('krk-video-roulette-modal');
     if (modal) modal.classList.add('hidden');
-    document.body.classList.remove('overflow-hidden');
+    document.body.classList.remove('modal-open');
+    document.body.classList.add('overflow-hidden');
     if (window._rouletteTimer) clearInterval(window._rouletteTimer);
 };
 
@@ -2172,7 +2880,52 @@ window.spinVideoRoulette = function () {
     const stateSel = document.getElementById('roulette-filter-state')?.value || 'all';
 
     const allFiles = (libData && Array.isArray(libData.files)) ? libData.files.filter(f => f.type === 'video' && !f.is_adult) : [];
-    let candidates = allFiles.filter(f => {
+    const groupedMap = new Map();
+    allFiles.forEach(f => {
+        const norm = (f._normalizedPath || f.path || '').replace(/\\/g, '/');
+        const parts = norm.split('/').filter(Boolean);
+        const isSeriesItem = (f.folder_type === 'series') || (parts.length > 3 && f.folder_type !== 'movie');
+        if (isSeriesItem && parts.length >= 3) {
+            const showDepth = parts.length === 3 ? 2 : 3;
+            const showKey = parts.slice(0, showDepth).join('/');
+            const showTitle = parts[showDepth - 1] || f.tmdb_title || f.title || 'Serie';
+            const existing = groupedMap.get(showKey);
+            if (!existing) {
+                groupedMap.set(showKey, {
+                    type: 'folder',
+                    folder_type: 'series',
+                    path: showKey + '/',
+                    title: (window.getPreferredVideoTitle ? window.getPreferredVideoTitle(f, showTitle) : (f.tmdb_title || showTitle)),
+                    clean_title: showTitle,
+                    tmdb_id: f.tmdb_id,
+                    tmdb_title: f.tmdb_title,
+                    tmdb_year: f.tmdb_year,
+                    tmdb_poster: f.tmdb_poster || `${showTitle}.jpg`,
+                    tmdb_backdrop: f.tmdb_backdrop || '',
+                    tmdb_vote_average: f.tmdb_vote_average || 0,
+                    genre: f.genre || '',
+                    rating: Number(f.rating || 0),
+                    progress_seconds: Number(f.progress_seconds || 0),
+                    is_finished: Boolean(f.is_finished),
+                    sample: f
+                });
+            } else {
+                if (!existing.tmdb_poster && f.tmdb_poster) existing.tmdb_poster = f.tmdb_poster;
+                if (!existing.tmdb_backdrop && f.tmdb_backdrop) existing.tmdb_backdrop = f.tmdb_backdrop;
+                if (!existing.tmdb_id && f.tmdb_id) existing.tmdb_id = f.tmdb_id;
+                if (!existing.tmdb_vote_average && f.tmdb_vote_average) existing.tmdb_vote_average = f.tmdb_vote_average;
+                if (!existing.genre && f.genre) existing.genre = f.genre;
+                if (Number(f.rating || 0) === 1) existing.rating = 1;
+                if (Number(f.progress_seconds || 0) > 0) existing.progress_seconds = Math.max(existing.progress_seconds, Number(f.progress_seconds || 0));
+                if (f.is_finished) existing.is_finished = true;
+            }
+        } else {
+            groupedMap.set(norm || String(f.id || Math.random()), f);
+        }
+    });
+
+    const uniqueEntries = Array.from(groupedMap.values());
+    let candidates = uniqueEntries.filter(f => {
         if (typeSel === 'movie' && f.folder_type !== 'movie') return false;
         if (typeSel === 'series' && f.folder_type === 'movie') return false;
         if (genreSel !== 'all') {
@@ -2195,6 +2948,15 @@ window.spinVideoRoulette = function () {
         return;
     }
 
+    const normUrl = (typeof window.normalizeMediaImageUrl === 'function') ? window.normalizeMediaImageUrl : null;
+    const _resolveRouletteCover = (item) => {
+        const src = item.sample || item;
+        const bd = normUrl ? normUrl(item.tmdb_backdrop || src.tmdb_backdrop, 'w1280') : (item.tmdb_backdrop ? (item.tmdb_backdrop.startsWith('http') ? item.tmdb_backdrop : (item.tmdb_backdrop.startsWith('/') ? `https://image.tmdb.org/t/p/w1280${item.tmdb_backdrop}` : `/caratula/${encodeURIComponent(item.tmdb_backdrop)}`)) : '');
+        if (bd) return bd;
+        const ps = normUrl ? normUrl(item.tmdb_poster || src.tmdb_poster, 'w500') : (item.tmdb_poster ? (item.tmdb_poster.startsWith('http') || item.tmdb_poster.startsWith('/caratula/') ? item.tmdb_poster : `/caratula/${encodeURIComponent(item.tmdb_poster)}`) : '');
+        return ps || getCoverUrl(item);
+    };
+
     const spinBtn = document.getElementById('roulette-spin-btn');
     if (spinBtn) {
         spinBtn.disabled = true;
@@ -2214,9 +2976,7 @@ window.spinVideoRoulette = function () {
     function step() {
         currentStep++;
         const randomItem = candidates[Math.floor(Math.random() * candidates.length)];
-        const cover = randomItem.tmdb_backdrop
-            ? (randomItem.tmdb_backdrop.startsWith('http') ? randomItem.tmdb_backdrop : `https://image.tmdb.org/t/p/w1280${randomItem.tmdb_backdrop}`)
-            : (randomItem.tmdb_poster ? (randomItem.tmdb_poster.startsWith('http') || randomItem.tmdb_poster.startsWith('/caratula/') ? randomItem.tmdb_poster : `/caratula/${encodeURIComponent(randomItem.tmdb_poster)}`) : getCoverUrl(randomItem));
+        const cover = _resolveRouletteCover(randomItem);
 
         slotCard.style.backgroundImage = `url("${cover}")`;
         slotCard.style.backgroundPosition = 'center 18%';
@@ -2230,9 +2990,7 @@ window.spinVideoRoulette = function () {
         } else {
             // WINNER DECIDIDO
             const winner = candidates[Math.floor(Math.random() * candidates.length)];
-            const winCover = winner.tmdb_backdrop
-                ? (winner.tmdb_backdrop.startsWith('http') ? winner.tmdb_backdrop : `https://image.tmdb.org/t/p/w1280${winner.tmdb_backdrop}`)
-                : (winner.tmdb_poster ? (winner.tmdb_poster.startsWith('http') || winner.tmdb_poster.startsWith('/caratula/') ? winner.tmdb_poster : `/caratula/${encodeURIComponent(winner.tmdb_poster)}`) : getCoverUrl(winner));
+            const winCover = _resolveRouletteCover(winner);
 
             slotCard.style.backgroundImage = `url("${winCover}")`;
             slotCard.style.backgroundPosition = 'center 18%';
@@ -2245,7 +3003,7 @@ window.spinVideoRoulette = function () {
             if (playBtn) {
                 playBtn.onclick = () => {
                     closeVideoRouletteModal();
-                    if (winner.folder_type === 'movie' || winner.type === 'video') {
+                    if (winner.folder_type === 'movie' || (winner.type === 'video' && winner.folder_type !== 'series')) {
                         playNow(winner.path);
                     } else {
                         openFolderPath(winner.path);
@@ -2281,4 +3039,251 @@ window.spinVideoRoulette = function () {
     }
 
     step();
+};
+
+window.appendSeasonalVideoRow = async function (container, uniqueShows) {
+    if (!container || currentLibrary !== 'video' || currentPath !== '') return;
+    let pref = 'auto';
+    try {
+        pref = localStorage.getItem('kraken_seasonal') || 'auto';
+    } catch (_) {}
+    if (pref === 'off') return;
+
+    const isKid = Boolean(window.quickKidMode) || Boolean(window.libData && window.libData.is_kid_mode);
+    const headers = (window.krakenAuth && typeof window.krakenAuth.headers === 'function')
+        ? window.krakenAuth.headers()
+        : {};
+
+    try {
+        const res = await fetch(`/api/seasonal/rows?season=${encodeURIComponent(pref)}&kid=${isKid ? '1' : '0'}`, {
+            cache: 'no-store',
+            headers
+        });
+        if (!res.ok) return;
+        const payload = await res.json();
+        const row = payload && payload.video_row;
+        if (!payload?.ok || !row || !Array.isArray(row.items) || row.items.length < 2 || !container.isConnected) {
+            return;
+        }
+
+        const showsList = Array.isArray(uniqueShows) ? uniqueShows : [];
+        const byPath = new Map();
+        const byTmdb = new Map();
+        showsList.forEach(sh => {
+            const p = String(sh.path || (sh.sample && sh.sample.path) || '').replace(/\\/g, '/');
+            if (p) byPath.set(p, sh);
+            const tid = Number(sh.tmdb_id || (sh.sample && sh.sample.tmdb_id) || 0);
+            if (tid > 0 && !byTmdb.has(tid)) byTmdb.set(tid, sh);
+        });
+
+        const matchedCards = [];
+        const seenKeys = new Set();
+        row.items.forEach(item => {
+            const normP = String(item.rel_path || item.path || '').replace(/\\/g, '/');
+            const tid = Number(item.tmdb_id || 0);
+            const resolved = (tid > 0 && byTmdb.get(tid)) || byPath.get(normP) || {
+                ...item,
+                type: 'video',
+                path: normP,
+                title: item.tmdb_title || item.title || 'Video'
+            };
+            const dedupKey = String(resolved.tmdb_id || resolved.path || resolved.title || '');
+            if (!dedupKey || seenKeys.has(dedupKey)) return;
+            seenKeys.add(dedupKey);
+            matchedCards.push(`<div class="flex-none w-[112px] sm:w-[140px] md:w-[175px] lg:w-[190px]">${createCard(resolved)}</div>`);
+        });
+
+        if (matchedCards.length < 2) return;
+
+        const prevEl = document.getElementById('krk-seasonal-video-row');
+        if (prevEl) prevEl.remove();
+
+        const rowId = 'krk-seasonal-video-track';
+        const section = document.createElement('section');
+        section.id = 'krk-seasonal-video-row';
+        section.className = 'w-full mb-1 md:mb-4 p-0 md:p-4 rounded-none md:rounded-2xl krk-seasonal-row relative group/srow';
+        section.innerHTML = `
+            <div class="flex items-center justify-between gap-2 mb-2 md:mb-3 px-0.5">
+                <div>
+                    <div class="text-[9px] md:text-[10px] font-black uppercase tracking-[0.2em] text-emerald-400">${escapeHtml(row.eyebrow || 'TEMPORADA')}</div>
+                    <h2 class="text-white text-sm sm:text-base md:text-lg font-black tracking-tight leading-tight">${escapeHtml(row.title || 'Selección de Temporada')}</h2>
+                </div>
+                <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-zinc-300">${matchedCards.length} títulos</span>
+            </div>
+            <div class="relative">
+                <button type="button" onclick="scrollRowLeft('${rowId}')"
+                    class="hidden md:flex absolute left-0 top-1/2 -translate-y-1/2 z-20 w-9 h-16 items-center justify-center bg-black/75 hover:bg-black/95 text-white rounded-r-xl opacity-0 group-hover/srow:opacity-100 transition-opacity">
+                    <i class="fa-solid fa-chevron-left"></i>
+                </button>
+                <div id="${rowId}" class="flex gap-2 md:gap-3.5 overflow-x-auto no-scrollbar pb-1 scroll-smooth">
+                    ${matchedCards.join('')}
+                </div>
+                <button type="button" onclick="scrollRowRight('${rowId}')"
+                    class="hidden md:flex absolute right-0 top-1/2 -translate-y-1/2 z-20 w-9 h-16 items-center justify-center bg-black/75 hover:bg-black/95 text-white rounded-l-xl opacity-0 group-hover/srow:opacity-100 transition-opacity">
+                    <i class="fa-solid fa-chevron-right"></i>
+                </button>
+            </div>
+        `;
+
+        const anchor = container.querySelector(':scope > #krk-cine-mixes-section, :scope > #netflix-catalog-grid, :scope > .grid');
+        if (anchor) anchor.before(section);
+        else container.appendChild(section);
+        if (typeof observeLazyImages === 'function') observeLazyImages(section);
+    } catch (err) {
+        console.warn('[SEASONAL] Row unavailable:', err);
+    }
+};
+
+window.toggleVideoFullCatalog = function (expanded) {
+    window._videoFullCatalogExpanded = Boolean(expanded);
+    if (typeof renderLib === 'function') renderLib();
+};
+
+window.shuffleVideoHomeRows = function () {
+    window._videoHomeShuffleNonce = Number(window._videoHomeShuffleNonce || 0) + 1;
+    if (typeof renderLib === 'function') renderLib();
+};
+
+window.appendVideoGenreRows = function (container, uniqueShows, opts = {}) {
+    if (!container || !Array.isArray(uniqueShows) || uniqueShows.length === 0) return;
+
+    const maxRows = Number(opts.maxRows || 7);
+    const maxPerRow = Number(opts.maxPerRow || 14);
+    const today = new Date();
+    const dayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}:${Number(window._videoHomeShuffleNonce || 0)}`;
+
+    const seededOrder = (arr, salt) => {
+        let s = 2166136261 >>> 0;
+        const seedKey = `${dayStr}:${salt}`;
+        for (let i = 0; i < seedKey.length; i++) {
+            s ^= seedKey.charCodeAt(i);
+            s = Math.imul(s, 16777619) >>> 0;
+        }
+        const cp = [...arr];
+        for (let i = cp.length - 1; i > 0; i--) {
+            s = (Math.imul(1664525, s) + 1013904223) >>> 0;
+            const j = s % (i + 1);
+            [cp[i], cp[j]] = [cp[j], cp[i]];
+        }
+        return cp;
+    };
+
+    const getShowKey = (sh) => {
+        const src = (sh && sh.sample) ? sh.sample : (sh || {});
+        const tid = Number(sh.tmdb_id || src.tmdb_id || 0);
+        if (tid > 0) return `tmdb:${tid}`;
+        return `p:${String(sh.path || src.path || sh.title || '')}`;
+    };
+
+    const genreMap = new Map();
+    uniqueShows.forEach(sh => {
+        if (!sh || sh.is_adult) return;
+        const src = sh.sample || sh;
+        const rawG = String(sh.genre || src.tmdb_genres || src.genre || '').trim();
+        if (!rawG) return;
+        rawG.split(',').map(g => g.trim()).filter(Boolean).forEach(g => {
+            if (['otros', 'unknown', 'desconocido', 'sin género'].includes(g.toLowerCase())) return;
+            if (!genreMap.has(g)) genreMap.set(g, []);
+            genreMap.get(g).push(sh);
+        });
+    });
+
+    const eligibleGenres = Array.from(genreMap.entries())
+        .filter(([, list]) => list.length >= 4)
+        .map(([g, list]) => ({ genre: g, items: seededOrder(list, `genre:${g}`) }));
+
+    const rotatedGenres = seededOrder(eligibleGenres, 'genres_order');
+    const usedKeys = new Set();
+    const builtRows = [];
+
+    for (let i = 0; i < rotatedGenres.length && builtRows.length < maxRows; i++) {
+        const { genre, items } = rotatedGenres[i];
+        const picked = [];
+        for (let j = 0; j < items.length && picked.length < maxPerRow; j++) {
+            const k = getShowKey(items[j]);
+            if (usedKeys.has(k)) continue;
+            usedKeys.add(k);
+            picked.push(items[j]);
+        }
+        if (picked.length >= 4) {
+            builtRows.push({ genre, items: picked });
+        }
+    }
+
+    if (builtRows.length === 0) return;
+
+    const rowsHtml = builtRows.map((row, idx) => {
+        const rowId = `krk-genre-row-${idx}`;
+        const cards = row.items.map(item => `<div class="flex-none w-[112px] sm:w-[140px] md:w-[175px] lg:w-[190px]">${createCard(item)}</div>`).join('');
+        return `
+            <section class="w-full mb-1 md:mb-4 p-0 md:p-4 rounded-none md:rounded-2xl krk-dynamic-shelf relative group/grow">
+                <div class="flex items-center justify-between gap-2 mb-2 md:mb-3 px-0.5">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <h2 class="text-white text-sm sm:text-base md:text-lg font-black tracking-tight truncate">${escapeHtml(row.genre)}</h2>
+                        <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-white/5 border border-white/10 text-zinc-400 shrink-0">${row.items.length}</span>
+                    </div>
+                    <button type="button" data-genre="${escapeHtml(row.genre)}" onclick="if(typeof filterByGenre==='function') filterByGenre(this.dataset.genre)"
+                        class="text-xs font-bold text-emerald-400 hover:text-emerald-300 shrink-0 transition tv-focusable">
+                        Ver todo →
+                    </button>
+                </div>
+                <div class="relative">
+                    <button type="button" onclick="scrollRowLeft('${rowId}')"
+                        class="hidden md:flex absolute left-0 top-1/2 -translate-y-1/2 z-20 w-9 h-16 items-center justify-center bg-black/75 hover:bg-black/95 text-white rounded-r-xl opacity-0 group-hover/grow:opacity-100 transition-opacity">
+                        <i class="fa-solid fa-chevron-left"></i>
+                    </button>
+                    <div id="${rowId}" class="flex gap-2 md:gap-3.5 overflow-x-auto no-scrollbar pb-1 scroll-smooth">
+                        ${cards}
+                    </div>
+                    <button type="button" onclick="scrollRowRight('${rowId}')"
+                        class="hidden md:flex absolute right-0 top-1/2 -translate-y-1/2 z-20 w-9 h-16 items-center justify-center bg-black/75 hover:bg-black/95 text-white rounded-l-xl opacity-0 group-hover/grow:opacity-100 transition-opacity">
+                        <i class="fa-solid fa-chevron-right"></i>
+                    </button>
+                </div>
+            </section>`;
+    }).join('');
+
+    container.innerHTML += `
+        <div class="w-full mt-0 mb-0 px-1 md:px-0 flex items-center justify-between">
+            <span class="text-[10px] font-black uppercase tracking-[0.2em] text-zinc-400">Explorar por género · Sin repetidos</span>
+            <button type="button" onclick="window.shuffleVideoHomeRows()"
+                class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-zinc-300 hover:text-white transition flex items-center gap-1.5 tv-focusable">
+                <i class="fa-solid fa-dice text-emerald-400"></i>
+                <span>Mezclar filas</span>
+            </button>
+        </div>
+        ${rowsHtml}
+    `;
+};
+
+window.appendCollapsibleNetflixCatalog = function (container, showsToDisplay) {
+    if (!container) return;
+    const list = Array.isArray(showsToDisplay) ? showsToDisplay : [];
+    if (!window._videoFullCatalogExpanded) {
+        container.innerHTML += `
+            <div id="krk-video-catalog-toggle-wrap" class="w-full my-2 md:my-5 flex justify-center">
+                <button type="button" onclick="window.toggleVideoFullCatalog(true)"
+                    class="px-6 py-3.5 rounded-2xl bg-white/[0.06] hover:bg-emerald-500/20 border border-white/15 hover:border-emerald-400/50 text-white text-xs sm:text-sm font-extrabold flex items-center gap-2.5 transition shadow-lg tv-focusable">
+                    <i class="fa-solid fa-film text-emerald-400"></i>
+                    <span>Ver catálogo completo (${list.length} películas y series)</span>
+                    <i class="fa-solid fa-chevron-down text-xs text-zinc-400"></i>
+                </button>
+            </div>
+        `;
+        return;
+    }
+
+    container.innerHTML += `
+        <div class="w-full mt-4 mb-3 px-1 flex items-center justify-between border-t border-white/10 pt-5">
+            <h3 class="text-sm sm:text-base font-extrabold text-white flex items-center gap-2">
+                <i class="fa-solid fa-border-all text-emerald-400"></i>
+                <span>Catálogo completo (${list.length})</span>
+            </h3>
+            <button type="button" onclick="window.toggleVideoFullCatalog(false)"
+                class="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-bold text-zinc-300 hover:text-white transition tv-focusable">
+                Ocultar ↑
+            </button>
+        </div>
+    `;
+    appendNetflixGrid(container, list);
 };

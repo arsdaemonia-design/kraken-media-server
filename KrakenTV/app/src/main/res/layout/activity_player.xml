@@ -1,0 +1,440 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#09090B">
+
+    <!-- Video Player View (oculta o usada de fondo en modo audio) -->
+    <androidx.media3.ui.PlayerView
+        android:id="@+id/player_view"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:keepScreenOn="true"
+        app:show_buffering="when_playing" />
+
+    <!-- Acceso rápido a audio y subtítulos (visible solo con los controles del video) -->
+    <LinearLayout
+        android:id="@+id/video_top_actions"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="20dp"
+        android:layout_marginEnd="24dp"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/btn_audio_tracks"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="10dp"
+            android:background="@drawable/bg_pill_button"
+            android:clickable="true"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="8dp"
+            android:text="🔊  Audio"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btn_subtitle_settings"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="10dp"
+            android:background="@drawable/bg_pill_button"
+            android:clickable="true"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="8dp"
+            android:text="Aa  Subtítulos"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btn_video_quality"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_pill_button"
+            android:clickable="true"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="8dp"
+            android:text="📺  Calidad"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btn_share_video"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:background="@drawable/bg_pill_button"
+            android:clickable="true"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="8dp"
+            android:text="🔗  Compartir"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- Interfaz de Reproductor de Música Premium (OLED Dark Emerald + Karaoke) -->
+    <RelativeLayout
+        android:id="@+id/audio_info"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#09090B"
+        android:paddingHorizontal="36dp"
+        android:paddingVertical="24dp"
+        android:visibility="gone">
+
+        <!-- Barra Superior: Logo Kraken + Branding + Radar Status -->
+        <RelativeLayout
+            android:id="@+id/audio_header"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_alignParentTop="true">
+
+            <ImageView
+                android:id="@+id/audio_logo"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:layout_alignParentStart="true"
+                android:layout_centerVertical="true"
+                android:src="@drawable/ic_kraken_logo"
+                android:contentDescription="Kraken" />
+
+            <TextView
+                android:id="@+id/audio_branding"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_toEndOf="@id/audio_logo"
+                android:layout_centerVertical="true"
+                android:layout_marginStart="12dp"
+                android:text="KRAKEN MUSIC"
+                android:textColor="#10B981"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:letterSpacing="0.15" />
+
+            <!-- Radar Badge (Indica que el celular/PC puede controlar este TV) -->
+            <TextView
+                android:id="@+id/audio_radar_badge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_alignParentEnd="true"
+                android:layout_centerVertical="true"
+                android:background="@drawable/bg_pill_button"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="6dp"
+                android:text="🟢 Radar Activo · Controlable desde Celular / Web"
+                android:textColor="#A1A1AA"
+                android:textSize="11sp" />
+        </RelativeLayout>
+
+        <!-- Contenedor Principal Dividido en 2 Columnas -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_below="@id/audio_header"
+            android:layout_marginTop="16dp"
+            android:orientation="horizontal"
+            android:baselineAligned="false">
+
+            <!-- Columna Izquierda: Carátula, Info, Ondas, Barra de Progreso y Controles -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1.25"
+                android:orientation="vertical"
+                android:gravity="center_vertical"
+                android:paddingEnd="24dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <!-- Carátula del álbum con bordes redondeados y sombra -->
+                    <FrameLayout
+                        android:layout_width="190dp"
+                        android:layout_height="190dp"
+                        android:background="@drawable/bg_pill_button"
+                        android:padding="3dp">
+
+                        <ImageView
+                            android:id="@+id/audio_artwork"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:scaleType="centerCrop"
+                            android:contentDescription="Carátula" />
+                    </FrameLayout>
+
+                    <!-- Título, Artista y Ondas -->
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical"
+                        android:layout_marginStart="24dp">
+
+                        <TextView
+                            android:id="@+id/audio_title"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textColor="#FFFFFF"
+                            android:textSize="26sp"
+                            android:textStyle="bold"
+                            android:maxLines="2"
+                            android:ellipsize="end" />
+
+                        <TextView
+                            android:id="@+id/audio_subtitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:textColor="#10B981"
+                            android:textSize="17sp"
+                            android:textStyle="bold"
+                            android:maxLines="1"
+                            android:ellipsize="end" />
+
+                        <!-- Visualizador de Ondas en tiempo real estilo Kraken Web -->
+                        <com.kraken.tv.WaveformVisualizerView
+                            android:id="@+id/audio_waveform"
+                            android:layout_width="match_parent"
+                            android:layout_height="48dp"
+                            android:layout_marginTop="16dp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Barra de Línea de Tiempo (Timeline Scrubber) -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="20dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <TextView
+                        android:id="@+id/audio_current_time"
+                        android:layout_width="48dp"
+                        android:layout_height="wrap_content"
+                        android:text="00:00"
+                        android:textColor="#A1A1AA"
+                        android:textSize="12sp"
+                        android:gravity="center" />
+
+                    <SeekBar
+                        android:id="@+id/audio_progress"
+                        android:layout_width="0dp"
+                        android:layout_height="24dp"
+                        android:layout_weight="1"
+                        android:layout_marginHorizontal="6dp"
+                        android:max="1000"
+                        android:progress="0"
+                        android:focusable="true"
+                        android:clickable="true"
+                        android:progressDrawable="@drawable/progress_emerald"
+                        android:thumb="@drawable/seek_thumb"
+                        android:splitTrack="false" />
+
+                    <TextView
+                        android:id="@+id/audio_duration"
+                        android:layout_width="48dp"
+                        android:layout_height="wrap_content"
+                        android:text="00:00"
+                        android:textColor="#A1A1AA"
+                        android:textSize="12sp"
+                        android:gravity="center" />
+                </LinearLayout>
+
+                <!-- Fila de Botones de Control Remoto / D-Pad (Focusable) -->
+                <LinearLayout
+                    android:id="@+id/audio_controls_row"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:orientation="horizontal"
+                    android:gravity="center">
+
+                    <TextView
+                        android:id="@+id/btn_prev"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_pill_button"
+                        android:paddingHorizontal="11dp"
+                        android:paddingVertical="7dp"
+                        android:focusable="true"
+                        android:clickable="true"
+                        android:text="⏮ Ant"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btn_rewind"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/bg_pill_button"
+                        android:paddingHorizontal="11dp"
+                        android:paddingVertical="7dp"
+                        android:focusable="true"
+                        android:clickable="true"
+                        android:text="⏪ -10s"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btn_play_pause"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/bg_control_primary"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="8dp"
+                        android:focusable="true"
+                        android:clickable="true"
+                        android:text="⏸ Pausar"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btn_forward"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/bg_pill_button"
+                        android:paddingHorizontal="11dp"
+                        android:paddingVertical="7dp"
+                        android:focusable="true"
+                        android:clickable="true"
+                        android:text="⏩ +10s"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btn_next"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/bg_pill_button"
+                        android:paddingHorizontal="11dp"
+                        android:paddingVertical="7dp"
+                        android:focusable="true"
+                        android:clickable="true"
+                        android:text="⏭ Sig"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btn_lyrics"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/bg_pill_button"
+                        android:paddingHorizontal="11dp"
+                        android:paddingVertical="7dp"
+                        android:focusable="true"
+                        android:clickable="true"
+                        android:text="🎤 Letras"
+                        android:textColor="#10B981"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Consejos Rápidos de Control -->
+                <TextView
+                    android:id="@+id/audio_hints"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginTop="12dp"
+                    android:text="OK: Play/Pausa  ·  ◀ ⏪ -10s  ·  ▶ ⏩ +10s  ·  Controlable desde Celular / PC"
+                    android:textColor="#52525B"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <!-- Columna Derecha: Panel de Karaoke y Letras Sincronizadas -->
+            <LinearLayout
+                android:id="@+id/lyrics_panel"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="0.95"
+                android:background="@drawable/bg_panel_card"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <!-- Header de Karaoke -->
+                <RelativeLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingBottom="10dp">
+
+                    <TextView
+                        android:id="@+id/lyrics_header_title"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="🎤  KARAOKE &amp; LETRAS"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp"
+                        android:textStyle="bold"
+                        android:letterSpacing="0.1" />
+
+                    <TextView
+                        android:id="@+id/lyrics_type_badge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_alignParentEnd="true"
+                        android:text="Buscando..."
+                        android:textColor="#10B981"
+                        android:textSize="11sp" />
+                </RelativeLayout>
+
+                <!-- Vista de Scroll para las Letras -->
+                <ScrollView
+                    android:id="@+id/lyrics_scroll"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:fillViewport="true"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:id="@+id/lyrics_container"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingVertical="40dp">
+
+                        <TextView
+                            android:id="@+id/lyrics_empty"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:layout_marginTop="60dp"
+                            android:text="Cargando letra de la canción…"
+                            android:textColor="#71717A"
+                            android:textSize="14sp" />
+                    </LinearLayout>
+                </ScrollView>
+            </LinearLayout>
+        </LinearLayout>
+    </RelativeLayout>
+</FrameLayout>

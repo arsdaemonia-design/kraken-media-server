@@ -10,12 +10,21 @@
              * Inicializa el reproductor de video (ArtPlayer + HLS / DirectPlay), tokens de stream, subtítulos y Chromecast.
              */
             async function playVideoMode(file) {
+                if (window.currentVideoFile && typeof window.flushVideoProgressNow === 'function') {
+                    window.flushVideoProgressNow({ keepalive: true });
+                }
+                if (typeof window.cleanupVideo === 'function') {
+                    try { window.cleanupVideo(); } catch (_) {}
+                    window.cleanupVideo = null;
+                }
                 window.currentVideoFile = file;
-                // Si estamos dentro de la APK nativa de KrakenTV, abrir el reproductor ExoPlayer nativo:
-                if (window.KrakenTV && typeof window.KrakenTV.playVideo === 'function') {
+                // Si estamos dentro de la APK nativa (TV o Móvil), abrir el reproductor ExoPlayer nativo (salvo Watch Party/Sala en móvil WebView):
+                const nativeBridge = window.KrakenMobile || window.KrakenTV;
+                const stayInWebForWatchParty = Boolean(window.KRAKEN_SYNC_WATCH_PARTY && !window.KRAKEN_TV_MODE);
+                if (!stayInWebForWatchParty && nativeBridge && typeof nativeBridge.playVideo === 'function') {
                     const resumeSec = Number(window.krakenPendingResumeSeconds || file.progress_seconds || 0);
                     window.krakenPendingResumeSeconds = 0;
-                    window.KrakenTV.playVideo(
+                    nativeBridge.playVideo(
                         Number(file.id || -1),
                         String(file.tmdb_title || file.clean_title || file.title || 'Video'),
                         String(file.path || ''),
@@ -59,9 +68,13 @@
 
                 const view = document.getElementById('view-player');
                 if (view) view.classList.remove('hidden');
+                const mbNav = document.getElementById('mobile-bottom-nav');
+                if (mbNav) mbNav.classList.add('hidden');
 
-                // Forzar landscape en móvil al ver video
-                if (window.innerWidth < 768 && window.screen && window.screen.orientation && window.screen.orientation.lock) {
+                // Activar modo video y permitir rotación horizontal en celulares
+                if (typeof window.applyPhoneOrientationPolicy === 'function') {
+                    window.applyPhoneOrientationPolicy(true);
+                } else if (window.innerWidth < 768 && window.screen && window.screen.orientation && window.screen.orientation.lock) {
                     window.screen.orientation.lock('landscape').catch(() => { });
                 }
 
@@ -94,7 +107,7 @@
                 });
                 document.getElementById('krk-persistent-chat-pill')?.remove();
 
-                const sid = localStorage.getItem('kraken_sid') || 'default';
+                const sid = (typeof MY_SESSION_ID !== 'undefined' && MY_SESSION_ID) ? MY_SESSION_ID : (localStorage.getItem('kraken_sid') || 'default');
 
                 // Preparar container para ArtPlayer
                 if (screenEl) {
@@ -103,14 +116,18 @@
                             <i class="fa-solid fa-arrow-left transition-transform group-hover:-translate-x-1"></i>
                         </button>
                         <div id="krk-video-top-right-controls" class="absolute top-4 right-4 z-[9999] flex items-center gap-2.5 transition-all duration-300">
-                            <button id="krk-watch-party-chat-btn" onclick="if(typeof toggleWatchPartyChat==='function') toggleWatchPartyChat();" class="bg-black/80 hover:bg-black/95 text-amber-300 hover:text-amber-200 rounded-full px-4 py-2.5 flex items-center gap-2.5 transition-all duration-300 backdrop-blur border border-amber-500/40 shadow-xl text-xs sm:text-sm font-bold" title="Chat de Watch Party">
+                            <button id="krk-watch-party-chat-btn" onclick="if(typeof toggleWatchPartyChat==='function') toggleWatchPartyChat();" class="bg-black/80 hover:bg-black/95 text-amber-300 hover:text-amber-200 rounded-full px-4 py-2.5 ${window.KRAKEN_SYNC_WATCH_PARTY ? 'flex' : 'hidden'} items-center gap-2.5 transition-all duration-300 backdrop-blur border border-amber-500/40 shadow-xl text-xs sm:text-sm font-bold" title="Chat de Watch Party">
                                 <i class="fa-solid fa-comments text-amber-400 text-sm"></i>
                                 <span>Chat</span>
                                 <span id="krk-chat-unread-badge" class="hidden w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping"></span>
                             </button>
-                            <button id="krk-video-watch-party-btn" onclick="if(typeof openWatchPartyInviteModal==='function') openWatchPartyInviteModal();" class="bg-black/80 hover:bg-black/95 text-amber-300 hover:text-amber-200 rounded-full px-4 py-2.5 flex items-center gap-2.5 transition-all duration-300 backdrop-blur border border-amber-500/40 shadow-xl text-xs sm:text-sm font-bold" title="Ver con amigo">
+                            <button id="krk-video-share-btn" onclick="if(typeof openShareModal==='function' && window.currentVideoFile) openShareModal(window.currentVideoFile);" class="bg-black/80 hover:bg-black/95 text-emerald-300 hover:text-emerald-200 rounded-full px-3.5 py-2.5 flex items-center gap-2 transition-all duration-300 backdrop-blur border border-emerald-500/40 shadow-xl text-xs sm:text-sm font-bold" title="Compartir enlace temporal de video">
+                                <i class="fa-solid fa-share-nodes text-emerald-400 text-sm"></i>
+                                <span class="hidden sm:inline">Compartir</span>
+                            </button>
+                            <button id="krk-video-watch-party-btn" onclick="if(typeof openWatchPartyInviteModal==='function') openWatchPartyInviteModal();" class="bg-black/80 hover:bg-black/95 text-amber-300 hover:text-amber-200 rounded-full px-4 py-2.5 flex items-center gap-2.5 transition-all duration-300 backdrop-blur border border-amber-500/40 shadow-xl text-xs sm:text-sm font-bold" title="Ver juntos o abrir Sala">
                                 <i class="fa-solid fa-users text-amber-400 text-sm"></i>
-                                <span class="hidden sm:inline">Ver con amigo</span>
+                                <span id="krk-video-wp-btn-label" class="hidden sm:inline">${window.KRAKEN_SYNC_WATCH_PARTY ? (window.KRAKEN_SYNC_WATCH_PARTY.mode === 'room' ? 'Sala Activa' : 'En Watch Party') : 'Ver Juntos / Sala'}</span>
                             </button>
                         </div>
                         <div id="krk-watch-party-quick-emojis" class="absolute bottom-20 left-1/2 -translate-x-1/2 z-[9999] flex items-center gap-1.5 sm:gap-2 bg-black/75 backdrop-blur-md px-3 sm:px-4 py-1.5 sm:py-2 rounded-full border border-amber-500/30 shadow-2xl transition-all duration-300 opacity-0 pointer-events-none select-none">
@@ -126,11 +143,15 @@
                     `;
                 }
 
+                const activeWpOnStart = window.KRAKEN_SYNC_WATCH_PARTY;
+                const isWpGuestOnStart = Boolean(activeWpOnStart && activeWpOnStart.role === 'guest');
+                const sharedHlsSidOnStart = (isWpGuestOnStart && activeWpOnStart.hlsSid) ? String(activeWpOnStart.hlsSid).trim() : '';
+
                 // Obtener Security Token para streaming por ID (Plex-style)
                 const tokenRes = await fetch('/api/stream/token', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ id: file.id, path: file.path })
+                    body: JSON.stringify({ id: file.id, path: file.path, session_id: sharedHlsSidOnStart || sid, caller_sid: sid })
                 });
                 const tokenData = await tokenRes.json();
 
@@ -152,7 +173,7 @@
                 if (typeof Artplayer === 'undefined') {
                     console.error("ArtPlayer NO CARGADO - usando fallback");
                     showToast("ArtPlayer no cargado, usando reproductor nativo", "error");
-                    showFallbackPlayer(screen, `/descargas/${videoPath}`, file);
+                    showFallbackPlayer(screenEl, `/descargas/${videoPath}`, file);
                     return;
                 }
 
@@ -160,9 +181,59 @@
                     window.krakenPendingResumeSeconds || (!file.is_finished ? file.progress_seconds : 0) || 0
                 )));
                 window.krakenPendingResumeSeconds = 0;
-                const startParam = initialResumeSeconds > 5 ? `&start=${initialResumeSeconds}` : '';
 
-                fetch(`/api/hls/play?id=${mediaId}&token=${streamToken}&sid=${sid}${startParam}`)
+                // Auto-Track Matching (estilo Nevu): recordar idioma/pista por serie
+                const _getSeriesTrackKey = (f) => {
+                    if (!f) return '';
+                    const rel = String(f.path || '').replace(/\\/g, '/');
+                    const isSeries = (f.folder_type === 'series') || /\/(?:season|temporada|s\d{1,2}e\d{1,2})/i.test(rel);
+                    if (!isSeries) return '';
+                    if (f.tmdb_id) return `tmdb:${f.tmdb_id}`;
+                    const parts = rel.split('/').filter(Boolean);
+                    return parts.length >= 3 ? `show:${parts.slice(0, 3).join('/').toLowerCase()}` : '';
+                };
+                const _loadSeriesTrackPref = (f) => {
+                    const k = _getSeriesTrackKey(f);
+                    if (!k) return null;
+                    try {
+                        const raw = localStorage.getItem(`kraken_series_track_pref:${k}`);
+                        return raw ? JSON.parse(raw) : null;
+                    } catch (_) { return null; }
+                };
+                const _saveSeriesTrackPref = (f, patch) => {
+                    const k = _getSeriesTrackKey(f);
+                    if (!k) return;
+                    try {
+                        const cur = _loadSeriesTrackPref(f) || {};
+                        localStorage.setItem(`kraken_series_track_pref:${k}`, JSON.stringify({ ...cur, ...patch }));
+                    } catch (_) {}
+                };
+
+                const savedSeriesPref = _loadSeriesTrackPref(file);
+                const VALID_VIDEO_QUALITIES = ['original', '1080p', '720p', '480p', '360p'];
+                const readSavedVideoQuality = () => {
+                    try {
+                        const raw = String(localStorage.getItem('kraken_video_quality') || 'original').trim().toLowerCase();
+                        return VALID_VIDEO_QUALITIES.includes(raw) ? raw : 'original';
+                    } catch (_) {
+                        return 'original';
+                    }
+                };
+                let selectedVideoQuality = (activeWpOnStart && VALID_VIDEO_QUALITIES.includes(String(activeWpOnStart?.quality || '').toLowerCase()))
+                    ? String(activeWpOnStart.quality).toLowerCase()
+                    : readSavedVideoQuality();
+                const startParam = initialResumeSeconds > 5 ? `&start=${initialResumeSeconds}` : '';
+                const sharedParam = sharedHlsSidOnStart ? `&shared_sid=${encodeURIComponent(sharedHlsSidOnStart)}` : '';
+                const qualityParam = (!isWpGuestOnStart && selectedVideoQuality !== 'original')
+                    ? `&quality=${encodeURIComponent(selectedVideoQuality)}&force_hls=1`
+                    : '';
+                const guestAudioParam = (isWpGuestOnStart && Number.isInteger(activeWpOnStart?.audioTrack) && activeWpOnStart.audioTrack >= 0)
+                    ? `&audio_track=${activeWpOnStart.audioTrack}`
+                    : ((savedSeriesPref && Number.isInteger(savedSeriesPref.audioIndex) && savedSeriesPref.audioIndex >= 0)
+                        ? `&audio_track=${savedSeriesPref.audioIndex}`
+                        : '');
+
+                fetch(`/api/hls/play?id=${mediaId}&token=${streamToken}&sid=${encodeURIComponent(sid)}&caller_sid=${encodeURIComponent(sid)}${sharedParam}${guestAudioParam}${qualityParam}${startParam}`)
                     .then(r => r.json())
                     .then(data => {
                         console.log("HLS API response:", data);
@@ -174,11 +245,28 @@
                                 setTimeout(() => loader.classList.add('hidden'), 300);
                             }
                             // Fallback al reproductor nativo
-                            showFallbackPlayer(screen, videoPath, file);
+                            showFallbackPlayer(screenEl, videoPath, file);
                             return;
                         }
 
                         window.currentVideoData = data;
+                        if (window.KRAKEN_SYNC_WATCH_PARTY && window.KRAKEN_SYNC_WATCH_PARTY.role === 'host' && window.KRAKEN_SYNC_WATCH_PARTY.roomId) {
+                            const curWp = window.KRAKEN_SYNC_WATCH_PARTY;
+                            if (String(mediaId || '') !== String(curWp.mediaId || '') || String(file.path || '') !== String(curWp.path || '')) {
+                                if (typeof window.notifyWatchPartyMediaChanged === 'function') {
+                                    window.notifyWatchPartyMediaChanged({
+                                        mediaId: mediaId || file.id || null,
+                                        path: file.path || '',
+                                        title: file.tmdb_title || file.title || 'Video',
+                                        hlsSid: (!data.direct_play && data.session_id) ? String(data.session_id) : '',
+                                        quality: selectedVideoQuality,
+                                        audioTrack: Number.isInteger(data.selected_audio_track) ? data.selected_audio_track : 0,
+                                        time: initialResumeSeconds,
+                                        isPlaying: true,
+                                    });
+                                }
+                            }
+                        }
                         if (window.currentVideoFile) {
                             window.currentVideoFile.subtitle_tracks = data.subtitle_tracks || [];
                             window.currentVideoFile.audio_tracks = data.audio_tracks || [];
@@ -251,6 +339,15 @@
                                 });
                             };
 
+                            const isGuestControlLocked = () => {
+                                const wp = window.KRAKEN_SYNC_WATCH_PARTY;
+                                return Boolean(wp && wp.role === 'guest' && wp.hostOnlyControl !== false);
+                            };
+                            const isSharedGuestSession = () => {
+                                const wp = window.KRAKEN_SYNC_WATCH_PARTY;
+                                return Boolean(wp && wp.role === 'guest');
+                            };
+
                             const audioSettingName = 'audio-track';
                             const audioSettingBase = {
                                 name: audioSettingName,
@@ -258,7 +355,14 @@
                                 tooltip: 'Default',
                                 selector: [{ html: 'Default', value: -1, default: true }],
                                 onSelect: function (item) {
+                                    if (isSharedGuestSession() && (data.shared_stream || isGuestControlLocked())) {
+                                        showToast('🔒 El organizador controla la pista de audio en la sala', 'info');
+                                        return item.html || 'Sala';
+                                    }
                                     const val = Number(item.value);
+                                    if (!Number.isNaN(val) && val >= 0) {
+                                        _saveSeriesTrackPref(file, { audioIndex: val });
+                                    }
                                     if (this._krakenAudioMode === 'hls' && this.hls && !Number.isNaN(val) && val >= 0 && Array.isArray(this.hls.audioTracks)) {
                                         this.hls.audioTrack = val;
                                         return item.html;
@@ -298,6 +402,7 @@
                                 onSelect: function (item) {
                                     const value = String(item.value || 'off');
                                     if (value === 'off') {
+                                        _saveSeriesTrackPref(file, { subOff: true });
                                         if (this.subtitle) this.subtitle.show = false;
                                         return 'Apagados';
                                     }
@@ -305,6 +410,7 @@
                                     const selectedIndex = Number(value);
                                     const track = subtitleTracks[selectedIndex];
                                     if (!track || !track.url || !this.subtitle) return 'Apagados';
+                                    _saveSeriesTrackPref(file, { subOff: false, subLang: String(track.language || track.title || '').toLowerCase() });
 
                                     const rawSubUrl = track.url.includes('%') ? track.url : encodeURI(track.url);
                                     const fullSubUrl = rawSubUrl.startsWith('/') ? (window.location.origin + rawSubUrl) : rawSubUrl;
@@ -325,6 +431,15 @@
                             };
 
                             if (subtitleTracks.length > 0) {
+                                if (savedSeriesPref && savedSeriesPref.subOff) {
+                                    data.subtitle_url = null;
+                                } else if (savedSeriesPref && savedSeriesPref.subLang) {
+                                    const matchedSub = subtitleTracks.find(s =>
+                                        String(s.language || '').toLowerCase() === savedSeriesPref.subLang ||
+                                        String(s.title || '').toLowerCase().includes(savedSeriesPref.subLang)
+                                    );
+                                    if (matchedSub && matchedSub.url) data.subtitle_url = matchedSub.url;
+                                }
                                 let activeSubtitleIdx = subtitleTracks.findIndex((s) => s.url === data.subtitle_url);
                                 if (activeSubtitleIdx < 0) activeSubtitleIdx = 0;
                                 subtitleSettingBase.selector = [
@@ -343,13 +458,51 @@
                                 }
                             }
 
+                            const VIDEO_QUALITY_OPTIONS = [
+                                { value: 'original', label: 'Original' },
+                                { value: '1080p', label: '1080p (6 Mbps)' },
+                                { value: '720p', label: '720p (3 Mbps)' },
+                                { value: '480p', label: '480p (Ahorro)' },
+                                { value: '360p', label: '360p (Red baja)' },
+                            ];
+                            if (data.quality && VALID_VIDEO_QUALITIES.includes(String(data.quality).toLowerCase())) {
+                                selectedVideoQuality = String(data.quality).toLowerCase();
+                            }
+                            const getQualityLabel = (q) => (VIDEO_QUALITY_OPTIONS.find(o => o.value === q) || VIDEO_QUALITY_OPTIONS[0]).label;
+                            const qualitySettingBase = {
+                                name: 'video-quality',
+                                html: 'Calidad',
+                                tooltip: isSharedGuestSession() ? `Calidad de Sala: ${getQualityLabel(selectedVideoQuality)}` : getQualityLabel(selectedVideoQuality),
+                                selector: isSharedGuestSession()
+                                    ? [{ html: `Calidad de Sala: ${selectedVideoQuality.toUpperCase()}`, value: selectedVideoQuality, default: true }]
+                                    : VIDEO_QUALITY_OPTIONS.map(opt => ({
+                                        html: opt.label,
+                                        value: opt.value,
+                                        default: opt.value === selectedVideoQuality,
+                                    })),
+                                onSelect: function (item) {
+                                    if (isSharedGuestSession()) {
+                                        showToast('🔒 La calidad la define el organizador de la sala', 'info');
+                                        return `Calidad de Sala: ${selectedVideoQuality.toUpperCase()}`;
+                                    }
+                                    const nextQ = VALID_VIDEO_QUALITIES.includes(String(item.value || '').toLowerCase())
+                                        ? String(item.value).toLowerCase()
+                                        : 'original';
+                                    if (typeof this.switchVideoQuality === 'function') {
+                                        this.switchVideoQuality(nextQ);
+                                    }
+                                    return getQualityLabel(nextQ);
+                                }
+                            };
+
                             const castSupported = !!(
                                 window.__krakenCastReady &&
                                 typeof artplayerPluginChromecast === 'function'
                             );
 
                             let art = null;
-                            const artSettings = [audioSettingBase, subtitleSettingBase];
+                            let _bufferPoller = null;
+                            const artSettings = [qualitySettingBase, audioSettingBase, subtitleSettingBase];
                             // Usar dominio público para Cast (el Chromecast no accede a localhost)
                             const playbackUrl = data.url.startsWith('/') ? (window.location.origin + data.url) : data.url;
                             const publicOrigin = window.__krakenPublicUrl || window.location.origin;
@@ -387,7 +540,8 @@
                                     gestureType: 'lrud'
                                 },
                                 moreVideoAttr: {
-                                    crossorigin: 'anonymous'
+                                    crossorigin: 'anonymous',
+                                    ...(data.direct_play ? { preload: 'auto' } : {})
                                 },
                                 controls: [
                                     {
@@ -397,6 +551,10 @@
                                         tooltip: 'Anterior',
                                         style: { padding: '0 10px' },
                                         click: function () {
+                                            if (isGuestControlLocked()) {
+                                                showToast('🔒 El organizador controla el cambio de título en la sala', 'info');
+                                                return;
+                                            }
                                             if (typeof playPrevious === 'function') playPrevious();
                                         }
                                     },
@@ -407,6 +565,10 @@
                                         tooltip: 'Siguiente',
                                         style: { padding: '0 10px' },
                                         click: function () {
+                                            if (isGuestControlLocked()) {
+                                                showToast('🔒 El organizador controla el cambio de título en la sala', 'info');
+                                                return;
+                                            }
                                             if (typeof playNext === 'function') playNext();
                                         }
                                     },
@@ -418,16 +580,6 @@
                                         style: { padding: '0 10px' },
                                         click: function () {
                                             if (typeof showConnectModal === 'function') showConnectModal();
-                                        }
-                                    },
-                                    {
-                                        position: 'right',
-                                        index: 10,
-                                        html: '<i class="fa-solid fa-xmark"></i>',
-                                        tooltip: 'Salir',
-                                        style: { padding: '0 10px' },
-                                        click: function () {
-                                            exitVideoMode();
                                         }
                                     },
                                     {
@@ -483,9 +635,13 @@
                                         };
                                         setLoaderProgress(15);
 
+                                        const desiredHlsStart = Number.isFinite(art?._hlsStartPosition)
+                                            ? art._hlsStartPosition
+                                            : ((data.virtual_vod && initialResumeSeconds > 5) ? initialResumeSeconds : 0);
+
                                         const hls = new Hls({
                                             autoStartLoad: true,
-                                            startPosition: 0,
+                                            startPosition: desiredHlsStart > 0 ? desiredHlsStart : 0,
                                             liveDurationInfinity: false,
                                             lowLatencyMode: false,
                                             liveSyncDurationCount: 3,
@@ -508,9 +664,9 @@
                                             clearInterval(bufferCheck);
                                             setLoaderProgress(100);
 
-                                            if (!art._hlsJumpedToZero) {
+                                            if (!art._hlsJumpedToZero && !(desiredHlsStart > 5)) {
                                                 try {
-                                                    if (video.buffered.length > 0 && video.currentTime > 1.5 && (!window.krakenPendingResumeSeconds || window.krakenPendingResumeSeconds <= 5)) {
+                                                    if (video.buffered.length > 0 && video.currentTime > 1.5) {
                                                         const safeStart = video.buffered.start(0);
                                                         if (safeStart <= 2.5 && video.buffered.end(0) > safeStart + 2.0) {
                                                             video.currentTime = safeStart <= 0.5 ? 0 : safeStart;
@@ -644,6 +800,14 @@
                                             hls.destroy();
                                         });
                                     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+                                        const desiredNativeStart = Number.isFinite(art?._hlsStartPosition)
+                                            ? art._hlsStartPosition
+                                            : ((data.virtual_vod && initialResumeSeconds > 5) ? initialResumeSeconds : 0);
+                                        if (desiredNativeStart > 5) {
+                                            video.addEventListener('loadedmetadata', () => {
+                                                try { video.currentTime = desiredNativeStart; } catch (_) { }
+                                            }, { once: true });
+                                        }
                                         video.src = url;
                                     } else {
                                         art.notice.show = 'No soporta reproducción HLS nativa en este navegador';
@@ -656,11 +820,17 @@
                             }
 
                             art = new Artplayer(artConfig);
-                            art._hlsTimeOffset = data.direct_play ? 0 : Number(data.start_time || (initialResumeSeconds > 5 ? initialResumeSeconds : 0));
+                            art._hlsTimeOffset = (data.direct_play || data.virtual_vod)
+                                ? 0
+                                : Number(data.start_time || (initialResumeSeconds > 5 ? initialResumeSeconds : 0));
+                            art._hlsStartPosition = (data.virtual_vod && initialResumeSeconds > 5) ? initialResumeSeconds : 0;
+                            if (!data.direct_play && !data.virtual_vod && art._hlsTimeOffset > 0) {
+                                try { art.subtitleOffset = -art._hlsTimeOffset; } catch (_) { }
+                            }
 
                             // Para Direct Play (.mp4/.webm/.m4v), saltar de inmediato vía HTTP 206 Range request.
-                            // Para HLS (.mkv transcodificado), FFmpeg ya arrancó con -ss en start_time, por lo que
-                            // seg_000.ts empieza exactamente en el punto de "Seguir viendo" sin esperar segmentos.
+                            // Para Virtual VOD HLS (.mkv/.avi transcodificado), el manifest VOD expone toda la línea de
+                            // tiempo y FFmpeg busca/salta automáticamente al segmento solicitado sin desplazar subtítulos.
                             if (data.direct_play && initialResumeSeconds > 5) {
                                 let directResumed = false;
                                 const applyDirectResume = () => {
@@ -677,11 +847,10 @@
                                 art.on('video:canplay', applyDirectResume);
                             }
 
-                            // Función universal para saltar a cualquier segundo real de la película (incluso si el
-                            // segmento HLS aún no ha sido codificado por FFmpeg).
+                            // Función universal para saltar a cualquier segundo real de la película.
                             art.seekToMovieTime = async (targetSeconds) => {
                                 const desiredSec = Math.max(0, Math.floor(Number(targetSeconds || 0)));
-                                if (data.direct_play || !art.hls) {
+                                if (data.direct_play || data.virtual_vod || !art.hls) {
                                     art.currentTime = desiredSec;
                                     return;
                                 }
@@ -692,7 +861,7 @@
                                     art.currentTime = relativeSec;
                                     return;
                                 }
-                                // Si el usuario o el Cine Remote salta a una zona aún no codificada (o anterior al offset),
+                                // Si el usuario o el Cine Remote salta en modo no-virtual a una zona aún no codificada,
                                 // reiniciamos FFmpeg con -ss en ese segundo exacto.
                                 const oldSid = data.session_id || sid;
                                 const nextSid = Math.random().toString(36).substring(2, 12);
@@ -701,7 +870,8 @@
                                     const idParam = mediaId ? `id=${encodeURIComponent(mediaId)}` : `file=${file.path.split('/').map(p => encodeURIComponent(p)).join('/')}`;
                                     const tokenParam = (data.token || streamToken) ? `&token=${encodeURIComponent(data.token || streamToken)}` : '';
                                     const audioParam = Number.isInteger(selectedBackendAudio) ? `&audio_track=${selectedBackendAudio}` : '';
-                                    const resp = await fetch(`/api/hls/play?${idParam}${tokenParam}&sid=${nextSid}${audioParam}&start=${desiredSec}`);
+                                    const qualParam = selectedVideoQuality !== 'original' ? `&quality=${encodeURIComponent(selectedVideoQuality)}&force_hls=1` : '';
+                                    const resp = await fetch(`/api/hls/play?${idParam}${tokenParam}&sid=${nextSid}&caller_sid=${encodeURIComponent(sid)}${audioParam}${qualParam}&start=${desiredSec}`);
                                     const nextData = await resp.json().catch(() => ({}));
                                     if (!resp.ok || nextData.error || !nextData.url) {
                                         throw new Error(nextData.error || `HTTP ${resp.status}`);
@@ -710,8 +880,15 @@
                                         fetch(`/api/hls/stop?sid=${oldSid}`, { method: 'POST' }).catch(() => {});
                                     }
                                     data.session_id = nextData.session_id || nextSid;
-                                    art._hlsTimeOffset = nextData.direct_play ? 0 : desiredSec;
+                                    data.virtual_vod = !!nextData.virtual_vod;
+                                    art._hlsTimeOffset = (nextData.direct_play || nextData.virtual_vod) ? 0 : desiredSec;
+                                    art._hlsStartPosition = nextData.virtual_vod ? desiredSec : 0;
                                     art._hlsJumpedToZero = false;
+                                    if (!nextData.direct_play && !nextData.virtual_vod && art._hlsTimeOffset > 0) {
+                                        try { art.subtitleOffset = -art._hlsTimeOffset; } catch (_) { }
+                                    } else {
+                                        try { art.subtitleOffset = 0; } catch (_) { }
+                                    }
                                     const nextFullUrl = nextData.url.startsWith('/') ? (window.location.origin + nextData.url) : nextData.url;
                                     if (typeof art.switchUrl === 'function') {
                                         art.switchUrl(nextFullUrl);
@@ -779,6 +956,12 @@
                                     }
                                     if (topControls) {
                                         topControls.classList.remove('opacity-0', 'pointer-events-none');
+                                    }
+                                    const wpChatBtn = document.getElementById('krk-watch-party-chat-btn');
+                                    if (wpChatBtn) {
+                                        const showWp = Boolean(window.KRAKEN_SYNC_WATCH_PARTY);
+                                        wpChatBtn.classList.toggle('hidden', !showWp);
+                                        wpChatBtn.classList.toggle('flex', showWp);
                                     }
                                     if (quickEmojis && window.KRAKEN_SYNC_WATCH_PARTY) {
                                         quickEmojis.classList.remove('opacity-0', 'pointer-events-none');
@@ -867,6 +1050,11 @@
                                     if (!isDouble) return;
 
                                     if (e.cancelable) e.preventDefault(); // evita el click sintético / toggle de controles
+                                    if (isGuestControlLocked()) {
+                                        art.notice.show = '🔒 El organizador controla la reproducción de la sala';
+                                        _lastTapAt = 0;
+                                        return;
+                                    }
                                     if (zone === 'center') {
                                         if (art.playing) art.pause(); else art.play();
                                         showTapFeedback('center', art.playing ? '<i class="fa-solid fa-play"></i>' : '<i class="fa-solid fa-pause"></i>');
@@ -900,6 +1088,17 @@
 
                             const refreshAudioTracks = () => {
                                 if (!art || !art.setting || typeof art.setting.update !== 'function') return;
+
+                                if (isSharedGuestSession() && (data.shared_stream || isGuestControlLocked())) {
+                                    const lockedLabel = '🔒 Controlado por organizador';
+                                    art.setting.update({
+                                        ...audioSettingBase,
+                                        tooltip: lockedLabel,
+                                        selector: [{ html: lockedLabel, value: -1, default: true }],
+                                    });
+                                    art._krakenAudioMode = 'locked_guest';
+                                    return;
+                                }
 
                                 let tracks = [];
                                 let activeIndex = -1;
@@ -993,7 +1192,8 @@
                                     const idParam = mediaId ? `id=${encodeURIComponent(mediaId)}` : `file=${file.path.split('/').map(p => encodeURIComponent(p)).join('/')}`;
                                     const tokenParam = (data.token || streamToken) ? `&token=${encodeURIComponent(data.token || streamToken)}` : '';
                                     const startQuery = previousTime > 2 ? `&start=${previousTime}` : '';
-                                    const resp = await fetch(`/api/hls/play?${idParam}${tokenParam}&sid=${nextSid}&audio_track=${normalized}${startQuery}`);
+                                    const qualParam = selectedVideoQuality !== 'original' ? `&quality=${encodeURIComponent(selectedVideoQuality)}&force_hls=1` : '';
+                                    const resp = await fetch(`/api/hls/play?${idParam}${tokenParam}&sid=${nextSid}&caller_sid=${encodeURIComponent(sid)}&audio_track=${normalized}${qualParam}${startQuery}`);
                                     const nextData = await resp.json().catch(() => ({}));
                                     if (!resp.ok) {
                                         throw new Error(nextData.error || `HTTP ${resp.status}`);
@@ -1003,17 +1203,25 @@
                                     }
 
                                     if (oldSid && oldSid !== nextData.session_id) {
-                                        fetch(`/api/hls/stop?sid=${oldSid}`, { method: 'POST' }).catch(() => { });
+                                        fetch(`/api/hls/stop?sid=${encodeURIComponent(oldSid)}&caller_sid=${encodeURIComponent(sid)}`, { method: 'POST' }).catch(() => { });
                                     }
                                     data.session_id = nextData.session_id || nextSid;
+                                    _currentHlsSessionId = data.session_id;
+                                    data.virtual_vod = !!nextData.virtual_vod;
 
                                     backendAudioTracks = Array.isArray(nextData.audio_tracks) ? nextData.audio_tracks : backendAudioTracks;
                                     selectedBackendAudio = Number.isInteger(nextData.selected_audio_track)
                                         ? nextData.selected_audio_track
                                         : normalized;
 
-                                    art._hlsTimeOffset = nextData.direct_play ? 0 : (previousTime > 2 ? previousTime : 0);
+                                    art._hlsTimeOffset = (nextData.direct_play || nextData.virtual_vod) ? 0 : (previousTime > 2 ? previousTime : 0);
+                                    art._hlsStartPosition = (nextData.virtual_vod && previousTime > 2) ? previousTime : 0;
                                     art._hlsJumpedToZero = false;
+                                    if (!nextData.direct_play && !nextData.virtual_vod && art._hlsTimeOffset > 0) {
+                                        try { art.subtitleOffset = -art._hlsTimeOffset; } catch (_) { }
+                                    } else {
+                                        try { art.subtitleOffset = 0; } catch (_) { }
+                                    }
                                     const nextFullUrl = nextData.url.startsWith('/') ? (window.location.origin + nextData.url) : nextData.url;
                                     if (typeof art.switchUrl === 'function') {
                                         art.switchUrl(nextFullUrl);
@@ -1023,7 +1231,7 @@
 
                                     const restorePlayback = () => {
                                         try {
-                                            if (nextData.direct_play && previousTime > 0) {
+                                            if ((nextData.direct_play || nextData.virtual_vod) && previousTime > 0 && Math.abs((art.currentTime || 0) - previousTime) > 3) {
                                                 art.currentTime = previousTime;
                                             }
                                         } catch (_) { }
@@ -1040,12 +1248,150 @@
                                     }, 2000);
 
                                     showToast(`🎵 Audio: ${targetLabel || 'cambiado'}`, 'success');
+                                    if (typeof window.notifyWatchPartyStreamChanged === 'function') {
+                                        window.notifyWatchPartyStreamChanged({
+                                            hlsSid: data.session_id,
+                                            audioTrack: selectedBackendAudio,
+                                            audioLabel: targetLabel || '',
+                                            time: previousTime,
+                                        });
+                                    }
                                 } catch (error) {
                                     console.error('Error cambiando audio HLS:', error);
                                     const message = error && error.message ? error.message : 'No se pudo cambiar el audio';
                                     showToast(`No se pudo cambiar el audio: ${message}`, 'error');
                                     hiddenLoader();
                                     refreshAudioTracks();
+                                }
+                            };
+
+                            art.getCurrentHlsSessionId = () => (data && !data.direct_play && data.session_id) ? String(data.session_id) : '';
+                            art.getCurrentVideoQuality = () => selectedVideoQuality;
+                            art.getCurrentAudioTrack = () => normalizeAudioIndex(selectedBackendAudio);
+                            art.getRealCurrentTime = () => Number(art._hlsTimeOffset || 0) + Number(art.currentTime || 0);
+
+                            art.switchVideoQuality = async (targetQuality, opts = {}) => {
+                                const nextQ = VALID_VIDEO_QUALITIES.includes(String(targetQuality || '').toLowerCase())
+                                    ? String(targetQuality).toLowerCase()
+                                    : 'original';
+                                const forceHls = Boolean(opts.forceHls || nextQ !== 'original');
+                                const skipNotify = Boolean(opts.skipNotify);
+                                if (!opts.allowSame && nextQ === selectedVideoQuality && (!forceHls || !data.direct_play)) {
+                                    return data.session_id || '';
+                                }
+                                if (isSharedGuestSession() && !opts.fromRoomSync) {
+                                    showToast('🔒 La calidad la controla el organizador de la sala', 'info');
+                                    return data.session_id || '';
+                                }
+                                if (!file || (!file.id && !file.path)) return '';
+
+                                const previousTime = Math.floor(Number(art._hlsTimeOffset || 0) + Number(art.currentTime || 0));
+                                const wasPlaying = !art.paused;
+                                const oldSid = (!data.direct_play && data.session_id) ? data.session_id : '';
+                                const nextSid = Math.random().toString(36).substring(2, 12);
+                                const activeSubBefore = art.subtitle && art.subtitle.show && art.subtitle.url
+                                    ? { url: art.subtitle.url, type: art.subtitle.type || resolveSubtitleType(art.subtitle.url) }
+                                    : null;
+
+                                selectedVideoQuality = nextQ;
+                                if (!opts.fromRoomSync && !opts.skipPersist) {
+                                    try { localStorage.setItem('kraken_video_quality', nextQ); } catch (_) {}
+                                    const nb = window.KrakenMobile || window.KrakenTV;
+                                    if (nb && typeof nb.syncNativeQualityPrefs === 'function') {
+                                        try { nb.syncNativeQualityPrefs(nextQ, localStorage.getItem('kraken_audio_quality') || 'original'); } catch (_) {}
+                                    }
+                                }
+                                if (loader) loader.classList.remove('hidden', 'opacity-0');
+
+                                try {
+                                    const idParam = mediaId ? `id=${encodeURIComponent(mediaId)}` : `file=${file.path.split('/').map(p => encodeURIComponent(p)).join('/')}`;
+                                    const tokenParam = (data.token || streamToken) ? `&token=${encodeURIComponent(data.token || streamToken)}` : '';
+                                    const audParam = Number.isInteger(selectedBackendAudio) ? `&audio_track=${selectedBackendAudio}` : '';
+                                    const qualParam = `&quality=${encodeURIComponent(nextQ)}${forceHls ? '&force_hls=1' : ''}`;
+                                    const startQ = previousTime > 2 ? `&start=${previousTime}` : '';
+                                    const resp = await fetch(`/api/hls/play?${idParam}${tokenParam}&sid=${nextSid}&caller_sid=${encodeURIComponent(sid)}${audParam}${qualParam}${startQ}`);
+                                    const nextData = await resp.json().catch(() => ({}));
+                                    if (!resp.ok || nextData.error || !nextData.url) {
+                                        throw new Error(nextData.error || `HTTP ${resp.status}`);
+                                    }
+                                    const activeWp = window.KRAKEN_SYNC_WATCH_PARTY;
+                                    const isHostingRoom = Boolean(activeWp && activeWp.role === 'host');
+                                    if (oldSid && oldSid !== nextData.session_id && !isHostingRoom) {
+                                        fetch(`/api/hls/stop?sid=${encodeURIComponent(oldSid)}&caller_sid=${encodeURIComponent(sid)}`, { method: 'POST' }).catch(() => {});
+                                    }
+                                    data.session_id = nextData.session_id || nextSid;
+                                    data.direct_play = !!nextData.direct_play;
+                                    data.virtual_vod = !!nextData.virtual_vod;
+                                    data.quality = nextData.quality || nextQ;
+                                    _currentHlsSessionId = data.session_id;
+                                    window.currentVideoData = data;
+                                    art._hlsTimeOffset = (nextData.direct_play || nextData.virtual_vod) ? 0 : (previousTime > 2 ? previousTime : 0);
+                                    art._hlsStartPosition = (nextData.virtual_vod && previousTime > 2) ? previousTime : 0;
+                                    art._hlsJumpedToZero = false;
+                                    if (!nextData.direct_play && !nextData.virtual_vod && art._hlsTimeOffset > 0) {
+                                        try { art.subtitleOffset = -art._hlsTimeOffset; } catch (_) {}
+                                    } else {
+                                        try { art.subtitleOffset = 0; } catch (_) {}
+                                    }
+
+                                    const nextFullUrl = nextData.url.startsWith('/') ? (window.location.origin + nextData.url) : nextData.url;
+                                    if (typeof art.switchUrl === 'function') {
+                                        await art.switchUrl(nextFullUrl);
+                                    } else {
+                                        art.url = nextFullUrl;
+                                    }
+
+                                    const restoreQ = () => {
+                                        try {
+                                            if ((nextData.direct_play || nextData.virtual_vod) && previousTime > 0 && Math.abs((art.currentTime || 0) - previousTime) > 3) {
+                                                art.currentTime = previousTime;
+                                            }
+                                            if (activeSubBefore && art.subtitle) {
+                                                if (typeof art.subtitle.switch === 'function') {
+                                                    art.subtitle.switch(activeSubBefore.url, { type: activeSubBefore.type, encoding: 'utf-8' });
+                                                }
+                                                art.subtitle.show = true;
+                                            }
+                                        } catch (_) {}
+                                        if (wasPlaying) art.play().catch(() => {});
+                                        hiddenLoader();
+                                        art.off('video:canplay', restoreQ);
+                                    };
+                                    art.on('video:canplay', restoreQ);
+                                    setTimeout(hiddenLoader, 2500);
+
+                                    if (art.setting && typeof art.setting.update === 'function') {
+                                        art.setting.update({
+                                            ...qualitySettingBase,
+                                            tooltip: getQualityLabel(selectedVideoQuality),
+                                            selector: VIDEO_QUALITY_OPTIONS.map(opt => ({
+                                                html: opt.label,
+                                                value: opt.value,
+                                                default: opt.value === selectedVideoQuality,
+                                            })),
+                                        });
+                                    }
+                                    if (!opts.silent) showToast(`📺 Calidad: ${getQualityLabel(selectedVideoQuality)}`, 'success');
+                                    if (!skipNotify && typeof window.notifyWatchPartyStreamChanged === 'function') {
+                                        window.notifyWatchPartyStreamChanged({
+                                            hlsSid: data.session_id,
+                                            quality: selectedVideoQuality,
+                                            audioTrack: selectedBackendAudio,
+                                            audioLabel: '',
+                                            time: previousTime,
+                                        });
+                                    }
+                                    if (oldSid && oldSid !== nextData.session_id && isHostingRoom) {
+                                        setTimeout(() => {
+                                            fetch(`/api/hls/stop?sid=${encodeURIComponent(oldSid)}&caller_sid=${encodeURIComponent(sid)}`, { method: 'POST' }).catch(() => {});
+                                        }, 5000);
+                                    }
+                                    return data.session_id || '';
+                                } catch (err) {
+                                    console.error('Error cambiando calidad de video:', err);
+                                    showToast(`No se pudo cambiar la calidad: ${err.message || err}`, 'error');
+                                    hiddenLoader();
+                                    return '';
                                 }
                             };
 
@@ -1056,15 +1402,85 @@
                                 art.video.audioTracks.addEventListener('change', refreshAudioTracks);
                             }
 
+                            art.attachToSharedWatchPartyStream = async ({ hlsSid, audioTrack, audioLabel, time, isPlaying }) => {
+                                if (!hlsSid || !art || art.isDestroy) return;
+                                const targetSec = Math.max(0, Math.floor(Number(time || 0)));
+                                window._isHandlingWatchPartyRemoteSync = true;
+                                if (loader) loader.classList.remove('hidden', 'opacity-0');
+                                try {
+                                    const tokRes = await fetch('/api/stream/token', {
+                                        method: 'POST',
+                                        headers: { 'Content-Type': 'application/json' },
+                                        body: JSON.stringify({ id: mediaId || file.id, path: file.path, session_id: hlsSid })
+                                    });
+                                    const tokJson = await tokRes.json().catch(() => ({}));
+                                    const effTok = tokJson.token || data.token || streamToken;
+                                    const idParam = (mediaId || tokJson.id) ? `id=${encodeURIComponent(mediaId || tokJson.id)}` : `file=${videoPath}`;
+                                    const audParam = Number.isInteger(audioTrack) ? `&audio_track=${audioTrack}` : '';
+                                    const startQ = targetSec > 2 ? `&start=${targetSec}` : '';
+                                    const playResp = await fetch(`/api/hls/play?${idParam}&token=${encodeURIComponent(effTok)}&sid=${encodeURIComponent(sid)}&caller_sid=${encodeURIComponent(sid)}&shared_sid=${encodeURIComponent(hlsSid)}${audParam}${startQ}`);
+                                    const nextData = await playResp.json().catch(() => ({}));
+                                    if (!playResp.ok || !nextData.url) {
+                                        throw new Error(nextData.error || `HTTP ${playResp.status}`);
+                                    }
+                                    data.session_id = nextData.session_id || hlsSid;
+                                    data.shared_stream = true;
+                                    data.virtual_vod = !!nextData.virtual_vod;
+                                    data.token = effTok;
+                                    _currentHlsSessionId = data.session_id;
+                                    selectedBackendAudio = Number.isInteger(nextData.selected_audio_track) ? nextData.selected_audio_track : (audioTrack || 0);
+                                    art._hlsTimeOffset = (nextData.direct_play || nextData.virtual_vod) ? 0 : targetSec;
+                                    art._hlsStartPosition = (nextData.virtual_vod && targetSec > 2) ? targetSec : 0;
+                                    art._hlsJumpedToZero = false;
+                                    const nextFullUrl = nextData.url.startsWith('/') ? (window.location.origin + nextData.url) : nextData.url;
+                                    if (typeof art.switchUrl === 'function') {
+                                        await art.switchUrl(nextFullUrl);
+                                    } else {
+                                        art.url = nextFullUrl;
+                                    }
+                                    if ((nextData.direct_play || nextData.virtual_vod) && targetSec > 0) {
+                                        try { art.currentTime = targetSec; } catch (_) {}
+                                    }
+                                    if (isPlaying === false) {
+                                        art.pause();
+                                    } else {
+                                        art.play().catch(() => {});
+                                    }
+                                    refreshAudioTracks();
+                                    showToast(`🎵 El organizador cambió el audio${audioLabel ? ': ' + audioLabel : ''}`, 'info');
+                                } catch (err) {
+                                    console.warn('[WatchParty] Error enganchando nuevo stream compartido:', err);
+                                } finally {
+                                    hiddenLoader();
+                                    setTimeout(() => { window._isHandlingWatchPartyRemoteSync = false; }, 1200);
+                                }
+                            };
+
                             art.on('ready', () => {
                                 refreshAudioTracks();
                                 art.on('video:play', () => {
+                                    if (isGuestControlLocked()) return;
                                     if (typeof broadcastWatchPartySync === 'function') broadcastWatchPartySync('play', Number(art._hlsTimeOffset || 0) + Number(art.currentTime || 0));
                                 });
                                 art.on('video:pause', () => {
+                                    if (typeof flushVideoProgressNow === 'function') flushVideoProgressNow();
+                                    if (isGuestControlLocked()) return;
                                     if (typeof broadcastWatchPartySync === 'function') broadcastWatchPartySync('pause', Number(art._hlsTimeOffset || 0) + Number(art.currentTime || 0));
                                 });
                                 art.on('video:seeked', () => {
+                                    if (typeof flushVideoProgressNow === 'function') flushVideoProgressNow();
+                                    if (window._isHandlingWatchPartyRemoteSync) return;
+                                    if (isGuestControlLocked()) {
+                                        if (typeof window.getWatchPartyExpectedTime === 'function') {
+                                            const expSec = window.getWatchPartyExpectedTime();
+                                            const curSec = Number(art._hlsTimeOffset || 0) + Number(art.currentTime || 0);
+                                            if (expSec !== null && Math.abs(curSec - expSec) > 4.0 && typeof window.resyncWatchParty === 'function') {
+                                                art.notice.show = '🔒 El organizador controla el tiempo de la sala';
+                                                window.resyncWatchParty({ silent: true });
+                                            }
+                                        }
+                                        return;
+                                    }
                                     if (typeof broadcastWatchPartySync === 'function') broadcastWatchPartySync('seek', Number(art._hlsTimeOffset || 0) + Number(art.currentTime || 0));
                                 });
                                 // Aplicar preferencias de velocidad y volumen por defecto
@@ -1081,11 +1497,12 @@
                                 art.notice.show = `Volumen: ${Math.round(newVol * 100)}%`;
                             }, { passive: false });
 
+                            let startDirectPlayback = null;
                             // Pantalla de carga inteligente (solo para HLS, no direct play)
                             if (!data.direct_play) {
                                 // Polling de segmentos HLS - solo ocultar loader, playback lo controla el m3u8 handler
                                 const sid = data.session_id;
-                                let bufferPoller = setInterval(() => {
+                                _bufferPoller = setInterval(() => {
                                     fetch(`/api/hls/status?sid=${sid}`)
                                         .then(r => r.json())
                                         .then(s => {
@@ -1093,14 +1510,47 @@
                                             // Aqui solo detenemos el poller cuando la sesion ya esta lista para
                                             // no pegarle al servidor de mas.
                                             if (s.ready) {
-                                                clearInterval(bufferPoller);
+                                                clearInterval(_bufferPoller);
+                                                _bufferPoller = null;
                                             }
                                         })
-                                        .catch(() => clearInterval(bufferPoller));
+                                        .catch(() => {
+                                            clearInterval(_bufferPoller);
+                                            _bufferPoller = null;
+                                        });
                                 }, 1000);
                             } else {
-                                // Direct play: ocultar loader al estar listo
+                                // WKWebView puede quedarse en metadata hasta que se solicite play().
+                                let directFailureReported = false;
+                                const reportDirectFailure = () => {
+                                    if (art.isDestroy || directFailureReported) return;
+                                    directFailureReported = true;
+                                    hiddenLoader();
+                                    const code = art.video && art.video.error ? art.video.error.code : 0;
+                                    const detail = ({ 1: 'carga cancelada', 2: 'error de red', 3: 'error de decodificación', 4: 'formato no compatible' })[code] || 'no se pudo iniciar el video';
+                                    console.error('[DirectPlay] Error de reproducción', code);
+                                    showToast(`No se pudo reproducir: ${detail}${code ? ` [MEDIA ${code}]` : ''}`, 'error');
+                                };
                                 art.on('ready', hiddenLoader);
+                                art.on('video:canplay', hiddenLoader);
+                                art.on('video:playing', hiddenLoader);
+                                art.on('video:error', reportDirectFailure);
+                                startDirectPlayback = () => {
+                                    if (art.video && art.video.readyState >= 3) hiddenLoader();
+                                    if (art.video && art.video.error) {
+                                        reportDirectFailure();
+                                        return;
+                                    }
+                                    art.play().catch(error => {
+                                        if (art.isDestroy || error.name === 'AbortError') return;
+                                        if (error.name === 'NotAllowedError') {
+                                            hiddenLoader();
+                                            showToast('Pulsa reproducir para iniciar el video', 'info');
+                                            return;
+                                        }
+                                        reportDirectFailure();
+                                    });
+                                };
                             }
 
                             // No avanzar si el video nunca llegó a reproducirse. HLS puede emitir
@@ -1110,13 +1560,14 @@
 art.on('ended', () => {
                                 if (!_videoPlaybackStarted || _endedTriggered) return;
                                 _endedTriggered = true;
+                                if (typeof flushVideoProgressNow === 'function') flushVideoProgressNow({ forceFinished: true });
                                 stopProgressTracking();
                                 if (getVideoPrefs().autonext !== false) playNext();
                             });
 
                             // ═══════ KEEPALIVE PING para sesión HLS (evita cleanup por inactividad) ═══════
                             let _hlsKeepaliveInterval = null;
-                            const _currentHlsSessionId = data.session_id;
+                            let _currentHlsSessionId = data.session_id;
                             const _currentMediaId = file.id || null;
                             const _currentToken = data.token || null;
 
@@ -1205,14 +1656,18 @@ art.on('ended', () => {
                                     btn.disabled = true;
 
                                     try {
+                                        const resumeAt = Math.max(0, Math.floor(Number(art._hlsTimeOffset || 0) + Number(art.currentTime || 0)));
                                         const res = await fetch('/api/hls/reconnect', {
                                             method: 'POST',
                                             headers: { 'Content-Type': 'application/json' },
                                             body: JSON.stringify({
                                                 old_session_id: _currentHlsSessionId,
+                                                caller_sid: (typeof MY_SESSION_ID !== 'undefined' && MY_SESSION_ID) ? MY_SESSION_ID : (localStorage.getItem('kraken_sid') || 'default'),
                                                 token: _currentToken,
                                                 media_id: _currentMediaId,
-                                                audio_track: data.selected_audio_track || null
+                                                audio_track: data.selected_audio_track || null,
+                                                quality: selectedVideoQuality || 'original',
+                                                start_time: resumeAt
                                             })
                                         });
 
@@ -1220,6 +1675,19 @@ art.on('ended', () => {
                                         if (!res.ok) throw new Error(newData.error || 'Reconexión fallida');
 
                                         console.log('[HLS] Reconexión exitosa, nueva sesión:', newData.session_id);
+                                        if (newData.session_id) {
+                                            data.session_id = newData.session_id;
+                                            _currentHlsSessionId = newData.session_id;
+                                        }
+                                        data.virtual_vod = !!newData.virtual_vod;
+                                        art._hlsTimeOffset = (newData.direct_play || newData.virtual_vod) ? 0 : resumeAt;
+                                        art._hlsStartPosition = (newData.virtual_vod && resumeAt > 2) ? resumeAt : 0;
+                                        art._hlsJumpedToZero = false;
+                                        if (!newData.direct_play && !newData.virtual_vod && art._hlsTimeOffset > 0) {
+                                            try { art.subtitleOffset = -art._hlsTimeOffset; } catch (_) { }
+                                        } else {
+                                            try { art.subtitleOffset = 0; } catch (_) { }
+                                        }
 
                                         // Actualizar URL del reproductor
                                         const newUrl = newData.url.startsWith('/')
@@ -1227,17 +1695,21 @@ art.on('ended', () => {
                                             : newData.url;
                                         art.switchUrl(newUrl);
 
-                                        if (newData.token) {
-                                            // Actualizar token si cambió
-                                        }
-
                                         overlay.remove();
                                         _reconnecting = false;
 
                                         // Reiniciar keepalive con nueva sesión
                                         stopHlsKeepalive();
-                                        // El nuevo session_id no se almacena aquí, pero el keepalive
-                                        // ya no es crítico porque el usuario acaba de reconectar
+                                        startHlsKeepalive();
+                                        if (typeof window.notifyWatchPartyStreamChanged === 'function') {
+                                            window.notifyWatchPartyStreamChanged({
+                                                hlsSid: data.session_id,
+                                                quality: selectedVideoQuality || 'original',
+                                                audioTrack: selectedBackendAudio,
+                                                audioLabel: '',
+                                                time: resumeAt,
+                                            });
+                                        }
                                     } catch (err) {
                                         console.error('[HLS] Reconexión fallida:', err);
                                         btn.textContent = 'Error — cerrar y reabrir';
@@ -1299,6 +1771,9 @@ art.on('ended', () => {
                                         <div style="display:flex; align-items:center; justify-content:center; width:40px; height:40px; background:linear-gradient(135deg,#10b981,#059669); border-radius:50%; flex-shrink:0;">
                                             <i class="fa-solid fa-forward-step" style="color:white; font-size:14px;"></i>
                                         </div>
+                                        <button type="button" id="next-ep-cancel-btn" style="width:26px; height:26px; border-radius:9999px; background:rgba(255,255,255,0.1); color:#a1a1aa; border:none; display:flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0;" title="Cancelar">
+                                            <i class="fa-solid fa-xmark" style="font-size:11px;"></i>
+                                        </button>
                                     </div>
                                     <div style="margin-top:8px; height:3px; background:rgba(255,255,255,0.1); border-radius:2px; overflow:hidden;">
                                         <div id="next-ep-progress" style="height:100%; background:#10b981; width:100%; transition: width linear;"></div>
@@ -1310,6 +1785,7 @@ art.on('ended', () => {
                                     clearInterval(_nextEpCountdown);
                                     removeNextEpOverlay();
                                     _endedTriggered = true;
+                                    if (typeof flushVideoProgressNow === 'function') flushVideoProgressNow({ forceFinished: true });
                                     stopProgressTracking();
                                     playNext();
                                 });
@@ -1325,6 +1801,13 @@ art.on('ended', () => {
                                 // Insertar en el container de ArtPlayer
                                 const artContainer = document.getElementById('artplayer-container');
                                 if (artContainer) artContainer.appendChild(overlay);
+                                const cancelBtn = overlay.querySelector('#next-ep-cancel-btn');
+                                if (cancelBtn) {
+                                    cancelBtn.addEventListener('click', (ev) => {
+                                        ev.stopPropagation();
+                                        removeNextEpOverlay();
+                                    });
+                                }
 
                                 // Countdown
                                 let secondsLeft = NEXT_EP_SECONDS;
@@ -1338,6 +1821,7 @@ art.on('ended', () => {
                                         clearInterval(_nextEpCountdown);
                                         removeNextEpOverlay();
                                         _endedTriggered = true;
+                                        if (typeof flushVideoProgressNow === 'function') flushVideoProgressNow({ forceFinished: true });
                                         stopProgressTracking();
                                         playNext();
                                     }
@@ -1381,7 +1865,8 @@ art.on('ended', () => {
 
                                 const hlsOffset = Number(art._hlsTimeOffset || 0);
                                 const realCurrentTime = hlsOffset + Number(art.currentTime || 0);
-                                const knownTotalDuration = Number(data.duration || file.duration || 0);
+                                const _rawKnownDur = Number(data.duration || file.duration_sec || file.duration_seconds || 0);
+                                const knownTotalDuration = Number.isFinite(_rawKnownDur) ? _rawKnownDur : 0;
                                 const streamDuration = Number(art.duration || 0);
                                 const effectiveDuration = Math.max(knownTotalDuration, hlsOffset + streamDuration);
 
@@ -1408,12 +1893,17 @@ art.on('ended', () => {
                                     _endedTriggered = true;
                                     removeNextEpOverlay();
                                     console.log('[ArtPlayer] timeupdate safety -> near end, triggering playNext');
-                                    setTimeout(() => { stopProgressTracking(); playNext(); }, 1000);
+                                    setTimeout(() => {
+                                        if (typeof flushVideoProgressNow === 'function') flushVideoProgressNow({ forceFinished: true });
+                                        stopProgressTracking();
+                                        playNext();
+                                    }, 1000);
                                 }
                             });
 
                             // Guardar referencia para cleanup
                             window.currentArtPlayer = art;
+                            if (startDirectPlayback) startDirectPlayback();
 
                             // Start progress tracking heartbeat (every 10s)
                             if (typeof startProgressTracking === 'function' && file.id) {
@@ -1423,9 +1913,19 @@ art.on('ended', () => {
                             // Cleanup al cerrar
                             window.cleanupVideo = () => {
                                 stopHlsKeepalive();
+                                if (_bufferPoller) {
+                                    clearInterval(_bufferPoller);
+                                    _bufferPoller = null;
+                                }
                                 stopProgressTracking();
                                 if (window.currentArtPlayer) {
-                                    fetch(`/api/hls/stop?sid=${data.session_id}`, { method: 'POST' }).catch(() => { });
+                                    const keepSharedStream = Boolean(
+                                        data.shared_stream ||
+                                        (window.KRAKEN_SYNC_WATCH_PARTY && window.KRAKEN_SYNC_WATCH_PARTY.role === 'guest')
+                                    );
+                                    if (!keepSharedStream && data.session_id) {
+                                        fetch(`/api/hls/stop?sid=${encodeURIComponent(data.session_id)}&caller_sid=${encodeURIComponent(sid)}`, { method: 'POST' }).catch(() => { });
+                                    }
                                     window.currentArtPlayer.destroy();
                                     window.currentArtPlayer = null;
                                 }
@@ -1434,7 +1934,7 @@ art.on('ended', () => {
                     })
                     .catch(err => {
                         console.error("Error con HLS:", err);
-                        showFallbackPlayer(screen, videoPath, file);
+                        showFallbackPlayer(screenEl, videoPath, file);
                     });
 
                 updateQueueUI();
@@ -1449,12 +1949,19 @@ art.on('ended', () => {
                 const screenEl = screen || document.getElementById('artplayer-container');
                 if (screenEl) {
                     const rawPath = String(videoPath || '');
-                    const resolvedSrc = rawPath.startsWith('/descargas/') || rawPath.startsWith('http')
+                    let resolvedSrc = rawPath.startsWith('/descargas/') || rawPath.startsWith('http')
                         ? rawPath
                         : `/descargas/${rawPath.replace(/^\/+/, '')}`;
+                    const jwtTok = (window.krakenAuth && typeof window.krakenAuth.getToken === 'function')
+                        ? window.krakenAuth.getToken()
+                        : localStorage.getItem('kraken_auth_token');
+                    if (resolvedSrc.startsWith('/descargas/') && !resolvedSrc.includes('token=') && jwtTok) {
+                        resolvedSrc += (resolvedSrc.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(jwtTok);
+                    }
+                    const safeAttr = typeof escapeHtml === 'function' ? escapeHtml(resolvedSrc) : resolvedSrc.replace(/"/g, '&quot;');
                     screenEl.innerHTML = `
                         <video id="main-video"
-                               src="${resolvedSrc}"
+                               src="${safeAttr}"
                                preload="auto"
                                playsinline
                                crossorigin="anonymous"
@@ -1520,7 +2027,11 @@ art.on('ended', () => {
                         }
                     });
                     videoEl.addEventListener('timeupdate', updateVideoProgress);
-                    videoEl.onended = () => { stopProgressTracking(); playNext(); };
+                    videoEl.onended = () => {
+                        if (typeof flushVideoProgressNow === 'function') flushVideoProgressNow({ forceFinished: true });
+                        stopProgressTracking();
+                        playNext();
+                    };
                     videoEl.volume = parseFloat(localStorage.getItem('vortex_vol') || '1');
                     if (window.innerWidth < 768) {
                         document.body.style.overflow = 'hidden';
@@ -1740,7 +2251,11 @@ art.on('ended', () => {
 
                 // Recargar video con stream específico
                 const videoPath = currentFile.path.split('/').map(p => encodeURIComponent(p)).join('/');
-                video.src = `/descargas/${videoPath}#t=${currentTime}&audio_track=${streamIndex}`;
+                const jwtTok = (window.krakenAuth && typeof window.krakenAuth.getToken === 'function')
+                    ? window.krakenAuth.getToken()
+                    : localStorage.getItem('kraken_auth_token');
+                const tokQ = jwtTok ? `?token=${encodeURIComponent(jwtTok)}` : '';
+                video.src = `/descargas/${videoPath}${tokQ}#t=${currentTime}&audio_track=${streamIndex}`;
 
                 video.load();
 
@@ -1963,11 +2478,18 @@ art.on('ended', () => {
              * Cierra el reproductor de video, guarda el progreso de visualización y libera la sesión HLS en el servidor.
              */
             function exitVideoMode() {
+                if (typeof flushVideoProgressNow === 'function') {
+                    flushVideoProgressNow({ keepalive: true });
+                }
+                if (window.KRAKEN_SYNC_WATCH_PARTY && !window._switchingWatchPartyMedia && typeof window.stopWatchParty === 'function') {
+                    window.stopWatchParty({ silent: true });
+                }
                 window.currentVideoFile = null;
                 window.currentVideoData = null;
                 // Cleanup HLS session si existe
                 if (typeof window.cleanupVideo === 'function') {
                     window.cleanupVideo();
+                    window.cleanupVideo = null;
                 }
                 if (typeof stopProgressTracking === 'function') {
                     stopProgressTracking();
@@ -1993,11 +2515,20 @@ art.on('ended', () => {
 
                 const view = document.getElementById('view-player');
                 if (view) view.classList.add('hidden');
+                if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+                    document.exitFullscreen().catch(() => {});
+                }
+                if (typeof window.applyPhoneOrientationPolicy === 'function') {
+                    window.applyPhoneOrientationPolicy(false);
+                }
+                const mbNav = document.getElementById('mobile-bottom-nav');
+                if (mbNav) mbNav.classList.remove('hidden');
 
                 const loader = document.getElementById('video-loader');
                 if (loader) loader.classList.add('hidden');
 
                 document.body.style.overflow = '';
+                document.body.classList.add('overflow-hidden');
 
                 // Reiniciar states
                 isSeeking = false;
@@ -2063,10 +2594,12 @@ art.on('ended', () => {
  */
 function toggleVideoFullscreen() {
 
-                // Mostrar la UI nativa de Kraken de nuevo
-                document.querySelectorAll('.cine-controls, .cine-header, #dt-left, #dt-right, #dt-center').forEach(el => {
-                    if (el) el.classList.remove('hidden');
-                });
+                // Mostrar la UI nativa de respaldo solo cuando NO está activo ArtPlayer
+                if (!window.currentArtPlayer) {
+                    document.querySelectorAll('.cine-controls, .cine-header, #dt-left, #dt-right, #dt-center').forEach(el => {
+                        if (el) el.classList.remove('hidden');
+                    });
+                }
 
                 const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
 

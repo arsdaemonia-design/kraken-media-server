@@ -14,14 +14,44 @@ import re
 
 # Generar o cargar secreto persistente
 def _get_or_create_secret():
-    secret_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '.kraken_secret')
-    secret_path = os.path.normpath(secret_path)
-    if os.path.exists(secret_path):
-        with open(secret_path, 'r') as f:
-            return f.read().strip()
+    import sys
+    import config
+    local_secret = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '.kraken_secret'))
+    appdata_secret = os.path.join(config.app_data_dir, '.kraken_secret')
+
+    # 1. Preferir app_data_dir en todas las plataformas (evita secretos compartidos en repo)
+    if os.path.exists(appdata_secret):
+        try:
+            with open(appdata_secret, 'r', encoding='utf-8') as f:
+                val = f.read().strip()
+                if val:
+                    return val
+        except OSError:
+            pass
+
+    # 2. En Windows, migrar secreto local previo hacia app_data_dir si existía para no invalidar sesiones
+    if sys.platform == 'win32' and os.path.exists(local_secret):
+        try:
+            with open(local_secret, 'r', encoding='utf-8') as f:
+                val = f.read().strip()
+            if val:
+                try:
+                    os.makedirs(config.app_data_dir, exist_ok=True)
+                    with open(appdata_secret, 'w', encoding='utf-8') as wf:
+                        wf.write(val)
+                except OSError:
+                    pass
+                return val
+        except OSError:
+            pass
+
     secret = secrets.token_hex(32)
-    with open(secret_path, 'w') as f:
-        f.write(secret)
+    try:
+        os.makedirs(config.app_data_dir, exist_ok=True)
+        with open(appdata_secret, 'w', encoding='utf-8') as f:
+            f.write(secret)
+    except OSError:
+        pass
     return secret
 
 JWT_SECRET = _get_or_create_secret()
@@ -97,30 +127,36 @@ def create_token(user_email, username='', is_superadmin=False, expires_at=None, 
     signature = hmac.new(JWT_SECRET.encode(), payload_b64.encode(), hashlib.sha256).hexdigest()
     return f"{payload_b64}.{signature}"
 
-def verify_token(token):
-    """Verify and decode a token. Returns payload dict or None. Checkea blacklist."""
+def inspect_token_status(token):
+    """Inspecciona firma, expiración y blacklist del token.
+
+    Retorna `(is_valid: bool, payload: dict | None, expired_or_revoked: bool)`.
+    """
     if not token or '.' not in token:
-        return None
+        return (False, None, False)
     try:
         payload_b64, signature = token.rsplit('.', 1)
         expected_sig = hmac.new(JWT_SECRET.encode(), payload_b64.encode(), hashlib.sha256).hexdigest()
         if not hmac.compare_digest(signature, expected_sig):
-            return None
+            return (False, None, False)
         payload = json.loads(base64.urlsafe_b64decode(payload_b64))
-        if payload.get('exp', 0) < time.time():
-            return None
-
-        # Check blacklist por JTI
+        import state
         jti = payload.get('jti')
-        if jti:
-            # Import late para evitar circular dependency
-            import state
-            if state.is_token_blacklisted(jti):
-                return None
-
-        return payload
+        if jti and state.is_token_blacklisted(jti):
+            return (False, payload, True)
+        if state.is_user_email_revoked(payload.get('email'), payload.get('iat')):
+            return (False, payload, True)
+        if payload.get('exp', 0) < time.time():
+            return (False, payload, True)
+        return (True, payload, False)
     except Exception:
-        return None
+        return (False, None, False)
+
+
+def verify_token(token):
+    """Verify and decode a token. Returns payload dict or None. Checkea blacklist."""
+    valid, payload, _ = inspect_token_status(token)
+    return payload if valid else None
 
 # ═══ Invite Codes ═══
 
@@ -134,6 +170,7 @@ MEDIA_QUERY_AUTH_PREFIXES = (
     '/api/tv/music/stream',
     '/api/tv/music/lyrics',
     '/api/tv/poster',
+    '/api/tv/thumbnail',
     '/api/tv/backdrop',
     '/api/tv/music/cover',
     '/stream',
@@ -141,6 +178,7 @@ MEDIA_QUERY_AUTH_PREFIXES = (
     '/caratula',
     '/api/hls',
     '/api/stream',
+    '/api/events',
     '/hls'
 )
 

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="PosterItem" extends="Group">
+    <interface>
+        <field id="itemContent" type="node" onChange="onContentChanged" />
+        <field id="focusPercent" type="float" onChange="onFocusChanged" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/source/utils.brs" />
+    <script type="text/brightscript" uri="pkg:/components/items/PosterItem.brs" />
+    <children>
+        <Group id="cardRoot" scaleRotateCenter="[122, 179]">
+            <Poster id="focusBorder" uri="pkg:/images/focus_ring_244x358.png" width="244" height="358" translation="[0, 0]" blendColor="0xFFFFFF00" />
+            <Rectangle id="posterBg" width="236" height="350" translation="[4, 4]" color="0x0F172AFF" />
+            <Poster id="poster" width="236" height="350" translation="[4, 4]" loadWidth="236" loadHeight="350" loadDisplayMode="scaleToFit" loadingBitmapUri="pkg:/images/poster_placeholder.png" failedBitmapUri="pkg:/images/poster_placeholder.png" />
+            <Poster uri="pkg:/images/corner_mask_236x350.png" width="236" height="350" translation="[4, 4]" />
+
+            <Poster id="badgeBg" uri="pkg:/images/badge_76x26.png" width="76" height="26" translation="[156, 12]" blendColor="0x05070BD8" visible="false" />
+            <Label id="badgeLbl" width="76" height="26" translation="[156, 12]" horizAlign="center" vertAlign="center" color="0x34D399FF" maxLines="1" visible="false">
+                <Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="13" />
+            </Label>
+
+            <Rectangle id="progBg" width="220" height="5" translation="[12, 339]" color="0x0F172AD8" visible="false" />
+            <Rectangle id="progFill" width="0" height="5" translation="[12, 339]" color="0x10B981FF" visible="false" />
+
+            <Label id="titleLbl" width="236" height="26" translation="[4, 362]" color="0xF1F5F9FF" maxLines="1" ellipsizeOnBoundary="true">
+                <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="17" />
+            </Label>
+            <Label id="metaLbl" width="236" height="20" translation="[4, 388]" color="0x94A3B8FF" maxLines="1" ellipsizeOnBoundary="true">
+                <Font role="font" uri="pkg:/fonts/Inter-Regular.ttf" size="13" />
+            </Label>
+        </Group>
+    </children>
+</component>

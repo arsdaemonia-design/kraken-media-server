@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="SearchView" extends="Group">
+    <interface>
+        <field id="serverUrl" type="string" />
+        <field id="catalogItems" type="array" onChange="onCatalogChanged" />
+        <field id="catalogTotal" type="integer" />
+        <field id="itemPicked" type="assocarray" alwaysNotify="true" />
+        <field id="closeRequested" type="boolean" alwaysNotify="true" />
+        <function name="resetAndOpen" />
+        <function name="runTestQuery" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/source/utils.brs" />
+    <script type="text/brightscript" uri="pkg:/components/views/SearchView.brs" />
+    <children>
+        <Rectangle width="1920" height="1080" color="0x05070BFF" />
+        <Group id="focusAnchor" focusable="true" />
+
+        <Label width="600" height="44" translation="[96, 44]" color="0xFFFFFFFF" text="Buscar en Kraken">
+            <Font role="font" uri="pkg:/fonts/Inter-Bold.ttf" size="34" />
+        </Label>
+
+        <Rectangle id="btnTypeBg" width="760" height="58" translation="[96, 108]" color="0x141A26FF" />
+        <Poster id="btnTypeIcon" uri="pkg:/images/ic_search.png" width="26" height="26" translation="[116, 124]" blendColor="0x34D399FF" />
+        <Label id="btnTypeLbl" width="690" height="58" translation="[154, 108]" vertAlign="center" color="0xFFFFFFFF" text="Presiona OK para escribir…">
+            <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="20" />
+        </Label>
+
+        <Rectangle id="btnClearBg" width="160" height="58" translation="[876, 108]" color="0x1E293BFF" />
+        <Label id="btnClearLbl" width="160" height="58" translation="[876, 108]" horizAlign="center" vertAlign="center" color="0xFFFFFFFF" text="Limpiar">
+            <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="18" />
+        </Label>
+
+        <Rectangle id="btnCloseBg" width="150" height="58" translation="[1056, 108]" color="0x1E293BFF" />
+        <Label id="btnCloseLbl" width="150" height="58" translation="[1056, 108]" horizAlign="center" vertAlign="center" color="0xFFFFFFFF" text="Cerrar">
+            <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="18" />
+        </Label>
+
+        <Label id="countLbl" width="600" height="32" translation="[96, 184]" color="0x34D399FF" text="">
+            <Font role="font" uri="pkg:/fonts/Inter-SemiBold.ttf" size="17" />
+        </Label>
+        <MarkupGrid id="grid" translation="[96, 232]" itemComponentName="PosterItem" numColumns="6" numRows="2" itemSize="[246, 412]" itemSpacing="[42, 20]" vertFocusAnimationStyle="floatingFocus" horizFocusAnimationStyle="floatingFocus" drawFocusFeedback="false" />
+    </children>
+</component>

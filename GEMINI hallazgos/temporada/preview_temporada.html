@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kraken — Preview 6 Temporadas OLED</title>
+  <link rel="stylesheet" href="./seasonal.css" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #050505; color: #f8fafc; font-family: system-ui, -apple-system, sans-serif; min-height: 100vh; }
+    .krk-topbar-demo { position: relative; height: 54px; background: #0a0a0a; border-bottom: 1px solid rgba(255,255,255,0.1); display: flex; align-items: center; justify-content: center; }
+    .krk-brand { position: relative; z-index: 2; display: flex; align-items: center; gap: 12px; }
+    .krk-logo-wrap { width: 30px; height: 30px; border-radius: 50%; background: #0d1b1e; border: 1.5px solid rgba(16,185,129,0.65); display: grid; place-items: center; color: #34d399; font-weight: 900; font-size: 13px; }
+    .krk-wordmark { font-size: 19px; font-weight: 900; letter-spacing: 0.22em; background: linear-gradient(180deg, #fff 0%, #94a3b8 55%, #475569 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .krk-xi { -webkit-text-fill-color: #10b981; }
+    .krk-sub { display: block; font-size: 8px; letter-spacing: 0.34em; color: #10b981; font-weight: 700; text-transform: uppercase; text-align: center; }
+    .wrap { max-width: 880px; margin: 28px auto; padding: 0 20px; }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 22px; }
+    button { background: #121722; color: #e2e8f0; border: 1px solid rgba(255,255,255,0.12); padding: 8px 14px; border-radius: 10px; font-weight: 700; font-size: 12.5px; cursor: pointer; }
+    button:hover { border-color: #10b981; color: #fff; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+    .card { background: #090d14; border: 1px solid rgba(255,255,255,0.08); border-radius: 16px; padding: 18px; text-align: center; cursor: pointer; transition: border-color .2s; }
+    .card:hover { border-color: rgba(16,185,129,0.5); }
+    .card h3 { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #6ee7b7; margin-bottom: 12px; }
+    .card img { width: 56px; height: 56px; margin-bottom: 10px; }
+    .card p { font-size: 11.5px; color: #94a3b8; }
+  </style>
+</head>
+<body>
+  <header class="krk-topbar-demo">
+    <div class="krk-brand">
+      <div class="krk-logo-wrap">K</div>
+      <div>
+        <div class="krk-wordmark">KRAK<span class="krk-xi">Ξ</span>N</div>
+        <span class="krk-sub">Media Server</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="controls">
+      <button onclick="applyKrakenSeasonTheme('winter')">Navidad (12–28 dic)</button>
+      <button onclick="applyKrakenSeasonTheme('halloween')">Halloween (24–31 oct)</button>
+      <button onclick="applyKrakenSeasonTheme('muertos')">Día de Muertos (1–3 nov)</button>
+      <button onclick="applyKrakenSeasonTheme('spring')">Primavera (20–26 mar)</button>
+      <button onclick="applyKrakenSeasonTheme('summer')">Verano (20–28 jun)</button>
+      <button onclick="applyKrakenSeasonTheme('autumn')">Otoño (22–28 sep)</button>
+      <button onclick="applyKrakenSeasonTheme('off')">Normal (86% del año)</button>
+    </div>
+
+    <div class="grid">
+      <div class="card" onclick="applyKrakenSeasonTheme('winter')"><h3>Navidad · 12–28 dic</h3><img src="./snowflake_frost.svg" alt="" /><p>Copo frost + gorro logo</p></div>
+      <div class="card" onclick="applyKrakenSeasonTheme('halloween')"><h3>Halloween · 24–31 oct</h3><img src="./halloween_pumpkin.svg" alt="" /><p>Calabaza ámbar + morado</p></div>
+      <div class="card" onclick="applyKrakenSeasonTheme('muertos')"><h3>Día de Muertos · 1–3 nov</h3><img src="./muertos_cempasuchil.svg" alt="" /><p>Cempasúchil + magenta</p></div>
+      <div class="card" onclick="applyKrakenSeasonTheme('spring')"><h3>Primavera · 20–26 mar</h3><img src="./spring_blossom.svg" alt="" /><p>Cerezo + brote esmeralda</p></div>
+      <div class="card" onclick="applyKrakenSeasonTheme('summer')"><h3>Verano · 20–28 jun</h3><img src="./summer_sunwave.svg" alt="" /><p>Sol cálido + ola cyan</p></div>
+      <div class="card" onclick="applyKrakenSeasonTheme('autumn')"><h3>Otoño · 22–28 sep</h3><img src="./autumn_leaf.svg" alt="" /><p>Hoja de arce + ocre</p></div>
+    </div>
+  </main>
+
+  <script src="./seasonal.js"></script>
+  <script>applyKrakenSeasonTheme('winter');</script>
+</body>
+</html>

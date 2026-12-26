@@ -3,10 +3,33 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>{{ title }} - {{ artist }} | Kraken Share</title>
+    <title>{{ title }}{% if media_type == 'video' %}{% if year %} ({{ year }}){% endif %} | Kraken Cine Share{% else %} - {{ artist }} | Kraken Share{% endif %}</title>
     <meta name="robots" content="noindex, nofollow">
+    {% if media_type == 'video' %}
+    <meta property="og:type" content="{% if is_episode %}video.episode{% else %}video.movie{% endif %}">
+    <meta property="og:site_name" content="Kraken Media Server">
+    <meta property="og:title" content="{{ title }}{% if episode_label %} · {{ episode_label }}{% endif %}{% if year %} ({{ year }}){% endif %}">
+    <meta property="og:description" content="{{ (overview or 'Video compartido temporalmente desde Kraken Media Server.') | truncate(180) }}">
+    <meta property="og:image" content="{{ backdrop_url or cover_url }}">
+    <meta property="og:url" content="{{ share_url }}">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="{{ title }}{% if episode_label %} · {{ episode_label }}{% endif %}">
+    <meta name="twitter:description" content="{{ (overview or 'Reproducción temporal privada en Kraken Media Server.') | truncate(180) }}">
+    <meta name="twitter:image" content="{{ backdrop_url or cover_url }}">
+    {% else %}
+    <meta property="og:type" content="music.song">
+    <meta property="og:site_name" content="Kraken Media Server">
+    <meta property="og:title" content="{{ title }} — {{ artist }}">
+    <meta property="og:description" content="Escucha esta canción compartida de forma privada en Kraken Media Server{% if album %} · {{ album }}{% endif %}.">
+    <meta property="og:image" content="{{ cover_url }}">
+    <meta property="og:url" content="{{ share_url }}">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="{{ title }} — {{ artist }}">
+    <meta name="twitter:description" content="Reproducción temporal privada en Kraken Media Server">
+    <meta name="twitter:image" content="{{ cover_url }}">
+    {% endif %}
     <link rel="icon" type="image/x-icon" href="/assets/kraken-512.ico">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="/assets/fontawesome.min.css">
     <style>
         :root {
             --bg-deep: #080a0f;
@@ -441,6 +464,145 @@
             justify-content: center;
             font-size: 30px;
         }
+
+        /* Cine Share Video Mode */
+        .cine-card {
+            max-width: 960px;
+            padding: 20px;
+            gap: 16px;
+        }
+        .cine-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        .cine-brand {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            font-weight: 800;
+            letter-spacing: 0.4px;
+            font-size: 14px;
+            color: #fff;
+        }
+        .cine-brand-dot {
+            width: 28px;
+            height: 28px;
+            border-radius: 9px;
+            background: linear-gradient(135deg, #10b981, #06b6d4);
+            color: #05070b;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+        }
+        .cine-stage {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 16 / 9;
+            border-radius: 18px;
+            overflow: hidden;
+            background: #04060a;
+            border: 1px solid rgba(255,255,255,0.12);
+            box-shadow: 0 20px 50px rgba(0,0,0,0.65);
+        }
+        .cine-stage video {
+            width: 100%;
+            height: 100%;
+            display: block;
+            background: #000;
+        }
+        .cine-loading {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            background: rgba(5,7,11,0.72);
+            color: #e5e7eb;
+            font-size: 13px;
+            font-weight: 600;
+            pointer-events: none;
+            transition: opacity 0.25s ease;
+        }
+        .cine-loading.hidden { opacity: 0; pointer-events: none; }
+        .cine-toolbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            flex-wrap: wrap;
+            background: rgba(0,0,0,0.35);
+            border: 1px solid rgba(255,255,255,0.08);
+            border-radius: 14px;
+            padding: 10px 12px;
+        }
+        .cine-selects {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .cine-select {
+            background: rgba(15, 23, 42, 0.9);
+            color: #f3f4f6;
+            border: 1px solid rgba(255,255,255,0.14);
+            border-radius: 10px;
+            padding: 7px 10px;
+            font-size: 12px;
+            font-weight: 600;
+            outline: none;
+            cursor: pointer;
+        }
+        .cine-select:focus { border-color: #10b981; }
+        .cine-meta {
+            display: flex;
+            gap: 16px;
+            align-items: flex-start;
+        }
+        .cine-poster {
+            width: 82px;
+            aspect-ratio: 2 / 3;
+            border-radius: 12px;
+            object-fit: cover;
+            border: 1px solid rgba(255,255,255,0.12);
+            background: #111827;
+            flex-shrink: 0;
+        }
+        .cine-badges {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+            margin: 6px 0;
+        }
+        .cine-badge {
+            font-size: 11px;
+            font-weight: 700;
+            padding: 3px 9px;
+            border-radius: 999px;
+            background: rgba(255,255,255,0.08);
+            border: 1px solid rgba(255,255,255,0.12);
+            color: #e5e7eb;
+        }
+        .cine-badge-ep {
+            background: rgba(16, 185, 129, 0.16);
+            border-color: rgba(16, 185, 129, 0.4);
+            color: #34d399;
+        }
+        .cine-overview {
+            font-size: 13px;
+            line-height: 1.55;
+            color: #cbd5e1;
+            margin-top: 6px;
+        }
+        @media (max-width: 640px) {
+            .cine-poster { display: none; }
+        }
     </style>
 </head>
 <body>
@@ -465,6 +627,282 @@
             </div>
         </div>
     </div>
+    {% elif media_type == 'video' %}
+    <!-- MODO CINE SHARE (VIDEO) -->
+    <div class="player-card cine-card">
+        <div class="cine-top">
+            <div class="cine-brand">
+                <span class="cine-brand-dot"><i class="fa-solid fa-film"></i></span>
+                <span>Kraken Cine Share</span>
+            </div>
+            <div class="pill-expiry" style="align-self:auto;">
+                <div class="pulse-dot"></div>
+                <span>Expira en: <strong id="countdown-text">Calculando...</strong></span>
+            </div>
+        </div>
+
+        <div class="cine-stage" id="cine-stage">
+            <video id="cine-video" controls playsinline preload="metadata" poster="{{ backdrop_url or cover_url }}"></video>
+            <div class="cine-loading" id="cine-loading">
+                <i class="fa-solid fa-circle-notch fa-spin" style="font-size:26px;color:#34d399;"></i>
+                <span id="cine-loading-text">Preparando stream...</span>
+            </div>
+        </div>
+
+        <div class="cine-toolbar">
+            <div class="cine-selects">
+                <label style="font-size:11px;color:#9ca3af;font-weight:700;">Calidad</label>
+                <select id="cine-quality" class="cine-select">
+                    <option value="original">Original</option>
+                    <option value="1080p">1080p (6 Mbps)</option>
+                    <option value="720p">720p (3 Mbps)</option>
+                    <option value="480p">480p (Ahorro)</option>
+                    <option value="360p">360p (Red baja)</option>
+                </select>
+                <label style="font-size:11px;color:#9ca3af;font-weight:700;margin-left:4px;">Audio</label>
+                <select id="cine-audio" class="cine-select">
+                    <option value="0">Audio principal</option>
+                </select>
+                <label style="font-size:11px;color:#9ca3af;font-weight:700;margin-left:4px;">Subtítulos</label>
+                <select id="cine-subs" class="cine-select">
+                    <option value="-1">Desactivados</option>
+                </select>
+            </div>
+            <button type="button" class="btn-lyrics-toggle" id="cine-fullscreen-btn">
+                <i class="fa-solid fa-expand"></i>
+                <span>Pantalla completa</span>
+            </button>
+        </div>
+
+        <div class="cine-meta">
+            <img class="cine-poster" src="{{ cover_url }}" alt="Póster" onerror="this.style.display='none';">
+            <div style="flex:1;min-width:0;">
+                <h1 style="font-size:22px;font-weight:800;color:#fff;line-height:1.25;">{{ title }}</h1>
+                <div class="cine-badges">
+                    {% if is_episode and episode_label %}
+                    <span class="cine-badge cine-badge-ep">{{ episode_label }}</span>
+                    {% endif %}
+                    {% if series_name %}
+                    <span class="cine-badge">{{ series_name }}</span>
+                    {% endif %}
+                    {% if year %}
+                    <span class="cine-badge">{{ year }}</span>
+                    {% endif %}
+                    <span class="cine-badge" id="cine-mode-badge">Directo</span>
+                </div>
+                {% if overview %}
+                <p class="cine-overview">{{ overview }}</p>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="footer-info">
+            <span>Kraken Media Server • Enlace Temporal Cifrado</span>
+            <span>Acceso directo sin inicio de sesión</span>
+        </div>
+    </div>
+
+    <script src="/assets/hls.min.js"></script>
+    <script>
+        (function() {
+            const shareToken = {{ token | tojson }};
+            const expiresAt = {{ expires_at | default(0) }};
+            const video = document.getElementById('cine-video');
+            const loading = document.getElementById('cine-loading');
+            const loadingText = document.getElementById('cine-loading-text');
+            const qualitySel = document.getElementById('cine-quality');
+            const audioSel = document.getElementById('cine-audio');
+            const subsSel = document.getElementById('cine-subs');
+            const modeBadge = document.getElementById('cine-mode-badge');
+            const fsBtn = document.getElementById('cine-fullscreen-btn');
+            const countdownText = document.getElementById('countdown-text');
+
+            let hls = null;
+            let currentSessionId = '';
+            let currentQuality = 'original';
+            let currentAudio = 0;
+            let currentSubIdx = -1;
+            let currentSubTracks = [];
+
+            function setLoading(show, msg) {
+                if (msg) loadingText.textContent = msg;
+                loading.classList.toggle('hidden', !show);
+            }
+
+            function updateCountdown() {
+                const diff = expiresAt - (Date.now() / 1000);
+                if (diff <= 0) {
+                    countdownText.textContent = 'Expirado';
+                    try { video.pause(); } catch (_) {}
+                    setTimeout(() => window.location.reload(), 1200);
+                    return;
+                }
+                const h = Math.floor(diff / 3600);
+                const m = Math.floor((diff % 3600) / 60);
+                const s = Math.floor(diff % 60);
+                countdownText.textContent = h > 0 ? `${h}h ${m}m ${s}s` : `${m}m ${s}s`;
+            }
+            setInterval(updateCountdown, 1000);
+            updateCountdown();
+
+            function clearSubtitleTracks() {
+                while (video.querySelector('track')) {
+                    video.querySelector('track').remove();
+                }
+            }
+
+            function applySubtitles(tracks, selectedIdx) {
+                currentSubTracks = Array.isArray(tracks) ? tracks : [];
+                subsSel.innerHTML = '<option value="-1">Desactivados</option>';
+                currentSubTracks.forEach((tr, i) => {
+                    const opt = document.createElement('option');
+                    opt.value = String(i);
+                    opt.textContent = tr.label || tr.title || tr.language || `Subtítulo ${i + 1}`;
+                    subsSel.appendChild(opt);
+                });
+                const idx = Math.max(-1, Math.min(currentSubTracks.length - 1, Number(selectedIdx)));
+                subsSel.value = String(idx);
+                setActiveSubtitle(idx);
+            }
+
+            function setActiveSubtitle(idx) {
+                currentSubIdx = idx;
+                clearSubtitleTracks();
+                if (idx < 0 || !currentSubTracks[idx]) return;
+                const tr = currentSubTracks[idx];
+                const el = document.createElement('track');
+                el.kind = 'subtitles';
+                el.label = tr.label || tr.title || 'Subtítulo';
+                el.srclang = tr.language || 'es';
+                el.src = tr.url;
+                el.default = true;
+                video.appendChild(el);
+                if (video.textTracks && video.textTracks.length > 0) {
+                    video.textTracks[0].mode = 'showing';
+                }
+            }
+
+            function populateAudioTracks(tracks, selectedIdx) {
+                const list = Array.isArray(tracks) ? tracks : [];
+                audioSel.innerHTML = '';
+                if (!list.length) {
+                    const opt = document.createElement('option');
+                    opt.value = '0';
+                    opt.textContent = 'Audio principal';
+                    audioSel.appendChild(opt);
+                    return;
+                }
+                list.forEach((tr, i) => {
+                    const idx = tr.index !== undefined ? tr.index : i;
+                    const opt = document.createElement('option');
+                    opt.value = String(idx);
+                    opt.textContent = tr.title || tr.label || tr.language || `Pista ${i + 1}`;
+                    audioSel.appendChild(opt);
+                });
+                audioSel.value = String(selectedIdx ?? 0);
+            }
+
+            async function loadPlayback(opts) {
+                const q = opts.quality || currentQuality || 'original';
+                const aud = opts.audio_track !== undefined ? opts.audio_track : currentAudio;
+                const startSec = Math.max(0, Number(opts.start || 0));
+                const autoPlay = opts.autoplay !== false;
+                setLoading(true, q === 'original' ? 'Cargando video...' : `Adaptando a ${q}...`);
+
+                try {
+                    const params = new URLSearchParams({
+                        quality: q,
+                        audio_track: String(aud),
+                        start: startSec.toFixed(1),
+                    });
+                    if (currentSessionId) params.set('prev_sid', currentSessionId);
+                    const res = await fetch(`/share/${encodeURIComponent(shareToken)}/playback?${params.toString()}`);
+                    const data = await res.json();
+                    if (!res.ok || !data.ok) {
+                        setLoading(true, data.error || 'No se pudo iniciar la reproducción');
+                        return;
+                    }
+                    currentSessionId = data.direct_play ? '' : (data.session_id || '');
+                    currentQuality = data.quality || q;
+                    currentAudio = Number(data.selected_audio_track || 0);
+                    qualitySel.value = currentQuality;
+                    populateAudioTracks(data.audio_tracks, currentAudio);
+                    applySubtitles(data.subtitle_tracks, currentSubIdx);
+                    modeBadge.textContent = data.direct_play ? 'Direct Play' : `HLS · ${currentQuality.toUpperCase()}`;
+
+                    if (hls) {
+                        try { hls.destroy(); } catch (_) {}
+                        hls = null;
+                    }
+
+                    const targetUrl = data.url;
+                    const seekTarget = (data.direct_play || data.virtual_vod) ? startSec : 0;
+
+                    if (data.direct_play || (!window.Hls || !Hls.isSupported())) {
+                        video.src = targetUrl;
+                        video.addEventListener('loadedmetadata', () => {
+                            if (seekTarget > 0.5) {
+                                try { video.currentTime = seekTarget; } catch (_) {}
+                            }
+                            setLoading(false);
+                            if (autoPlay) video.play().catch(() => {});
+                        }, { once: true });
+                    } else {
+                        hls = new Hls({
+                            enableWorker: true,
+                            lowLatencyMode: false,
+                            startPosition: (data.virtual_vod && startSec > 1) ? startSec : -1,
+                        });
+                        hls.loadSource(targetUrl);
+                        hls.attachMedia(video);
+                        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+                            if (data.virtual_vod && startSec > 1 && Math.abs((video.currentTime || 0) - startSec) > 2) {
+                                try { video.currentTime = startSec; } catch (_) {}
+                            }
+                            setLoading(false);
+                            if (autoPlay) video.play().catch(() => {});
+                        });
+                        hls.on(Hls.Events.ERROR, (_ev, err) => {
+                            if (err && err.fatal) {
+                                if (err.type === Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad();
+                                else if (err.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
+                            }
+                        });
+                    }
+                } catch (e) {
+                    setLoading(true, 'Error de conexión con el servidor');
+                }
+            }
+
+            video.addEventListener('waiting', () => setLoading(true, 'Cargando buffer...'));
+            video.addEventListener('playing', () => setLoading(false));
+            video.addEventListener('canplay', () => setLoading(false));
+
+            qualitySel.addEventListener('change', () => {
+                const pos = video.currentTime || 0;
+                loadPlayback({ quality: qualitySel.value, audio_track: currentAudio, start: pos, autoplay: !video.paused });
+            });
+            audioSel.addEventListener('change', () => {
+                const pos = video.currentTime || 0;
+                loadPlayback({ quality: currentQuality, audio_track: Number(audioSel.value || 0), start: pos, autoplay: !video.paused });
+            });
+            subsSel.addEventListener('change', () => {
+                setActiveSubtitle(Number(subsSel.value));
+            });
+            fsBtn.addEventListener('click', () => {
+                const stage = document.getElementById('cine-stage');
+                if (document.fullscreenElement) {
+                    document.exitFullscreen().catch(() => {});
+                } else if (stage.requestFullscreen) {
+                    stage.requestFullscreen().catch(() => {});
+                } else if (video.webkitEnterFullscreen) {
+                    video.webkitEnterFullscreen();
+                }
+            });
+
+            loadPlayback({ quality: 'original', audio_track: 0, start: 0, autoplay: false });
+        })();
+    </script>
     {% else %}
     <!-- REPRODUCTOR ACTIVO -->
     <div class="player-card">
@@ -527,15 +965,15 @@
 
         <!-- Volumen y Letras -->
         <div class="extra-tools">
-            <div class="vol-box">
+            <div class="vol-box" id="vol-box">
                 <button class="btn-ctrl" style="width: 28px; height: 28px;" onclick="toggleMute()" id="btn-vol">
                     <i class="fa-solid fa-volume-high text-xs"></i>
                 </button>
                 <input type="range" class="vol-slider" min="0" max="1" step="0.05" value="1" id="vol-slider" oninput="setVolume(this.value)">
             </div>
-            <button class="btn-lyrics-toggle" onclick="toggleLyrics()">
+            <button class="btn-lyrics-toggle" id="btn-lyrics-toggle" onclick="toggleLyrics()">
                 <i class="fa-solid fa-microphone-lines"></i>
-                <span>Letra</span>
+                <span id="btn-lyrics-label">Letra</span>
             </button>
         </div>
 
@@ -567,14 +1005,40 @@
         const btnLoop = document.getElementById('btn-loop');
         const volSlider = document.getElementById('vol-slider');
         const btnVol = document.getElementById('btn-vol');
+        const volBox = document.getElementById('vol-box');
         const lyricsPanel = document.getElementById('lyrics-panel');
         const lyricsContent = document.getElementById('lyrics-content');
+        const btnLyricsLabel = document.getElementById('btn-lyrics-label');
         const countdownText = document.getElementById('countdown-text');
 
         const expiresAt = {{ expires_at | default(0) }};
         let isLooping = false;
         let lyricsLoaded = false;
         let parsedLrc = [];
+        let lastActiveLyricIdx = -1;
+        let isScrubbing = false;
+
+        // Ocultar control de volumen en iOS donde WebKit ignora audio.volume
+        const isIOSDevice = /iPad|iPhone|iPod/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        if (isIOSDevice && volBox) {
+            volBox.style.display = 'none';
+        }
+
+        // Media Session API para pantalla de bloqueo en móvil/desktop
+        if ('mediaSession' in navigator) {
+            try {
+                navigator.mediaSession.metadata = new MediaMetadata({
+                    title: {{ title | tojson }},
+                    artist: {{ artist | tojson }},
+                    album: {{ (album or 'Kraken Share') | tojson }},
+                    artwork: [{ src: '/share/{{ token }}/cover', sizes: '512x512', type: 'image/jpeg' }]
+                });
+                navigator.mediaSession.setActionHandler('play', () => audio.play().catch(() => {}));
+                navigator.mediaSession.setActionHandler('pause', () => audio.pause());
+                navigator.mediaSession.setActionHandler('seekbackward', () => seekRelative(-10));
+                navigator.mediaSession.setActionHandler('seekforward', () => seekRelative(10));
+            } catch (_) {}
+        }
 
         // ═══ Contador de Expiración en Vivo ═══
         function updateCountdown() {
@@ -617,10 +1081,12 @@
 
         audio.addEventListener('play', () => {
             playIcon.className = "fa-solid fa-pause";
+            if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
         });
 
         audio.addEventListener('pause', () => {
             playIcon.className = "fa-solid fa-play ml-1";
+            if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
         });
 
         audio.addEventListener('loadedmetadata', () => {
@@ -628,7 +1094,7 @@
         });
 
         audio.addEventListener('timeupdate', () => {
-            if (!audio.duration) return;
+            if (!audio.duration || isScrubbing) return;
             const pct = (audio.currentTime / audio.duration) * 100;
             progressFill.style.width = pct + '%';
             timeCurrent.textContent = formatTime(audio.currentTime);
@@ -645,13 +1111,43 @@
             }
         });
 
-        function seekAudio(e) {
+        function applySeekFromClientX(clientX) {
             const rect = progressContainer.getBoundingClientRect();
-            const clickPos = (e.clientX - rect.left) / rect.width;
+            const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / (rect.width || 1)));
+            progressFill.style.width = (ratio * 100) + '%';
             if (audio.duration) {
-                audio.currentTime = clickPos * audio.duration;
+                const target = ratio * audio.duration;
+                timeCurrent.textContent = formatTime(target);
+                return target;
+            }
+            return null;
+        }
+
+        function seekAudio(e) {
+            const target = applySeekFromClientX(e.clientX);
+            if (target !== null) {
+                audio.currentTime = target;
             }
         }
+
+        progressContainer.addEventListener('pointerdown', (e) => {
+            isScrubbing = true;
+            try { progressContainer.setPointerCapture(e.pointerId); } catch (_) {}
+            applySeekFromClientX(e.clientX);
+        });
+        progressContainer.addEventListener('pointermove', (e) => {
+            if (!isScrubbing) return;
+            applySeekFromClientX(e.clientX);
+        });
+        progressContainer.addEventListener('pointerup', (e) => {
+            if (!isScrubbing) return;
+            isScrubbing = false;
+            const target = applySeekFromClientX(e.clientX);
+            if (target !== null) {
+                audio.currentTime = target;
+            }
+        });
+        progressContainer.addEventListener('pointercancel', () => { isScrubbing = false; });
 
         function seekRelative(sec) {
             if (audio.duration) {
@@ -691,44 +1187,54 @@
         }
 
         // ═══ Letras Sincronizadas / Texto ═══
+        async function preloadLyricsData() {
+            if (lyricsLoaded) return;
+            try {
+                const res = await fetch('/share/{{ token }}/lyrics');
+                const data = await res.json();
+                const lyricText = data.synced_text || data.plain_text || data.text || data.lyrics || '';
+                if (data.found && lyricText) {
+                    renderLyrics(lyricText);
+                    if (btnLyricsLabel && parsedLrc.length > 0) {
+                        btnLyricsLabel.textContent = '🎤 Sincronizada';
+                    }
+                } else {
+                    lyricsContent.innerHTML = '<span style="opacity: 0.6;">No hay letra disponible para esta pista.</span>';
+                }
+            } catch (e) {
+                lyricsContent.innerHTML = '<span style="opacity: 0.6;">No se pudo cargar la letra.</span>';
+            }
+            lyricsLoaded = true;
+        }
+
         async function toggleLyrics() {
             if (lyricsPanel.style.display === 'block') {
                 lyricsPanel.style.display = 'none';
                 return;
             }
             lyricsPanel.style.display = 'block';
-
-            if (!lyricsLoaded) {
-                try {
-                    const res = await fetch('/share/{{ token }}/lyrics');
-                    const data = await res.json();
-                    if (data.found && data.lyrics) {
-                        renderLyrics(data.lyrics);
-                    } else {
-                        lyricsContent.innerHTML = '<span style="opacity: 0.6;">No hay letra disponible para esta pista.</span>';
-                    }
-                } catch (e) {
-                    lyricsContent.innerHTML = '<span style="opacity: 0.6;">No se pudo cargar la letra.</span>';
-                }
-                lyricsLoaded = true;
-            }
+            await preloadLyricsData();
         }
 
         function parseLrc(lrcText) {
-            const lines = lrcText.split('\n');
+            const lines = String(lrcText || '').split(/\r?\n/);
             const result = [];
-            const timeReg = /\[(\d{2}):(\d{2})(?:\.(\d{2,3}))?\]/;
+            const timeReg = /\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
             for (const line of lines) {
-                const match = timeReg.exec(line);
-                if (match) {
-                    const min = parseInt(match[1]);
-                    const sec = parseInt(match[2]);
-                    const ms = match[3] ? parseInt(match[3].padEnd(3, '0')) : 0;
-                    const totalSec = min * 60 + sec + ms / 1000;
-                    const text = line.replace(timeReg, '').trim();
-                    if (text) {
-                        result.push({ time: totalSec, text });
-                    }
+                if (!line || !line.includes('[')) continue;
+                const text = line.replace(timeReg, '').trim();
+                if (!text) continue;
+                timeReg.lastIndex = 0;
+                let match;
+                while ((match = timeReg.exec(line)) !== null) {
+                    const min = parseInt(match[1], 10) || 0;
+                    const sec = parseInt(match[2], 10) || 0;
+                    const fracRaw = match[3] || '';
+                    let frac = 0;
+                    if (fracRaw.length === 1) frac = parseInt(fracRaw, 10) / 10;
+                    else if (fracRaw.length === 2) frac = parseInt(fracRaw, 10) / 100;
+                    else if (fracRaw.length >= 3) frac = parseInt(fracRaw.slice(0, 3), 10) / 1000;
+                    result.push({ time: min * 60 + sec + frac, text });
                 }
             }
             return result.sort((a, b) => a.time - b.time);
@@ -736,6 +1242,7 @@
 
         function renderLyrics(rawText) {
             parsedLrc = parseLrc(rawText);
+            lastActiveLyricIdx = -1;
             if (parsedLrc.length > 0) {
                 lyricsContent.innerHTML = parsedLrc.map((item, idx) => `
                     <div class="lyric-line" id="lyric-${idx}" onclick="audio.currentTime = ${item.time}; audio.play();">
@@ -760,16 +1267,21 @@
                     break;
                 }
             }
-            if (activeIdx !== -1) {
+            if (activeIdx !== -1 && activeIdx !== lastActiveLyricIdx) {
+                lastActiveLyricIdx = activeIdx;
                 const prev = lyricsContent.querySelector('.lyric-line.active');
                 if (prev) prev.classList.remove('active');
                 const currElem = document.getElementById(`lyric-${activeIdx}`);
                 if (currElem) {
                     currElem.classList.add('active');
-                    currElem.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    if (lyricsPanel.style.display === 'block') {
+                        currElem.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }
                 }
             }
         }
+
+        preloadLyricsData();
 
         function escapeHtml(text) {
             const div = document.createElement('div');

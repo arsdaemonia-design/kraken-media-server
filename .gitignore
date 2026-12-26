@@ -18,6 +18,7 @@ Thumbs.db
 ffmpeg.exe
 ffplay.exe
 ffprobe.exe
+deno.exe
 cloudflared-windows-amd64.exe
 python-3.10.11-amd64.exe
 tmp*.js
@@ -34,3 +35,23 @@ dist/
 *.rar
 *.zip
 
+
+# Binarios de macOS (se descargan en CI)
+/ffmpeg
+/ffprobe
+/deno
+/cloudflared
+assets/kraken.icns
+.kraken_secret
+
+# Entornos y compilación local
+.venv/
+.claude/
+KrakenTV/.gradle/
+KrakenTV/.idea/
+KrakenTV/.kotlin/
+KrakenTV/**/build/
+KrakenTV/local.properties
+*.apk
+*.jks
+*.keystore

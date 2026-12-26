@@ -3,6 +3,7 @@ import sqlite3
 import librosa
 import numpy as np
 import threading
+import config
 
 # Global state to track analysis progress
 ANALYSIS_STATUS = {
@@ -12,6 +13,22 @@ ANALYSIS_STATUS = {
     'percent': 0,
     'current_file': ''
 }
+
+
+def _invalidate_caches():
+    """Clear smart mixes and per-owner library caches cleanly after audio updates."""
+    try:
+        import state
+        state.MIXES_CACHE = None
+        state.BIB_CACHE = None
+    except Exception:
+        pass
+    try:
+        import routes.api as api_mod
+        if hasattr(api_mod, '_clear_library_caches'):
+            api_mod._clear_library_caches()
+    except Exception:
+        pass
 
 def analyze_track(file_path):
     """
@@ -65,13 +82,10 @@ def _process_library_background():
     ANALYSIS_STATUS['current'] = 0
     
     try:
-        import config
         import state
-        # Resolve DB_PATH properly inside thread to catch config overrides
-        DB_PATH = os.path.join(config.DOWNLOAD_FOLDER, 'kraken.db')
-        
-        conn = sqlite3.connect(DB_PATH)
-        conn.row_factory = sqlite3.Row
+        from services.database import get_db
+
+        conn = get_db()
         c = conn.cursor()
         
         # Prioritize favorite and most played tracks first so mixes benefit immediately
@@ -93,7 +107,8 @@ def _process_library_background():
         for i, track in enumerate(tracks):
             track_id = track['id']
             rel_path = track['rel_path']
-            full_path = os.path.join(config.DOWNLOAD_FOLDER, rel_path)
+            rel_parts = [p for p in str(rel_path or '').replace('\\', '/').split('/') if p]
+            full_path = os.path.join(config.DOWNLOAD_FOLDER, *rel_parts)
             
             ANALYSIS_STATUS['current'] = i + 1
             ANALYSIS_STATUS['current_file'] = os.path.basename(rel_path)
@@ -107,14 +122,14 @@ def _process_library_background():
                     updated_since_commit += 1
                     if updated_since_commit >= 10:
                         conn.commit()
-                        state.MIXES_CACHE = []
-                        state.BIB_CACHE = None
+                        _invalidate_caches()
                         updated_since_commit = 0
 
         if updated_since_commit > 0:
             conn.commit()
-            state.MIXES_CACHE = []
-            state.BIB_CACHE = None
+            _invalidate_caches()
+
+        ANALYSIS_STATUS['percent'] = 100
             
     except Exception as e:
         print(f"Error procesando libreria con Librosa: {e}")

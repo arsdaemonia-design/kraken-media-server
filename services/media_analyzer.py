@@ -7,13 +7,15 @@ import state
 def get_video_streams(video_path):
     """Detecta pistas de audio y subtítulos usando ffprobe"""
     try:
+        kwargs = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {}
+        ffprobe_bin = getattr(config, 'FFPROBE_PATH', 'ffprobe') or 'ffprobe'
         result = subprocess.run([
-            'ffprobe',
+            ffprobe_bin,
             '-v', 'quiet',
             '-print_format', 'json',
             '-show_streams',
             video_path
-        ], capture_output=True, text=True, timeout=config.FFPROBE_TIMEOUT)
+        ], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=config.FFPROBE_TIMEOUT, **kwargs)
 
         data = json.loads(result.stdout)
         streams = data.get('streams', [])
@@ -21,24 +23,30 @@ def get_video_streams(video_path):
         audio_tracks = []
         subtitle_tracks = []
 
+        audio_idx = 0
+        sub_idx = 0
         for idx, stream in enumerate(streams):
             codec_type = stream.get('codec_type')
 
             if codec_type == 'audio':
                 audio_tracks.append({
-                    'index': idx,
+                    'index': audio_idx,
+                    'stream_index': idx,
                     'language': stream.get('tags', {}).get('language', 'und'),
-                    'title': stream.get('tags', {}).get('title', f'Audio {len(audio_tracks) + 1}'),
+                    'title': stream.get('tags', {}).get('title', f'Audio {audio_idx + 1}'),
                     'codec': stream.get('codec_name', 'unknown')
                 })
+                audio_idx += 1
 
             elif codec_type == 'subtitle':
                 subtitle_tracks.append({
-                    'index': idx,
+                    'index': sub_idx,
+                    'stream_index': idx,
                     'language': stream.get('tags', {}).get('language', 'und'),
-                    'title': stream.get('tags', {}).get('title', f'Subtitle {len(subtitle_tracks) + 1}'),
+                    'title': stream.get('tags', {}).get('title', f'Subtitle {sub_idx + 1}'),
                     'codec': stream.get('codec_name', 'unknown')
                 })
+                sub_idx += 1
 
         return {
             'audio': audio_tracks,
@@ -78,7 +86,7 @@ def extract_video_metadata(file_path):
             '-show_streams',
             '-show_format',
             file_path
-        ], capture_output=True, text=True, timeout=config.FFPROBE_TIMEOUT, **kwargs)
+        ], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=config.FFPROBE_TIMEOUT, **kwargs)
 
         data = json.loads(ffprobe_result.stdout)
         streams = data.get('streams', [])
@@ -188,11 +196,14 @@ def extract_video_metadata(file_path):
 
             elif codec_type == 'subtitle':
                 language = stream.get('tags', {}).get('language', 'und')
-                title = stream.get('tags', {}).get('title', f'Subtitle {len(subtitle_tracks_list) + 1}')
-                
+                raw_title = (stream.get('tags', {}).get('title') or '').strip()
+                from services.subtitles import normalize_subtitle_label
+                norm_lang, clean_label = normalize_subtitle_label(raw_title=raw_title, lang_code=language)
+
                 subtitle_tracks_list.append({
-                    'language': language,
-                    'title': title,
+                    'language': norm_lang,
+                    'title': clean_label,
+                    'raw_title': raw_title,
                     'codec': codec_name,
                 })
 

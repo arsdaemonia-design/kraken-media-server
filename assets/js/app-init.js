@@ -10,6 +10,13 @@
  * Inicializa el reproductor de audio, carga la biblioteca, activa los ciclos de radar/control remoto y verifica el estado del servidor.
  */
 function initApp() {
+    const verEl = document.getElementById('cast-status-top');
+    if (verEl) verEl.textContent = 'v' + (window.OFFLINE_VERSION || window.APP_VERSION || '5.0.2');
+    if (typeof window.syncRoleBasedUI === 'function') window.syncRoleBasedUI();
+    if (typeof window.applyPhoneOrientationPolicy === 'function') {
+        window.applyPhoneOrientationPolicy(false);
+    }
+
     // A) CONFIGURAR AUDIO
     audioElement1 = document.getElementById('main-audio');
     audioElement2 = document.getElementById('crossfade-audio');
@@ -31,14 +38,21 @@ function initApp() {
 
     // C) ATAJOS DE TECLADO
     document.addEventListener('keydown', (e) => {
-        if (e.target.tagName === 'INPUT') return;
+        const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return;
         if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
         if (e.code === 'ArrowRight') { e.preventDefault(); playNext(); }
         if (e.code === 'ArrowLeft') { e.preventDefault(); playPrevious(); }
     });
 
     // D) BUCLE PRINCIPAL (RADAR + ALEXA + DESCARGAS + SYNC)
-    const loop = setInterval(async () => {
+    let _pollInFlight = false;
+    let _seenActiveDownload = false;
+    let _lastHandledDownloadDoneKey = null;
+    async function _pollKrakenStatusOnce() {
+        if ((typeof window.isOfflineModeEnabled === 'function' && window.isOfflineModeEnabled()) || !navigator.onLine) return;
+        if (_pollInFlight) return;
+        _pollInFlight = true;
         try {
             // --- 1. RADAR DE USUARIOS ---
             const titleEl = document.getElementById('player-title');
@@ -102,6 +116,15 @@ function initApp() {
                 : {};
             const res = await fetch(`/status?${params.toString()}`, { headers: authHeaders });
             if (!res.ok) {
+                if (res.status === 403) {
+                    try {
+                        const errData = await res.json();
+                        if (errData && (errData.auth_expired || errData.expired)) {
+                            window.krakenAuth?.logout();
+                            showToast(errData.error || 'Tu acceso ha expirado', 'error');
+                        }
+                    } catch (_) {}
+                }
                 return;
             }
             let d;
@@ -118,13 +141,25 @@ function initApp() {
             if (d.my_email) {
                 const firstTime = !window.MY_EMAIL;
                 window.MY_EMAIL = d.my_email;
-                if (firstTime) {
-                    cargarLib();
+                if (firstTime && !window.libData && !window._cargarLibPromise) {
+                    cargarLib(false);
+                }
+            }
+
+            if (Array.isArray(d.watch_party_rooms)) {
+                window.LAST_WATCH_PARTY_ROOMS = d.watch_party_rooms;
+                if (typeof window.syncCinemaRoomsMenuBadges === 'function') {
+                    window.syncCinemaRoomsMenuBadges();
                 }
             }
 
             if (d.online_users) {
                 drawUserRadar(d.online_users);
+                const drawerBadge = document.getElementById('account-drawer-online-badge');
+                if (drawerBadge) {
+                    const uniqueNames = new Set((d.online_users || []).filter(u => u && u.session_id && u.name).map(u => String(u.name).trim().toLowerCase()));
+                    drawerBadge.textContent = String(Math.max(1, uniqueNames.size));
+                }
             }
             if (d.controlled_target) {
                 applyControlledTargetState(d.controlled_target);
@@ -158,37 +193,73 @@ function initApp() {
                 });
             }
 
-            // --- 3. DESCARGAS ---
-            if (d.failed) {
-                clearInterval(loop);
-                const bar = document.getElementById('dl-progress');
-                if (bar) bar.classList.add('hidden');
-                showToast(d.details || "Error descarga", "error");
-                return;
+            // --- 2.6 ESCANEO DE BIBLIOTECA EN SEGUNDO PLANO ---
+            if (d.rescan_status && typeof window.syncRescanProgressUI === 'function') {
+                window.syncRescanProgressUI(d.rescan_status);
+                if (d.rescan_status.active && typeof window.ensureRescanPolling === 'function') {
+                    window.ensureRescanPolling({ seenActive: true });
+                }
             }
 
+            // --- 3. DESCARGAS ---
             const dlBar = document.getElementById('dl-progress');
-            if (d.active) {
-                if (dlBar) dlBar.classList.remove('hidden');
-                const pEl = document.getElementById('dl-percent');
-                const fEl = document.getElementById('dl-filename');
-                const bEl = document.getElementById('dl-bar');
-
-                if (pEl) pEl.innerText = d.percent;
-                if (fEl) fEl.innerText = d.filename;
-                if (bEl) bEl.style.width = d.percent;
-            } else if (d.percent === "100%") {
+            if (d.failed) {
                 if (dlBar) dlBar.classList.add('hidden');
-                const pEl = document.getElementById('dl-percent');
-                if (pEl && pEl.innerText !== '100%') {
-                    cargarLib();
-                    cargarHistorial();
+                const failMsg = d.details || "Error descarga";
+                if (window._lastDlFailedShown !== failMsg) {
+                    window._lastDlFailedShown = failMsg;
+                    showToast(failMsg, "error");
+                }
+                _seenActiveDownload = false;
+                if (_lastHandledDownloadDoneKey === null) _lastHandledDownloadDoneKey = '';
+            } else {
+                window._lastDlFailedShown = null;
+                if (d.active) {
+                    _seenActiveDownload = true;
+                    if (dlBar) dlBar.classList.remove('hidden');
+                    const pEl = document.getElementById('dl-percent');
+                    const fEl = document.getElementById('dl-filename');
+                    const bEl = document.getElementById('dl-bar');
+
+                    if (pEl) pEl.innerText = d.percent;
+                    if (fEl) fEl.innerText = d.filename;
+                    if (bEl) bEl.style.width = d.percent;
+                } else if (d.percent === "100%") {
+                    if (dlBar) dlBar.classList.add('hidden');
+                    const pEl = document.getElementById('dl-percent');
+                    const doneKey = String(d.completed_at || 'done_100');
+                    if (pEl) pEl.innerText = '100%';
+                    if (_lastHandledDownloadDoneKey === null && !_seenActiveDownload) {
+                        _lastHandledDownloadDoneKey = doneKey;
+                    } else if (_seenActiveDownload || (_lastHandledDownloadDoneKey !== null && _lastHandledDownloadDoneKey !== doneKey)) {
+                        _seenActiveDownload = false;
+                        _lastHandledDownloadDoneKey = doneKey;
+                        cargarLib(true);
+                        cargarHistorial();
+                    }
+                } else {
+                    _seenActiveDownload = false;
+                    if (_lastHandledDownloadDoneKey === null) _lastHandledDownloadDoneKey = '';
                 }
             }
         } catch (error) {
             console.error("Error en bucle:", error);
+        } finally {
+            _pollInFlight = false;
         }
-    }, 2000);
+    }
+
+    window.pushKrakenStatusNow = function () {
+        if (window._krkPushStatusTimer) clearTimeout(window._krkPushStatusTimer);
+        window._krkPushStatusTimer = setTimeout(() => {
+            _pollKrakenStatusOnce();
+        }, 150);
+    };
+
+    const loop = setInterval(_pollKrakenStatusOnce, 2000);
+    if (typeof window.initKrakenRealtimeEvents === 'function') {
+        window.initKrakenRealtimeEvents();
+    }
 
     // E) INICIALIZACIÓN FINAL
     ver('library');
@@ -201,6 +272,20 @@ function initApp() {
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') closeSidebar();
     });
+
+    // Verificar de inmediato si el servidor ya tiene un escaneo de biblioteca activo
+    fetch('/estado', { cache: 'no-store' })
+        .then(r => r.ok ? r.json() : null)
+        .then(data => {
+            const st = data && data.rescan_status;
+            if (st && typeof window.syncRescanProgressUI === 'function') {
+                window.syncRescanProgressUI(st);
+                if (st.active && typeof window.ensureRescanPolling === 'function') {
+                    window.ensureRescanPolling({ seenActive: true });
+                }
+            }
+        })
+        .catch(() => {});
 }
 
 // ========================================
@@ -259,6 +344,8 @@ function initApp() {
 
                 // Solo mostrar si la remota es estrictamente mayor
                 if (compareVersion(newVersion, currentVersion) > 0) {
+                    const releaseFallback = `https://github.com/${window.GITHUB_REPO}/releases`;
+                    const targetDownloadUrl = (data && data.download_url) ? data.download_url : releaseFallback;
                     // Crear banner de actualización
                     const banner = document.createElement('div');
                     banner.id = 'update-banner';
@@ -267,7 +354,7 @@ function initApp() {
   <span class="text-sm font-bold">
     <i class="fa-solid fa-download mr-2"></i>Nueva versión ${newVersion} disponible
   </span>
-  <button onclick="window.open('https://github.com/${window.GITHUB_REPO}/releases', '_blank')" 
+  <button type="button" id="btn-update-download"
     class="bg-white text-purple-700 px-4 py-1 rounded-full text-xs font-bold hover:bg-purple-100 transition">
     Descargar
   </button>
@@ -276,6 +363,8 @@ function initApp() {
   </button>
 `;
                     document.body.appendChild(banner);
+                    const dlBtn = document.getElementById('btn-update-download');
+                    if (dlBtn) dlBtn.addEventListener('click', () => window.open(targetDownloadUrl, '_blank'));
                 }
             }
         } catch (e) {

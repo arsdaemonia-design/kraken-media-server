@@ -1,0 +1,12 @@
+title=Kraken TV
+major_version=5
+minor_version=0
+build_version=43
+mm_icon_focus_hd=pkg:/images/mm_icon_focus_hd.png
+mm_icon_focus_sd=pkg:/images/mm_icon_focus_sd.png
+splash_screen_fhd=pkg:/images/splash_screen_fhd.png
+splash_color=#05070B
+splash_min_time=600
+ui_resolutions=fhd
+supports_input_launch=1
+bs_const=DEBUG=false

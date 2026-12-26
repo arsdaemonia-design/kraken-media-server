@@ -7,6 +7,10 @@
  */
 
 /* ========== DESIGN SYSTEM VARIABLES ========== */
+        html, body {
+            max-width: 100vw;
+            overflow-x: hidden;
+        }
         :root {
             /* Colors */
             --color-bg: #050505;
@@ -304,8 +308,10 @@
         }
 
         @media (max-width: 767px) {
-            /* En teléfono el grid de música conserva un tamaño legible, independiente del zoom de escritorio. */
-            #lib-container.krk-audio-grid {
+            /* En teléfono los grids de música y video conservan 2 columnas grandes, independientes del zoom de escritorio. */
+            #lib-container.krk-audio-grid,
+            .krk-video-grid,
+            #lib-container.krk-video-grid {
                 grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
                 gap: 12px !important;
             }
@@ -1331,6 +1337,10 @@
             object-fit: contain !important;
         }
 
+        body.krk-sub-raised .art-video-player .art-subtitle {
+            bottom: 12% !important;
+        }
+
         .art-video-player .art-controls-center {
             display: flex !important;
             justify-content: center;
@@ -1444,48 +1454,7 @@
             transform: scale(1.3);
         }
 
-        /* Sugerencia de rotación en móvil vertical */
-        @media (max-width: 768px) and (orientation: portrait) {
-            #view-player::before {
-                content: '';
-                position: absolute;
-                top: 50%;
-                left: 50%;
-                transform: translate(-50%, -50%);
-                width: 60px;
-                height: 60px;
-                background: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="white"><path d="M16.48 2.52c3.27 1.55 5.61 4.72 5.97 8.48h1.5C23.44 4.84 18.29 0 12 0l-.66.03 3.81 3.81 1.33-1.32zm-6.25-.77c-.59-.59-1.54-.59-2.12 0L1.75 8.11c-.59.59-.59 1.54 0 2.12l12.02 12.02c.59.59 1.54.59 2.12 0l6.36-6.36c.59-.59.59-1.54 0-2.12L10.23 1.75zm4.6 19.44L2.81 9.17l6.36-6.36 12.02 12.02-6.36 6.36zm-7.31.29C4.25 19.94 1.91 16.76 1.55 13H.05C.56 19.16 5.71 24 12 24l.66-.03-3.81-3.81-1.33 1.32z"/></svg>') center / contain no-repeat;
-                opacity: 0.3;
-                pointer-events: none;
-                z-index: 10000;
-                animation: rotate-hint 2s ease-in-out infinite;
-            }
-
-            @keyframes rotate-hint {
-
-                0%,
-                100% {
-                    transform: translate(-50%, -50%) rotate(0deg);
-                }
-
-                50% {
-                    transform: translate(-50%, -50%) rotate(90deg);
-                }
-            }
-        }
-
-        @keyframes rotate-hint {
-
-            0%,
-            100% {
-                transform: translate(-50%, -50%) rotate(0deg);
-            }
-
-            50% {
-                transform: translate(-50%, -50%) rotate(90deg);
-            }
-        }
-        }
+        /* Rotación móvil en modo video se gestiona al entrar en reproducción */
 
         .animate-slide-in {
             animation: slide-in 0.2s ease-out forwards;
@@ -1600,7 +1569,7 @@
 
             50% {
                 opacity: 1;
-                drop-shadow(0 0 15px rgba(16, 185, 129, 0.8));
+                filter: drop-shadow(0 0 15px rgba(16, 185, 129, 0.8));
             }
         }
 
@@ -1617,12 +1586,6 @@
 
         .animate-shimmer {
             animation: shimmer 2s infinite;
-        }
-
-        50% {
-            opacity: 1;
-            drop-shadow(0 0 15px rgba(16, 185, 129, 0.8));
-        }
         }
 
         /* Texto Metálico (Plata) */
@@ -1703,56 +1666,162 @@
         }
 
         /* 3. REDUCIR ESPACIO VACÍO EN LA PARTE INFERIOR */
-        @media screen and (max-width: 768px) {
+        @media screen and (max-width: 767px) {
 
-            /* Reducir padding inferior del contenido principal */
-            #view-library {
-                padding-bottom: 8rem !important;
-                /* Antes era pb-32 = 8rem */
-            }
-
-            /* Cuando el reproductor está activo, agregar más espacio */
-            body.player-active #view-library {
-                padding-bottom: 12rem !important;
-            }
-
-            /* Reducir padding de las tarjetas de contenido */
-            .animate-fade-in {
+            /* Padding inferior contenido móvil considerando barra inferior (3.5rem) + mini-player 1 fila */
+            #view-library, #main-scroll {
                 padding-bottom: 6rem !important;
+            }
+
+            body.player-active #view-library,
+            body.player-active #main-scroll {
+                padding-bottom: 9.5rem !important;
+            }
+
+            .animate-fade-in {
+                padding-bottom: 5.5rem !important;
             }
         }
 
-        /* 4. AJUSTAR REPRODUCTOR EN MÓVIL (HACERLO MÁS COMPACTO) */
-        @media screen and (max-width: 768px) {
+        /* 4. MINI-PLAYER MÓVIL COMPACTO DE 1 FILA SOBRE BARRA INFERIOR */
+        @media screen and (max-width: 767px) {
             #player-bar {
-                /* Hacerlo más delgado */
-                padding: 0.75rem 1rem !important;
-
-                /* Asegurar que esté arriba de todo */
+                padding: 0 !important;
                 z-index: 200 !important;
             }
 
-            /* Reducir tamaño de controles */
-            #player-bar button {
-                width: 2.5rem !important;
-                height: 2.5rem !important;
+            #player-bar .krk-player-top-action {
+                width: 2rem !important;
+                height: 2rem !important;
+                padding: 0 !important;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
             }
 
-            /* Botón de play/pause más grande */
-            #player-bar .play-pause-btn {
-                width: 3rem !important;
-                height: 3rem !important;
-            }
-
-            /* Reducir tamaño de la portada */
             #player-bar img {
-                max-width: 3rem !important;
-                max-height: 3rem !important;
+                max-width: 2.5rem !important;
+                max-height: 2.5rem !important;
             }
+        }
 
-            /* Ajustar barra de progreso */
-            #player-bar input[type="range"] {
-                height: 0.25rem !important;
+        .audio-vault-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.38rem;
+            padding: 0.36rem 0.78rem;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.01em;
+            white-space: nowrap;
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            background: rgba(255, 255, 255, 0.045);
+            color: #a1a1aa;
+            backdrop-filter: blur(8px);
+            transition: all 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+            cursor: pointer;
+        }
+
+        .audio-vault-pill i {
+            font-size: 10px;
+            opacity: 0.85;
+        }
+
+        .audio-vault-pill:hover {
+            background: rgba(255, 255, 255, 0.11);
+            border-color: rgba(255, 255, 255, 0.18);
+            color: #f4f4f5;
+        }
+
+        .audio-vault-pill.active {
+            background: linear-gradient(135deg, #34d399 0%, #10b981 100%);
+            border-color: rgba(110, 231, 183, 0.65);
+            color: #022c22;
+            font-weight: 800;
+            box-shadow: 0 2px 14px rgba(16, 185, 129, 0.32);
+        }
+
+        .audio-vault-pill.active i {
+            opacity: 1;
+            color: #022c22;
+        }
+
+        .audio-nerd-subpill {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.32rem;
+            padding: 0.25rem 0.65rem;
+            border-radius: 0.55rem;
+            font-size: 10px;
+            font-weight: 700;
+            white-space: nowrap;
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            background: rgba(255, 255, 255, 0.04);
+            color: #a1a1aa;
+            transition: all 0.15s ease;
+            cursor: pointer;
+        }
+
+        .audio-nerd-subpill i {
+            font-size: 9px;
+            opacity: 0.85;
+        }
+
+        .audio-nerd-subpill.active {
+            background: rgba(16, 185, 129, 0.18);
+            border-color: rgba(16, 185, 129, 0.45);
+            color: #6ee7b7;
+        }
+
+        .fp-lyric-line {
+            font-size: 1rem;
+            font-weight: 600;
+            line-height: 1.5;
+            color: rgba(255, 255, 255, 0.34);
+            transform: scale(0.98);
+            transform-origin: left center;
+            transition: color 0.3s ease, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease, text-shadow 0.3s ease;
+        }
+        .fp-lyric-line:hover {
+            color: rgba(255, 255, 255, 0.78);
+        }
+        .fp-lyric-line.is-past {
+            color: rgba(255, 255, 255, 0.24);
+            opacity: 0.72;
+        }
+        .fp-lyric-line.is-active {
+            font-size: 1.18rem;
+            font-weight: 900;
+            color: #6ee7b7;
+            opacity: 1;
+            transform: scale(1.03);
+            text-shadow: 0 0 18px rgba(52, 211, 153, 0.38);
+        }
+
+        #phone-portrait-lock-overlay {
+            display: none;
+        }
+
+        @keyframes krkPhoneTiltHint {
+            0%, 100% { transform: rotate(-90deg); }
+            45%, 65% { transform: rotate(0deg); }
+        }
+
+        .phone-rotate-hint-icon {
+            animation: krkPhoneTiltHint 2.2s ease-in-out infinite;
+        }
+
+        @media screen and (orientation: landscape) and (max-height: 500px) and (max-width: 980px) and (hover: none) and (pointer: coarse) {
+            body:not(.video-mode-active):not(.tv-lite) #phone-portrait-lock-overlay {
+                display: flex;
+                position: fixed;
+                inset: 0;
+                z-index: 200000;
+                align-items: center;
+                justify-content: center;
+                background: radial-gradient(circle at center, rgba(16, 185, 129, 0.12) 0%, #05070b 70%);
+                backdrop-filter: blur(18px);
             }
         }
 
@@ -1763,29 +1832,22 @@
         /* document.body.classList.remove('player-active'); */
 
         /* 6. AJUSTE ADICIONAL: Sidebar en móvil no debe tapar reproductor */
-        @media screen and (max-width: 768px) {
-            #sidebar {
-                /* Cuando el reproductor está activo, el sidebar debe ser más corto */
+        @media screen and (max-width: 767px) {
+            #main-sidebar {
                 bottom: 0 !important;
-                padding-bottom: 0 !important;
+                padding-bottom: calc(3.75rem + env(safe-area-inset-bottom, 0px)) !important;
             }
 
-            body.player-active #sidebar {
-                bottom: 6rem !important;
-                /* Altura del reproductor */
+            body.player-active #main-sidebar {
+                bottom: 0 !important;
             }
-        }
 
-        /* 7. PROTECCIÓN: Safe area para iPhones con notch */
-        @supports (padding: max(0px)) {
-            @media screen and (max-width: 768px) {
-                #player-bar {
-                    padding-bottom: max(0.75rem, env(safe-area-inset-bottom)) !important;
-                }
+            .fixed.bottom-6.right-6 {
+                bottom: max(4.75rem, calc(4.75rem + env(safe-area-inset-bottom))) !important;
+            }
 
-                .fixed.bottom-6.right-6 {
-                    bottom: max(10rem, calc(10rem + env(safe-area-inset-bottom))) !important;
-                }
+            body.player-active .fixed.bottom-6.right-6 {
+                bottom: max(8.5rem, calc(8.5rem + env(safe-area-inset-bottom))) !important;
             }
         }
         /* ========== MODO TV: MÁXIMO RENDIMIENTO (LITE) ========== */
@@ -1864,5 +1926,75 @@
             .duplicates-group-lists > div:first-child {
                 border-right: 0 !important;
                 border-bottom: 1px solid rgba(255, 255, 255, 0.06) !important;
+            }
+        }
+
+        /* ========== STORY CARD MODAL (1080x1920) ========== */
+        #story-card-modal .story-card-dialog {
+            max-height: 94dvh;
+        }
+
+        #story-card-modal .story-card-controls button {
+            min-width: 0;
+        }
+
+        #story-mode-cover,
+        #story-mode-lyrics,
+        #story-card-modal [data-story-theme] {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        #kraken-story-canvas {
+            width: auto;
+            height: auto;
+            max-width: min(240px, 72vw);
+            max-height: 44vh;
+            max-height: 44dvh;
+            aspect-ratio: 9 / 16;
+        }
+
+        @media (min-width: 640px) {
+            #story-card-modal .story-card-body {
+                overflow-y: hidden;
+                overflow-x: hidden;
+            }
+
+            #story-card-modal .story-card-controls {
+                overflow-y: auto;
+                overflow-x: hidden;
+                min-height: 0;
+            }
+
+            #kraken-story-canvas {
+                max-width: min(260px, 38vw);
+                max-height: min(64vh, calc(92vh - 96px));
+                max-height: min(64dvh, calc(92dvh - 96px));
+            }
+        }
+
+        @media (min-width: 1024px) {
+            #kraken-story-canvas {
+                max-width: 280px;
+                max-height: min(66vh, calc(92vh - 96px));
+                max-height: min(66dvh, calc(92dvh - 96px));
+            }
+        }
+
+        @media (orientation: landscape) and (max-height: 540px) {
+            #story-card-modal {
+                padding: 0.5rem;
+            }
+
+            #story-card-modal .story-card-dialog {
+                padding: 0.75rem 1rem;
+                max-height: 96dvh;
+            }
+
+            #kraken-story-canvas {
+                max-width: min(210px, 34vw);
+                max-height: calc(96dvh - 76px);
             }
         }

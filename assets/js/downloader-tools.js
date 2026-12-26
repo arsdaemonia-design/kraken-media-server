@@ -5,37 +5,389 @@
  * ============================================================================
  */
 
+function switchDownloaderTab(tab) {
+    const mode = (tab === 'spotify' || tab === 'history' || tab === 'party') ? tab : 'downloader';
+    const dlPanel = document.getElementById('dl-panel-downloader');
+    const spPanel = document.getElementById('dl-panel-spotify');
+    const hiPanel = document.getElementById('dl-panel-history');
+    const ptPanel = document.getElementById('dl-panel-party');
+    const dlBtn = document.getElementById('dl-tab-downloader');
+    const spBtn = document.getElementById('dl-tab-spotify');
+    const hiBtn = document.getElementById('dl-tab-history');
+    const ptBtn = document.getElementById('dl-tab-party');
+
+    if (dlPanel) dlPanel.classList.toggle('hidden', mode !== 'downloader');
+    if (spPanel) spPanel.classList.toggle('hidden', mode !== 'spotify');
+    if (hiPanel) hiPanel.classList.toggle('hidden', mode !== 'history');
+    if (ptPanel) ptPanel.classList.toggle('hidden', mode !== 'party');
+
+    const activeCls = 'px-3 sm:px-4 py-2 rounded-lg text-xs font-bold transition bg-emerald-600 text-white shadow';
+    const inactiveCls = 'px-3 sm:px-4 py-2 rounded-lg text-xs font-bold transition text-zinc-300 hover:text-white hover:bg-white/5';
+
+    if (dlBtn) dlBtn.className = (mode === 'downloader') ? activeCls : inactiveCls;
+    if (spBtn) spBtn.className = (mode === 'spotify') ? activeCls : inactiveCls;
+    if (hiBtn) hiBtn.className = (mode === 'history') ? activeCls : inactiveCls;
+    if (ptBtn) ptBtn.className = (mode === 'party') ? activeCls : inactiveCls;
+
+    if (mode === 'downloader') {
+        if (typeof loadDownloaderFolders === 'function') loadDownloaderFolders();
+        if (typeof syncSpotifyApiConnectionBadge === 'function') syncSpotifyApiConnectionBadge();
+    } else if (mode === 'spotify' && typeof syncSpotifyApiConnectionBadge === 'function') {
+        syncSpotifyApiConnectionBadge();
+    } else if (mode === 'history' && typeof cargarHistorial === 'function') {
+        cargarHistorial();
+    } else if (mode === 'party' && typeof cargarHistorialFiesta === 'function') {
+        cargarHistorialFiesta();
+    }
+}
+
+function saveDownloaderQualityPref(val) {
+    if (!val) return;
+    try { localStorage.setItem('kraken_dl_quality', val); } catch (_) {}
+}
+
+function _isAudioQualityOption(val) {
+    const v = String(val || '').toLowerCase();
+    return v.startsWith('m4a') || v.startsWith('mp3') || v === 'audio';
+}
+
+function syncDownloaderQualityPref(forceAudioIfVideo = false) {
+    const sel = document.getElementById('dl-quality');
+    if (!sel) return;
+    try {
+        if (!localStorage.getItem('kraken_dl_m4a_default_v1')) {
+            const oldQ = localStorage.getItem('kraken_dl_quality');
+            if (!oldQ || oldQ === 'mp3_320') localStorage.setItem('kraken_dl_quality', 'm4a_native');
+            const oldA = localStorage.getItem('kraken_dl_audio_quality');
+            if (!oldA || oldA === 'mp3_320') localStorage.setItem('kraken_dl_audio_quality', 'm4a_native');
+            localStorage.setItem('kraken_dl_m4a_default_v1', '1');
+        }
+        const saved = localStorage.getItem('kraken_dl_quality');
+        if (saved && Array.from(sel.options).some(o => o.value === saved)) {
+            sel.value = saved;
+        }
+    } catch (_) {}
+    if (forceAudioIfVideo && !_isAudioQualityOption(sel.value)) {
+        let fallbackAudio = 'm4a_native';
+        try {
+            const savedAudio = localStorage.getItem('kraken_dl_audio_quality');
+            if (savedAudio && Array.from(sel.options).some(o => o.value === savedAudio)) {
+                fallbackAudio = savedAudio;
+            }
+        } catch (_) {}
+        sel.value = fallbackAudio;
+    }
+    if (_isAudioQualityOption(sel.value)) {
+        try { localStorage.setItem('kraken_dl_audio_quality', sel.value); } catch (_) {}
+    }
+}
+
+function saveDownloaderFolderPref(val) {
+    try { localStorage.setItem('kraken_dl_target_folder', String(val || '')); } catch (_) {}
+}
+
+async function loadDownloaderFolders(preferredOverride = null) {
+    const sel = document.getElementById('dl-target-folder');
+    if (!sel) return;
+    let folders = [];
+    try {
+        const res = await fetch('/api/download/folders');
+        const data = await res.json();
+        if (data && Array.isArray(data.folders)) {
+            folders = data.folders;
+        }
+    } catch (_) {
+        if (typeof libData !== 'undefined' && Array.isArray(libData.folders)) {
+            folders = libData.folders.slice();
+        }
+    }
+
+    let savedPref = '';
+    if (preferredOverride !== null && preferredOverride !== undefined) {
+        savedPref = String(preferredOverride);
+    } else {
+        try { savedPref = localStorage.getItem('kraken_dl_target_folder') || ''; } catch (_) {}
+    }
+
+    sel.innerHTML = '';
+    const rootOpt = document.createElement('option');
+    rootOpt.value = '';
+    rootOpt.textContent = '📁 Raíz (Kraken Media)';
+    sel.appendChild(rootOpt);
+
+    const seen = new Set(['']);
+    folders.forEach(folder => {
+        const clean = String(folder || '').trim();
+        if (!clean || seen.has(clean)) return;
+        seen.add(clean);
+        const opt = document.createElement('option');
+        opt.value = clean;
+        opt.textContent = `📁 ${clean}`;
+        sel.appendChild(opt);
+    });
+
+    if (savedPref && seen.has(savedPref)) {
+        sel.value = savedPref;
+    } else {
+        sel.value = '';
+    }
+}
+
+async function createDownloaderFolder() {
+    const sel = document.getElementById('dl-target-folder');
+    const cur = sel ? String(sel.value || '').trim() : '';
+    const suggested = cur ? `${cur}/` : 'Musica/';
+    const rawName = prompt('Nombre de la subcarpeta dentro de Kraken Media (ej. Musica/Metal):', suggested);
+    if (rawName === null) return;
+    const cleanName = String(rawName || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    if (!cleanName) return;
+
+    const pin = getMasterPin('PIN Maestro requerido para crear carpetas en el servidor:');
+    if (!pin) return;
+
+    try {
+        const res = await fetch('/crear_carpeta', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Master-Pin': pin },
+            body: JSON.stringify({ name: cleanName, pin })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+            clearPinIfInvalid(data && data.error);
+            showToast((data && data.error) || 'No se pudo crear la carpeta destino', 'error');
+            return;
+        }
+        const finalFolder = data.folder || cleanName;
+        saveDownloaderFolderPref(finalFolder);
+        await loadDownloaderFolders(finalFolder);
+        showToast(`Carpeta lista: ${finalFolder}`, 'success');
+    } catch (e) {
+        showToast('Error creando carpeta destino', 'error');
+    }
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => {
+        syncDownloaderQualityPref(false);
+        loadDownloaderFolders();
+    });
+} else {
+    syncDownloaderQualityPref(false);
+    loadDownloaderFolders();
+}
+
 /**
  * `analizarClipboard()`
  * Pega automáticamente el enlace del portapapeles en el buscador de descargas y lo analiza.
  */
 async function analizarClipboard() { try { const t = await navigator.clipboard.readText(); if (t) { document.getElementById('url-input').value = t; analizar(); } } catch (e) { } }
+async function syncSpotifyApiConnectionBadge(forceRefresh = false) {
+    const targets = [
+        document.getElementById('dl-url-spotify-api-badge'),
+        document.getElementById('dl-spotify-api-badge'),
+        document.getElementById('user-spotify-api-badge')
+    ].filter(Boolean);
+    if (!targets.length) return;
+
+    const now = Date.now();
+    let status = (!forceRefresh && window._spStatusCache && (now - window._spStatusCache.ts < 30000))
+        ? window._spStatusCache.data
+        : null;
+
+    if (!status) {
+        try {
+            const hdrs = (window.krakenAuth && typeof window.krakenAuth.headers === 'function')
+                ? window.krakenAuth.headers()
+                : {};
+            const res = await fetch('/api/setup/status', { headers: hdrs });
+            if (res.ok) {
+                status = await res.json();
+                window._spStatusCache = { ts: now, data: status };
+            }
+        } catch (_) {}
+    }
+    if (!status) return;
+
+    let label = 'Modo Público (máx. 100)';
+    let cls = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-zinc-700/60 border border-white/10 text-zinc-300';
+    if (status.has_spotify_api && status.has_spotify_oauth) {
+        label = 'Spotify API Conectada ✓';
+        cls = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 border border-emerald-500/35 text-emerald-300';
+    } else if (status.has_spotify_api) {
+        label = 'Spotify API (Falta OAuth)';
+        cls = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 border border-amber-500/35 text-amber-300';
+    }
+
+    targets.forEach(el => {
+        el.textContent = label;
+        el.className = cls;
+    });
+}
+window.syncSpotifyApiConnectionBadge = syncSpotifyApiConnectionBadge;
+
+function _buildSpotifyCap100NoteHtml(data) {
+    if (!data || !data.possibly_truncated_100) return '';
+    let cap100Message = 'Los enlaces públicos de Spotify muestran hasta <strong>100 canciones</strong> sin API. Para listas más grandes, configura <strong>Spotify Web API</strong> en <em>Configuración → Servidor</em> o pega la lista en texto / CSV abajo.';
+    let boxCls = 'px-3 py-2.5 rounded-lg bg-amber-950/35 border border-amber-500/35 text-[11px] text-amber-300 flex items-start gap-2 leading-relaxed';
+    let iconCls = 'fa-solid fa-circle-info text-amber-400 shrink-0 mt-0.5';
+
+    if (data.spotify_api_note === 'foreign_playlist') {
+        const totalHintVal = Number(data.spotify_total_hint || 0);
+        const totalHintTxt = totalHintVal > 100 ? ` de <strong>${totalHintVal}</strong>` : '';
+        const ownerTxt = escapeHtml(data.spotify_owner_name || 'otro usuario');
+        boxCls = 'px-3 py-2.5 rounded-lg bg-cyan-950/35 border border-cyan-500/35 text-[11px] text-cyan-200 flex items-start gap-2 leading-relaxed';
+        iconCls = 'fa-brands fa-spotify text-emerald-400 shrink-0 mt-0.5 text-sm';
+        cap100Message = `<strong>Spotify API Conectada ✓</strong> · Se leyeron las primeras <strong>100</strong> canciones${totalHintTxt} porque esta playlist pertenece a <strong>${ownerTxt}</strong> y Spotify (Feb 2026) limita la lectura API &gt;100 en Development Mode a playlists propias o colaborativas.<br>💡 <strong>Cómo leerla completa en segundos:</strong> en la app de Spotify toca <strong>⋯ → Agregar a otra playlist → Nueva playlist</strong> y pega ese link (al ser tuya cargará completa vía API), o en PC usa <code>Ctrl+A → Ctrl+C</code> y pega las canciones abajo.`;
+    } else if (data.spotify_api_note === 'needs_oauth') {
+        cap100Message = 'Tus claves de Spotify están guardadas, pero Spotify 2026 requiere autorizar tu cuenta una vez: ve a <em>Configuración → Servidor → APIs Externas</em> y pulsa <strong>"Conectar Cuenta de Spotify"</strong> (o pega texto/CSV abajo).';
+    } else if (data.spotify_api_note === 'api_forbidden') {
+        cap100Message = 'Spotify rechazó la lectura API (401/403). Verifica en Spotify Developer Dashboard que la app tenga tu usuario agregado en <em>User Management</em> (y Premium activo en Development Mode) o reconecta OAuth en <em>Configuración → Servidor</em>.';
+    }
+    return `
+        <div class="${boxCls}">
+            <i class="${iconCls}"></i>
+            <span>${cap100Message}</span>
+        </div>`;
+}
+
 /**
  * `analizar()`
  * Envía una URL o búsqueda (YouTube/Spotify) a `/analizar` para listar las pistas descargables.
  */
 async function analizar() {
-    const url = document.getElementById('url-input').value;
+    const urlEl = document.getElementById('url-input');
+    const url = urlEl ? urlEl.value.trim() : '';
     if (!url) return;
 
+    syncDownloaderQualityPref(false);
+    loadDownloaderFolders();
     document.getElementById('download-area').classList.remove('hidden');
     document.getElementById('download-list').innerHTML = '<div class="text-center p-8"><i class="fa-solid fa-spinner fa-spin text-3xl text-blue-500"></i></div>';
 
-    const res = await fetch('/analizar', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url })
-    });
+    const sumEl = document.getElementById('dl-summary-badges');
+    if (sumEl) sumEl.innerText = '';
+    const noteEl = document.getElementById('dl-spotify-note');
+    if (noteEl) {
+        noteEl.classList.add('hidden');
+        noteEl.innerHTML = '';
+    }
 
-    const data = await res.json();
-    downloadList = data.entries;
+    const chkAll = document.getElementById('check-all');
+    if (chkAll) chkAll.checked = false;
 
-    // 1. Llenamos la memoria: todos seleccionados al inicio
-    selectedDownloadIndices = new Set();
+    try {
+        const res = await fetch('/analizar', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url })
+        });
 
-    // 2. Reset de paginación y dibujado
-    currentLoadedCount = 20;
-    renderDownloadList();
+        const data = await res.json();
+        downloadList = Array.isArray(data.entries) ? data.entries : [];
+
+        // Limpiar selección previa y paginación
+        selectedDownloadIndices = new Set();
+        currentLoadedCount = 20;
+
+        if (sumEl) {
+            const total = downloadList.length;
+            const owned = downloadList.filter(e => e.in_library || e.is_downloaded).length;
+            const pending = total - owned;
+            const dupCount = downloadList.filter(e => e.is_duplicate_in_list).length;
+            const uniqueOwned = downloadList.filter(e => (e.in_library || e.is_downloaded) && !e.is_duplicate_in_list).length;
+            const uniquePending = downloadList.filter(e => !e.in_library && !e.is_downloaded && !e.is_duplicate_in_list).length;
+            let sumTxt = '';
+            if (total > 0) {
+                sumTxt = dupCount > 0
+                    ? `(${uniquePending} faltantes únicas · ${uniqueOwned} ya en Kraken · ${dupCount} repetidas)`
+                    : `(${pending} faltantes · ${owned} ya en Kraken)`;
+                if (data.spotify_api_used) {
+                    sumTxt += ' · Spotify API ✓';
+                }
+            }
+            sumEl.innerText = sumTxt;
+        }
+
+        if (noteEl) {
+            const capHtml = _buildSpotifyCap100NoteHtml(data);
+            if (capHtml) {
+                noteEl.innerHTML = capHtml;
+                noteEl.classList.remove('hidden');
+            } else {
+                noteEl.classList.add('hidden');
+                noteEl.innerHTML = '';
+            }
+        }
+
+        if (!downloadList.length && data.error) {
+            document.getElementById('download-list').innerHTML = `<p class="text-center text-red-400 py-4 text-xs">${escapeHtml(data.error)}</p>`;
+            if (typeof showToast === 'function') showToast(data.error, 'error');
+            return;
+        }
+
+        renderDownloadList();
+    } catch (e) {
+        downloadList = [];
+        document.getElementById('download-list').innerHTML = '<p class="text-center text-red-400 py-4 text-xs">No se pudo analizar el enlace.</p>';
+        if (typeof showToast === 'function') showToast('Error analizando enlace', 'error');
+    }
+}
+
+function _buildDownloadRowBadgesHtml(v) {
+    const badges = [];
+    if (v.is_duplicate_in_list) {
+        badges.push('<span class="text-[9px] bg-amber-500/15 border border-amber-500/30 text-amber-300 px-2 py-0.5 rounded font-bold shrink-0" title="Esta canción aparece repetida en la lista analizada">REPETIDA</span>');
+    }
+    if (v.in_library && v.library_match) {
+        const lm = v.library_match;
+        const kbps = Number(lm.bitrate_kbps || 0);
+        const qTxt = kbps > 0 ? ` · ${kbps}k` : '';
+        const tip = escapeHtml(lm.filename || lm.path || 'En biblioteca');
+        badges.push(`<span class="text-[9px] bg-emerald-900/40 border border-emerald-500/30 text-emerald-300 px-2 py-0.5 rounded font-bold shrink-0" title="${tip}">EN BIBLIOTECA${qTxt}</span>`);
+    }
+    if (v.is_downloaded) {
+        badges.push('<span class="text-[9px] bg-blue-900/40 border border-blue-500/30 text-blue-300 px-2 py-0.5 rounded font-bold shrink-0">DESCARGADO</span>');
+    }
+    return badges.join(' ');
+}
+
+function _buildDownloadRowHtml(v, i, lazyRef = false) {
+    const img = v.thumbnail || '';
+    const isChecked = selectedDownloadIndices.has(i) ? 'checked' : '';
+    const alreadyOwned = Boolean(v.in_library || v.is_downloaded);
+    const dlState = v._dlStatus || '';
+    const dlErr = v._dlError || '';
+    const existsHtml = _buildDownloadRowBadgesHtml(v);
+    const checkboxHtml = `
+<input type="checkbox" class="chk-dl w-4 h-4 accent-emerald-500 cursor-pointer" 
+       value="${i}" ${isChecked} onchange="toggleDownloadSelection(${i}, this.checked)">`;
+    let statusIcon = '<i class="fa-regular fa-circle text-emerald-600"></i>';
+    let rowCls = 'border-white/5';
+    if (dlState === 'error') {
+        statusIcon = `<i class="fa-solid fa-circle-xmark text-red-400" title="${escapeHtml(dlErr || 'Error al descargar')}"></i>`;
+        rowCls = 'border-red-500/35 bg-red-950/15';
+    } else if (dlState === 'done' || alreadyOwned) {
+        statusIcon = '<i class="fa-solid fa-check text-emerald-500" title="Ya existe en tu biblioteca o historial"></i>';
+        if (alreadyOwned) rowCls = 'border-emerald-500/15 bg-emerald-950/10';
+    }
+    const refAttr = lazyRef ? 'referrerpolicy="no-referrer"' : '';
+    const errCls = (dlState === 'error' && dlErr)
+        ? 'text-[10px] text-red-400 truncate mt-0.5 px-1'
+        : 'text-[10px] text-red-400 truncate mt-0.5 px-1 hidden';
+
+    return `
+<div class="flex items-center gap-3 p-2 hover:bg-white/5 rounded-lg group transition border ${rowCls}" id="row-${i}">
+    <div class="w-8 flex justify-center shrink-0">${checkboxHtml}</div>
+    <div class="w-6 flex justify-center text-sm" id="status-${i}">
+        ${statusIcon}
+    </div>
+    <img src="${img}" ${refAttr} class="w-12 h-8 object-cover rounded bg-emerald-900 shrink-0" onerror="this.src='data:image/svg+xml,...'">
+    <div class="flex-1 min-w-0">
+        <input type="text" id="title-${i}" value="${escapeHtml(v.title)}" oninput="if(downloadList[${i}]) downloadList[${i}].title = this.value;" class="w-full bg-emerald-900/50 border-b border-emerald-700 focus:border-emerald-500 outline-none text-xs text-white px-2 py-1 rounded">
+        <div id="dl-err-${i}" class="${errCls}">${escapeHtml(dlErr)}</div>
+    </div>
+    <div class="flex items-center gap-1 shrink-0">${existsHtml}</div>
+</div>`;
 }
 
 /**
@@ -45,49 +397,18 @@ async function analizar() {
 function renderDownloadList() {
     const container = document.getElementById('download-list');
     container.innerHTML = "";
-    const term = document.getElementById('dl-search').value.toLowerCase();
-    const filteredIndices = downloadList.map((v, i) => ({ v, i })).filter(item => item.v.title.toLowerCase().includes(term));
+    const term = (document.getElementById('dl-search')?.value || '').toLowerCase();
+    const filteredIndices = downloadList.map((v, i) => ({ v, i })).filter(item => (item.v.title || '').toLowerCase().includes(term));
 
     if (!filteredIndices.length) return container.innerHTML = '<p class="text-center text-emerald-500 py-4">No hay resultados.</p>';
 
-    const itemsToShow = filteredIndices.slice(0, 20);
-
-    itemsToShow.forEach(item => {
-        const { v, i } = item;
-        const img = v.thumbnail || '';
-
-        // Preguntamos si el índice está en nuestro Set de memoria
-        const isChecked = selectedDownloadIndices.has(i) ? 'checked' : '';
-
-        let statusIcon = '<div class="w-4 h-4 rounded-full border-2 border-emerald-600"></div>';
-        let existsHtml = '';
-        if (v.is_downloaded) {
-            statusIcon = '<i class="fa-solid fa-check text-emerald-500"></i>';
-            existsHtml = '<span class="text-[9px] bg-emerald-900/30 text-emerald-400 px-2 py-0.5 rounded font-bold ml-2">EN BIBLIOTECA</span>';
-        }
-
-        // Usamos ${isChecked} en lugar de la palabra "checked" fija
-        const checkboxHtml = v.is_downloaded ? statusIcon : `
-<input type="checkbox" class="chk-dl w-4 h-4 accent-emerald-500 cursor-pointer" 
-       value="${i}" ${isChecked} onchange="toggleDownloadSelection(${i}, this.checked)">`;
-
-        container.innerHTML += `
-<div class="flex items-center gap-3 p-2 hover:bg-white/5 rounded-lg group transition border border-white/5" id="row-${i}">
-    <div class="w-8 flex justify-center shrink-0">${checkboxHtml}</div>
-    <div class="w-6 flex justify-center text-sm" id="status-${i}">
-        ${v.is_downloaded ? '' : '<i class="fa-regular fa-circle text-emerald-600"></i>'}
-    </div>
-    <img src="${img}" class="w-12 h-8 object-cover rounded bg-emerald-900 shrink-0" onerror="this.src='data:image/svg+xml,...'">
-    <div class="flex-1 min-w-0">
-        <input type="text" id="title-${i}" value="${escapeHtml(v.title)}" class="w-full bg-emerald-900/50 border-b border-emerald-700 focus:border-emerald-500 outline-none text-xs text-white px-2 py-1 rounded">
-    </div>
-    ${existsHtml}
-</div>`;
-    });
-
-    if (filteredIndices.length > 20) {
-        container.innerHTML += `<button onclick="loadMoreResults(${filteredIndices.length})" class="w-full mt-4 py-3 bg-emerald-800 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs transition">CARGAR MÁS (${filteredIndices.length - 20} restantes)</button>`;
-    }
+    const limit = Math.max(20, currentLoadedCount || 20);
+    const itemsToShow = filteredIndices.slice(0, limit);
+    const rowsHtml = itemsToShow.map(item => _buildDownloadRowHtml(item.v, item.i, false)).join('');
+    const moreBtnHtml = filteredIndices.length > limit
+        ? `<button onclick="loadMoreResults(${filteredIndices.length})" class="w-full mt-4 py-3 bg-emerald-800 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs transition">CARGAR MÁS (${filteredIndices.length - limit} restantes)</button>`
+        : '';
+    container.innerHTML = rowsHtml + moreBtnHtml;
 }
 
 /**
@@ -96,52 +417,40 @@ function renderDownloadList() {
  */
 function loadMoreResults(total) {
     const container = document.getElementById('download-list');
-    // Quitamos el botón anterior para que no se duplique abajo
     const lastBtn = container.querySelector('button');
     if (lastBtn) lastBtn.remove();
 
-    const term = document.getElementById('dl-search').value.toLowerCase();
-    const filteredIndices = downloadList.map((v, i) => ({ v, i })).filter(item => item.v.title.toLowerCase().includes(term));
+    const term = (document.getElementById('dl-search')?.value || '').toLowerCase();
+    const filteredIndices = downloadList.map((v, i) => ({ v, i })).filter(item => (item.v.title || '').toLowerCase().includes(term));
 
     const newItems = filteredIndices.slice(currentLoadedCount, currentLoadedCount + 20);
-
-    newItems.forEach(item => {
-        const { v, i } = item;
-        const img = v.thumbnail || '';
-
-        const isChecked = selectedDownloadIndices.has(i) ? 'checked' : '';
-
-        let statusIcon = '<div class="w-4 h-4 rounded-full border-2 border-emerald-600"></div>';
-        let existsHtml = '';
-        if (v.is_downloaded) {
-            statusIcon = '<i class="fa-solid fa-check text-emerald-500"></i>';
-            existsHtml = '<span class="text-[9px] bg-emerald-900/30 text-emerald-400 px-2 py-0.5 rounded font-bold ml-2">EN BIBLIOTECA</span>';
-        }
-
-        const checkboxHtml = v.is_downloaded ? statusIcon : `
-<input type="checkbox" class="chk-dl w-4 h-4 accent-emerald-500 cursor-pointer" 
-       value="${i}" ${isChecked} onchange="toggleDownloadSelection(${i}, this.checked)">`;
-
-        container.innerHTML += `
-<div class="flex items-center gap-3 p-2 hover:bg-white/5 rounded-lg group transition border border-white/5" id="row-${i}">
-    <div class="w-8 flex justify-center shrink-0">${checkboxHtml}</div>
-    <div class="w-6 flex justify-center text-sm" id="status-${i}">
-        ${v.is_downloaded ? '' : '<i class="fa-regular fa-circle text-emerald-600"></i>'}
-    </div>
-    <img src="${img}" referrerpolicy="no-referrer" class="w-12 h-8 object-cover rounded bg-emerald-900 shrink-0" onerror="this.src='data:image/svg+xml,...'">
-    <div class="flex-1 min-w-0">
-       <input type="text" id="title-${i}" value="${escapeHtml(v.title)}" class="w-full bg-emerald-900/50 border-b border-emerald-700 focus:border-emerald-500 outline-none text-xs text-white px-2 py-1 rounded">
-
-    </div>
-    ${existsHtml}
-</div>`;
-    });
+    const rowsHtml = newItems.map(item => _buildDownloadRowHtml(item.v, item.i, true)).join('');
+    container.insertAdjacentHTML('beforeend', rowsHtml);
 
     currentLoadedCount += 20;
 
     if (currentLoadedCount < filteredIndices.length) {
-        container.innerHTML += `<button onclick="loadMoreResults(${total})" class="w-full mt-4 py-3 bg-emerald-800 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs transition">CARGAR MÁS (${filteredIndices.length - currentLoadedCount} restantes)</button>`;
+        container.insertAdjacentHTML('beforeend', `<button onclick="loadMoreResults(${total})" class="w-full mt-4 py-3 bg-emerald-800 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs transition">CARGAR MÁS (${filteredIndices.length - currentLoadedCount} restantes)</button>`);
     }
+}
+
+function selectMissingDownloads() {
+    const term = (document.getElementById('dl-search')?.value || '').toLowerCase();
+    downloadList.forEach((v, i) => {
+        if ((v.title || '').toLowerCase().includes(term) && !v.is_downloaded && !v.in_library && !v.is_duplicate_in_list) {
+            selectedDownloadIndices.add(i);
+        }
+    });
+    const chkAll = document.getElementById('check-all');
+    if (chkAll) chkAll.checked = true;
+    renderDownloadList();
+}
+
+function clearDownloadSelection() {
+    selectedDownloadIndices.clear();
+    const chkAll = document.getElementById('check-all');
+    if (chkAll) chkAll.checked = false;
+    renderDownloadList();
 }
 
 /**
@@ -166,97 +475,229 @@ async function iniciarDescarga() {
         return;
     }
 
-    // 2. Construir la lista de items desde la memoria
+    const pin = getMasterPin('PIN Maestro requerido para descargar archivos al servidor:');
+    if (!pin) return;
+
+    // 2. Construir la lista de items desde la memoria y limpiar errores previos de filas seleccionadas
     const items = Array.from(selectedDownloadIndices).map(idx => {
+        const entry = downloadList[idx] || {};
+        entry._dlStatus = '';
+        entry._dlError = '';
         const inputEl = document.getElementById(`title-${idx}`);
-        const customTitle = inputEl ? inputEl.value.trim() : downloadList[idx].title;
+        const customTitle = inputEl ? inputEl.value.trim() : entry.title;
+
+        const errEl = document.getElementById(`dl-err-${idx}`);
+        if (errEl) {
+            errEl.textContent = '';
+            errEl.classList.add('hidden');
+        }
+        const stEl = document.getElementById(`status-${idx}`);
+        if (stEl) {
+            stEl.innerHTML = '<i class="fa-regular fa-circle text-emerald-600"></i>';
+        }
+        const rowEl = document.getElementById(`row-${idx}`);
+        if (rowEl) {
+            rowEl.classList.remove('border-red-500/35', 'bg-red-950/15');
+            rowEl.classList.add('border-white/5');
+        }
 
         return {
-            url: downloadList[idx].url,
-            title: customTitle || downloadList[idx].title,
+            url: entry.url,
+            title: customTitle || entry.title,
             index: idx,
-            id: downloadList[idx].id
+            id: entry.id || entry.source_id || entry.uid,
+            source_id: entry.source_id || null,
+            uid: entry.uid || null,
+            source: entry.source || 'generic',
+            artist: entry.artist || '',
+            track_title: entry.track_title || '',
+            thumbnail: entry.thumbnail || '',
+            uploader: entry.uploader || ''
         };
     });
 
-    const type = document.getElementById('dl-quality').value;
+    const typeEl = document.getElementById('dl-quality');
+    const type = typeEl ? typeEl.value : 'm4a_native';
+    saveDownloaderQualityPref(type);
+    if (_isAudioQualityOption(type)) {
+        try { localStorage.setItem('kraken_dl_audio_quality', type); } catch (_) {}
+    }
+    const audioBitrate = type === 'mp3_320' ? '320' : (type === 'mp3_128' ? '128' : (type === 'mp3_192' ? '192' : ''));
+    const folderEl = document.getElementById('dl-target-folder');
+    const targetFolder = folderEl ? String(folderEl.value || '').trim() : '';
+    saveDownloaderFolderPref(targetFolder);
+
+    // 3. Enviar primero la orden al servidor y validar PIN/inicio antes de activar polling
+    let startRes;
+    let startData = {};
+    try {
+        startRes = await fetch('/descargar', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Master-Pin': pin },
+            body: JSON.stringify({ items, type, audio_bitrate: audioBitrate, target_folder: targetFolder, pin })
+        });
+        startData = await startRes.json();
+    } catch (netErr) {
+        showToast('No se pudo conectar con el servidor para iniciar la descarga.', 'error');
+        return;
+    }
+
+    if (!startRes.ok || !startData.ok) {
+        clearPinIfInvalid(startData && startData.error);
+        showToast((startData && startData.error) || 'No se pudo iniciar la descarga', 'error');
+        return;
+    }
+
+    document.getElementById('dl-percent').innerText = '0%';
+    document.getElementById('dl-filename').innerText = 'Preparando descarga...';
+    document.getElementById('dl-bar').style.width = '0%';
+    document.getElementById('dl-details').innerText = '';
     document.getElementById('dl-progress').classList.remove('hidden');
 
-    // 3. Loop de progreso
+    const syncRowStates = (d) => {
+        const completedSet = new Set(Array.isArray(d.completed_indices) ? d.completed_indices : []);
+        const failedSet = new Set(Array.isArray(d.failed_indices) ? d.failed_indices : []);
+        const failedItemsMap = (d.failed_items && typeof d.failed_items === 'object') ? d.failed_items : {};
+
+        completedSet.forEach(realIdx => {
+            const it = items[realIdx];
+            if (!it) return;
+            const rowId = it.index;
+            if (downloadList[rowId]) {
+                downloadList[rowId]._dlStatus = 'done';
+                downloadList[rowId]._dlError = '';
+            }
+            const iconDiv = document.getElementById(`status-${rowId}`);
+            if (iconDiv) iconDiv.innerHTML = '<i class="fa-solid fa-check text-emerald-500" title="Descargado"></i>';
+            const errDiv = document.getElementById(`dl-err-${rowId}`);
+            if (errDiv) {
+                errDiv.textContent = '';
+                errDiv.classList.add('hidden');
+            }
+            const rowEl = document.getElementById(`row-${rowId}`);
+            if (rowEl) {
+                rowEl.classList.remove('border-red-500/35', 'bg-red-950/15');
+                rowEl.classList.add('border-emerald-500/20');
+            }
+        });
+
+        failedSet.forEach(realIdx => {
+            const it = items[realIdx];
+            if (!it) return;
+            const rowId = it.index;
+            const errMsg = failedItemsMap[String(realIdx)] || 'Error al descargar';
+            if (downloadList[rowId]) {
+                downloadList[rowId]._dlStatus = 'error';
+                downloadList[rowId]._dlError = errMsg;
+            }
+            const iconDiv = document.getElementById(`status-${rowId}`);
+            if (iconDiv) {
+                iconDiv.innerHTML = `<i class="fa-solid fa-circle-xmark text-red-400" title="${escapeHtml(errMsg)}"></i>`;
+            }
+            const errDiv = document.getElementById(`dl-err-${rowId}`);
+            if (errDiv) {
+                errDiv.textContent = errMsg;
+                errDiv.classList.remove('hidden');
+            }
+            const rowEl = document.getElementById(`row-${rowId}`);
+            if (rowEl) {
+                rowEl.classList.remove('border-white/5', 'border-emerald-500/20', 'border-emerald-500/15');
+                rowEl.classList.add('border-red-500/35', 'bg-red-950/15');
+            }
+        });
+
+        if (d.active && d.current_index !== -1 && items[d.current_index] && !completedSet.has(d.current_index) && !failedSet.has(d.current_index)) {
+            const curRowId = items[d.current_index].index;
+            const iconDiv = document.getElementById(`status-${curRowId}`);
+            if (iconDiv) iconDiv.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-blue-500"></i>';
+        }
+        return { completedSet, failedSet };
+    };
+
+    // 4. Loop de progreso
     const loop = setInterval(async () => {
         if (dlStopped) return;
 
-        const res = await fetch('/status');
-        const d = await res.json();
-
-        document.getElementById('dl-percent').innerText = d.percent;
-        document.getElementById('dl-filename').innerText = d.filename;
-        document.getElementById('dl-bar').style.width = d.percent;
-        document.getElementById('dl-details').innerText = d.details || '';
-
-        // Icono del elemento actual
-        if (d.current_index !== -1 && items[d.current_index]) {
-            const iconDiv = document.getElementById(`status-${items[d.current_index].index}`);
-            if (iconDiv) iconDiv.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-blue-500"></i>';
-        }
-
-        // Iconos completados
-        if (Array.isArray(d.completed_indices)) {
-            d.completed_indices.forEach(realIdx => {
-                if (items[realIdx]) {
-                    const rowId = items[realIdx].index;
-                    const iconDiv = document.getElementById(`status-${rowId}`);
-                    if (iconDiv) iconDiv.innerHTML = '<i class="fa-solid fa-check text-emerald-500"></i>';
-                }
-            });
-        }
-
-        // ❌ Error
-        if (d.failed) {
-            dlStopped = true;
-            clearInterval(loop);
-
-            document.getElementById('dl-progress').classList.add('hidden');
-            showStickyToast(d.details || 'Este enlace no permite descarga directa.', 'error');
-
-            selectedDownloadIndices.clear();
-            setTimeout(() => {
-                cargarLib();
-                cargarHistorial();
-            }, 300);
-
+        let d;
+        try {
+            const res = await fetch('/status');
+            d = await res.json();
+        } catch (_) {
             return;
         }
 
-        // ✅ Finalizado con éxito
-        if (!d.active && d.percent === "100%") {
+        document.getElementById('dl-percent').innerText = d.percent || '0%';
+        document.getElementById('dl-filename').innerText = d.filename || '';
+        document.getElementById('dl-bar').style.width = d.percent || '0%';
+        document.getElementById('dl-details').innerText = d.details || '';
+
+        const { completedSet, failedSet } = syncRowStates(d);
+
+        if (!d.active) {
             dlStopped = true;
             clearInterval(loop);
 
             document.getElementById('dl-progress').classList.add('hidden');
-            showStickyToast('¡Descarga finalizada con éxito!', 'success');
 
-            selectedDownloadIndices.clear();
-            setTimeout(() => {
-                cargarLib();
-                cargarHistorial();
-            }, 300);
+            const completedCount = completedSet.size;
+            const failedCount = failedSet.size;
+
+            // Desmarcar completadas y conservar marcadas únicamente las fallidas para facilitar reintento
+            const nextSelected = new Set();
+            failedSet.forEach(realIdx => {
+                if (items[realIdx]) nextSelected.add(items[realIdx].index);
+            });
+            selectedDownloadIndices = nextSelected;
+            document.querySelectorAll('.chk-dl').forEach(chk => {
+                const idxVal = parseInt(chk.value, 10);
+                chk.checked = selectedDownloadIndices.has(idxVal);
+            });
+            const chkAll = document.getElementById('check-all');
+            if (chkAll) chkAll.checked = false;
+
+            if (d.cancelled) {
+                showStickyToast(d.details || 'Descarga cancelada.', 'warning');
+            } else if (completedCount > 0 && failedCount > 0) {
+                const destTxt = targetFolder ? ` en ${targetFolder}` : '';
+                showStickyToast(`Descarga finalizada${destTxt}: ${completedCount} descargadas · ${failedCount} con error (marcadas en rojo).`, 'warning');
+            } else if (d.failed || (completedCount === 0 && failedCount > 0)) {
+                showStickyToast(d.details || 'No se pudo descargar ninguna pista.', 'error');
+            } else if (completedCount > 0) {
+                showStickyToast(targetFolder ? `¡Descarga finalizada en ${targetFolder}!` : '¡Descarga finalizada con éxito!', 'success');
+            } else {
+                showToast(d.details || 'No se descargaron elementos.', 'info');
+            }
+
+            if (completedCount > 0) {
+                setTimeout(() => {
+                    cargarLib();
+                    cargarHistorial();
+                }, 300);
+            }
         }
 
     }, 500);
-
-    // 4. Enviar la orden al servidor
-    await fetch('/descargar', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items, type })
-    });
 }
 /**
  * `detener()`
  * Solicita al servidor cancelar el proceso de descarga en curso.
  */
-async function detener() { await fetch('/stop', { method: 'POST' }); }
+async function detener() {
+    const pin = sessionStorage.getItem('kraken_master_pin') || getMasterPin('PIN Maestro requerido para cancelar la descarga:');
+    if (!pin) return;
+    try {
+        const res = await fetch('/stop', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Master-Pin': pin },
+            body: JSON.stringify({ pin })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+            clearPinIfInvalid(data && data.error);
+            showToast((data && data.error) || 'No se pudo cancelar la descarga', 'error');
+        }
+    } catch (_) {}
+}
 
 /**
  * `cargarHistorial()`
@@ -529,6 +970,124 @@ function renderStatsContent() {
 window._krkPartyActive = false;
 window._krkPartyPollTimer = null;
 window._krkPartyCursor = 0;
+window._krkPartyHostSid = '';
+window._krkPartyHostName = '';
+
+window._getDesiredPartyHost = function () {
+    const mySid = (typeof MY_SESSION_ID !== 'undefined' && MY_SESSION_ID) ? MY_SESSION_ID : '';
+    const remoteTarget = (typeof getActiveRemotePlaybackTarget === 'function')
+        ? getActiveRemotePlaybackTarget()
+        : (window.KRAKEN_PLAYBACK_TARGET || window.KRAKEN_CONTROL_TARGET || null);
+
+    if (remoteTarget && remoteTarget.session_id && remoteTarget.session_id !== mySid) {
+        const remoteName = (typeof getDeviceDisplayName === 'function')
+            ? getDeviceDisplayName(remoteTarget)
+            : (remoteTarget.device_name || remoteTarget.name || 'Dispositivo remoto');
+        return { sid: remoteTarget.session_id, name: remoteName, isRemote: true };
+    }
+
+    const localUser = (typeof LAST_USERS_DATA !== 'undefined' && Array.isArray(LAST_USERS_DATA))
+        ? LAST_USERS_DATA.find(u => u && u.session_id === mySid)
+        : null;
+    const localName = (localUser && typeof getDeviceDisplayName === 'function')
+        ? getDeviceDisplayName(localUser)
+        : 'Este dispositivo';
+    return { sid: mySid, name: localName, isRemote: false };
+};
+
+window._isThisDevicePartyHost = function (hostSid) {
+    const mySid = (typeof MY_SESSION_ID !== 'undefined' && MY_SESSION_ID) ? MY_SESSION_ID : '';
+    const effectiveHostSid = (hostSid !== undefined && hostSid !== null)
+        ? String(hostSid).trim()
+        : String(window._krkPartyHostSid || '').trim();
+
+    if (effectiveHostSid) {
+        return Boolean(mySid && effectiveHostSid === mySid);
+    }
+
+    const remoteTarget = (typeof getActiveRemotePlaybackTarget === 'function')
+        ? getActiveRemotePlaybackTarget()
+        : (window.KRAKEN_PLAYBACK_TARGET || window.KRAKEN_CONTROL_TARGET || null);
+    return !(remoteTarget && remoteTarget.session_id && remoteTarget.session_id !== mySid);
+};
+
+window.switchPartyHostToTarget = async function (targetSid, targetName, silent = false) {
+    if (!window._krkPartyActive || !targetSid) return;
+    try {
+        const prevHostSid = String(window._krkPartyHostSid || '').trim();
+        const res = await fetch('/api/party/set-host', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ host_sid: targetSid, host_name: targetName || '' })
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        window._krkPartyHostSid = data.host_sid || targetSid;
+        window._krkPartyHostName = data.host_name || targetName || '';
+        window._krkPartyCursor = data.sync_cursor ?? window._krkPartyCursor;
+
+        if (prevHostSid && prevHostSid !== window._krkPartyHostSid) {
+            if (prevHostSid === MY_SESSION_ID && typeof window.stopPartyHostSyncFromRemote === 'function') {
+                window.stopPartyHostSyncFromRemote();
+            } else if (prevHostSid !== MY_SESSION_ID && typeof sendCommand === 'function') {
+                sendCommand(prevHostSid, 'party_sync_stop');
+            }
+        }
+
+        if (window._krkPartyHostSid === MY_SESSION_ID) {
+            syncPartyQueueToPlayer(data.queue || [], window._krkPartyHostSid);
+            iniciarPartySyncLoop();
+        } else if (typeof sendCommand === 'function') {
+            sendCommand(window._krkPartyHostSid, 'party_sync_start');
+        }
+
+        const modal = document.getElementById('krk-party-host-modal');
+        if (modal && !modal.classList.contains('hidden')) {
+            renderPartyModalContent(data);
+        }
+        if (!silent && typeof showToast === 'function') {
+            showToast(`🔊 Modo Fiesta ahora reproduce en: ${window._krkPartyHostName || 'otro dispositivo'}`, 'success');
+        }
+    } catch (e) {
+        console.warn('Error cambiando dispositivo anfitrión de Modo Fiesta:', e);
+    }
+};
+
+window.forcePartyHostSyncNow = async function (startLoop = true) {
+    try {
+        const res = await fetch('/api/party/status?_t=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok) return;
+        const st = await res.json();
+        window._krkPartyActive = Boolean(st.active);
+        window._krkPartyHostSid = st.host_sid || '';
+        window._krkPartyHostName = st.host_name || '';
+        window._krkPartyCursor = st.sync_cursor ?? window._krkPartyCursor;
+        updatePartyTopBarButtons(window._krkPartyActive);
+        if (window._krkPartyActive) {
+            syncPartyQueueToPlayer(st.queue || [], st.host_sid);
+            if (startLoop) iniciarPartySyncLoop();
+        } else {
+            detenerPartySyncLoop();
+        }
+        const modal = document.getElementById('krk-party-host-modal');
+        if (modal && !modal.classList.contains('hidden')) {
+            renderPartyModalContent(st);
+        }
+    } catch (e) {}
+};
+
+window.stopPartyHostSyncFromRemote = function () {
+    if (typeof playerQueue !== 'undefined' && Array.isArray(playerQueue)) {
+        const splitAt = (typeof currentTrackIndex !== 'undefined' && currentTrackIndex >= 0) ? (currentTrackIndex + 1) : 0;
+        const head = playerQueue.slice(0, splitAt);
+        const tail = playerQueue.slice(splitAt).filter(t => t && !t._isPartyTrack);
+        playerQueue = [...head, ...tail];
+        if (typeof updateQueueUI === 'function') updateQueueUI();
+    }
+    if (!window._krkPartyActive) {
+        detenerPartySyncLoop();
+    }
+};
 
 window.openPartyModal = async function () {
     let modal = document.getElementById('krk-party-host-modal');
@@ -540,12 +1099,15 @@ window.openPartyModal = async function () {
     }
 
     try {
-        const res = await fetch('/api/party/status');
+        const res = await fetch('/api/party/status?_t=' + Date.now(), { cache: 'no-store' });
         const st = await res.json();
         window._krkPartyActive = Boolean(st.active);
+        window._krkPartyHostSid = st.host_sid || '';
+        window._krkPartyHostName = st.host_name || '';
+        window._krkPartyCursor = st.sync_cursor ?? window._krkPartyCursor;
         if (window._krkPartyActive) {
             iniciarPartySyncLoop();
-            syncPartyQueueToPlayer(st.queue || []);
+            syncPartyQueueToPlayer(st.queue || [], st.host_sid);
         }
         renderPartyModalContent(st);
     } catch (e) {
@@ -578,6 +1140,10 @@ function renderPartyModalContent(st) {
     const guestUrl = st.guest_url || `${window.location.origin}/fiesta`;
     const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=8&data=${encodeURIComponent(guestUrl)}`;
     const isActive = Boolean(st.active);
+    const desiredHost = window._getDesiredPartyHost();
+    const activeHostSid = String(st.host_sid || window._krkPartyHostSid || '').trim();
+    const activeHostName = st.host_name || window._krkPartyHostName || (desiredHost.isRemote ? desiredHost.name : 'Este dispositivo');
+    const canSwitchHere = isActive && desiredHost.sid && activeHostSid && desiredHost.sid !== activeHostSid;
     updatePartyTopBarButtons(isActive);
 
     const queueItems = (st.queue || []).map((it, idx) => `
@@ -586,7 +1152,7 @@ function renderPartyModalContent(st) {
                 <span class="text-xs font-bold text-amber-400 w-4 shrink-0">${idx + 1}</span>
                 <div class="min-w-0">
                     <div class="text-xs font-bold text-white truncate">${escapeHtml(it.title)}</div>
-                    <div class="text-[10px] text-zinc-400 truncate">${escapeHtml(it.artist)} · <span class="text-amber-300">👤 ${escapeHtml(it.guest_name)}</span></div>
+                    <div class="text-[10px] text-zinc-400 truncate">${escapeHtml(it.artist)} · <span class="text-amber-300">👤 ${escapeHtml(it.guest_name)}</span>${(it.source && it.source !== 'local') ? (it.status === 'error' ? ' · <span class="text-rose-400">⚠️ Error</span>' : (it.status === 'preparing' ? ' · <span class="text-cyan-300">⏳ Preparando…</span>' : ' · <span class="text-cyan-300">🌐 Web</span>')) : ''}</div>
                 </div>
             </div>
             <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
@@ -625,9 +1191,13 @@ function renderPartyModalContent(st) {
 
             <!-- TOGGLE ACTIVO / INACTIVO -->
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl bg-white/[0.03] border border-white/5">
-                <div>
+                <div class="min-w-0">
                     <div class="text-sm font-bold text-white">Estado del Modo Fiesta</div>
                     <div class="text-xs text-zinc-400">${isActive ? 'La sala está abierta y recibiendo canciones' : 'Actívalo para permitir que los invitados se conecten'}</div>
+                    <div class="text-[11px] text-amber-300 font-semibold mt-1 flex flex-wrap items-center gap-2">
+                        <span>🔊 ${isActive ? 'Reproduciendo en' : 'Se reproducirá en'}: <strong>${escapeHtml(isActive ? activeHostName : desiredHost.name)}</strong></span>
+                        ${canSwitchHere ? `<button onclick="switchPartyHostToTarget('${escapeStr(desiredHost.sid)}', '${escapeStr(desiredHost.name)}')" class="px-2 py-0.5 rounded-full bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 border border-amber-500/40 text-[10px] font-bold transition">Cambiar a ${escapeHtml(desiredHost.name)}</button>` : ''}
+                    </div>
                 </div>
                 <button onclick="togglePartyModeHost()" class="w-full sm:w-auto px-6 py-2.5 rounded-full font-black text-xs transition shadow-lg shrink-0 ${isActive ? 'bg-red-600 hover:bg-red-500 text-white' : 'bg-emerald-500 hover:bg-emerald-400 text-black'}">
                     ${isActive ? 'Desactivar Modo Fiesta' : 'Activar Modo Fiesta'}
@@ -717,20 +1287,39 @@ function _fallbackCopyText(text) {
 window.togglePartyModeHost = async function () {
     try {
         const nextState = !Boolean(window._krkPartyActive);
+        const prevHostSid = String(window._krkPartyHostSid || '').trim();
+        const desired = window._getDesiredPartyHost();
         const res = await fetch('/api/party/toggle', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ active: nextState })
+            body: JSON.stringify({
+                active: nextState,
+                host_sid: nextState ? desired.sid : '',
+                host_name: nextState ? desired.name : ''
+            })
         });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
         window._krkPartyActive = Boolean(data.active);
+        window._krkPartyHostSid = data.host_sid || '';
+        window._krkPartyHostName = data.host_name || '';
+        window._krkPartyCursor = data.sync_cursor ?? window._krkPartyCursor;
         updatePartyTopBarButtons(window._krkPartyActive);
-        showToast(data.message || (data.active ? '🎉 ¡Modo Fiesta activado!' : 'Modo Fiesta desactivado'), data.active ? 'success' : 'info');
         if (data.active) {
+            if (desired.isRemote && desired.sid && typeof sendCommand === 'function') {
+                sendCommand(desired.sid, 'party_sync_start');
+                showToast(`🎉 ¡Modo Fiesta activado en ${desired.name}!`, 'success');
+            } else {
+                showToast('🎉 ¡Modo Fiesta activado!', 'success');
+                syncPartyQueueToPlayer(data.queue || [], data.host_sid);
+            }
             iniciarPartySyncLoop();
         } else {
             detenerPartySyncLoop();
+            if (prevHostSid && prevHostSid !== MY_SESSION_ID && typeof sendCommand === 'function') {
+                sendCommand(prevHostSid, 'party_sync_stop');
+            }
+            showToast('Modo Fiesta desactivado', 'info');
         }
         renderPartyModalContent(data);
     } catch (e) {
@@ -759,11 +1348,19 @@ function _buildPartyTrackObj(song) {
     base._partyItemId = song.id;
     base._partyGuestName = song.guest_name || 'Invitado';
     base._partyVotes = song.votes || 1;
+    base.source = song.source || 'local';
+    base.yt_id = song.yt_id || '';
+    base.party_status = song.status || 'ready';
+    if (song.stream_url) {
+        base.stream_url = song.stream_url;
+    } else if (normSongPath.startsWith('party_ext://')) {
+        const ytId = song.yt_id || normSongPath.slice('party_ext://'.length);
+        base.stream_url = '/api/party/cache-stream/' + encodeURIComponent(ytId);
+    }
     return base;
 }
 
-function syncPartyQueueToPlayer(partyQueue) {
-    if (typeof playerQueue === 'undefined' || !Array.isArray(playerQueue)) return;
+function syncPartyQueueToPlayer(partyQueue, hostSid) {
     const queueArr = Array.isArray(partyQueue) ? partyQueue : [];
 
     // Notificar canciones recién pedidas
@@ -771,12 +1368,18 @@ function syncPartyQueueToPlayer(partyQueue) {
         if (song && song.id && !window._krkSeenPartyIds.has(song.id)) {
             window._krkSeenPartyIds.add(song.id);
             if (typeof showToast === 'function') {
-                showToast(`🎉 ${song.guest_name || 'Invitado'} pidió: ${song.title}`, 'success');
+                const extTag = (song.source && song.source !== 'local') ? ' 🌐' : '';
+                showToast(`🎉 ${song.guest_name || 'Invitado'} pidió: ${song.title}${extTag}`, 'success');
             }
         }
     });
 
-    const partyTracks = queueArr.map(_buildPartyTrackObj);
+    // CRÍTICO: solo el dispositivo anfitrión designado modifica su propia playerQueue o consume canciones
+    if (!window._isThisDevicePartyHost(hostSid)) return;
+    if (typeof playerQueue === 'undefined' || !Array.isArray(playerQueue)) return;
+
+    const readyQueue = queueArr.filter(s => s && s.status !== 'preparing' && s.status !== 'error');
+    const partyTracks = readyQueue.map(_buildPartyTrackObj);
     const partyPaths = new Set(partyTracks.map(t => t.path));
 
     const isIdle = playerQueue.length === 0 || typeof currentTrackIndex === 'undefined' || currentTrackIndex < 0;
@@ -808,12 +1411,31 @@ function syncPartyQueueToPlayer(partyQueue) {
     if (typeof updateQueueUI === 'function') updateQueueUI();
 }
 
-window.playPartySongNow = async function (itemId) {
+window.playPartySongNow = async function (itemId, options = {}) {
     try {
-        const res = await fetch('/api/party/status');
+        const res = await fetch('/api/party/status?_t=' + Date.now(), { cache: 'no-store' });
         const st = await res.json();
+        window._krkPartyHostSid = st.host_sid || window._krkPartyHostSid || '';
+        window._krkPartyHostName = st.host_name || window._krkPartyHostName || '';
+
+        if (!options.forceLocal && !window._isThisDevicePartyHost(st.host_sid)) {
+            const targetSid = st.host_sid || window._getDesiredPartyHost().sid;
+            if (targetSid && targetSid !== MY_SESSION_ID && typeof sendCommand === 'function') {
+                await sendCommand(targetSid, 'party_play_now_' + itemId);
+                showToast(`📡 Reproduciendo en ${st.host_name || window._getDesiredPartyHost().name}`, 'success');
+            }
+            return;
+        }
+
         const target = (st.queue || []).find(q => q.id === itemId);
         if (!target) return;
+        if (target.status === 'error') {
+            showToast('Esa canción web falló al prepararse', 'error');
+            return;
+        }
+        if (target.status === 'preparing') {
+            showToast('Preparando audio web…', 'info');
+        }
         const trackObj = _buildPartyTrackObj(target);
 
         if (typeof playerQueue !== 'undefined' && Array.isArray(playerQueue)) {
@@ -834,14 +1456,17 @@ window.playPartySongNow = async function (itemId) {
 // Sincronizar estado inicial del Modo Fiesta al cargar la app
 setTimeout(async () => {
     try {
-        const r = await fetch('/api/party/status');
+        const r = await fetch('/api/party/status?_t=' + Date.now(), { cache: 'no-store' });
         if (r.ok) {
             const st = await r.json();
             window._krkPartyActive = Boolean(st.active);
+            window._krkPartyHostSid = st.host_sid || '';
+            window._krkPartyHostName = st.host_name || '';
+            window._krkPartyCursor = st.sync_cursor ?? window._krkPartyCursor;
             updatePartyTopBarButtons(window._krkPartyActive);
             if (window._krkPartyActive) {
                 (st.queue || []).forEach(q => { if (q && q.id) window._krkSeenPartyIds.add(q.id); });
-                syncPartyQueueToPlayer(st.queue || []);
+                syncPartyQueueToPlayer(st.queue || [], st.host_sid);
                 iniciarPartySyncLoop();
             }
         }
@@ -855,9 +1480,14 @@ window.skipPartySong = async function (itemId) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ item_id: itemId })
         });
-        const res = await fetch('/api/party/status');
+        const res = await fetch('/api/party/status?_t=' + Date.now(), { cache: 'no-store' });
         const st = await res.json();
-        syncPartyQueueToPlayer(st.queue || []);
+        window._krkPartyHostSid = st.host_sid || '';
+        window._krkPartyHostName = st.host_name || '';
+        syncPartyQueueToPlayer(st.queue || [], st.host_sid);
+        if (!window._isThisDevicePartyHost(st.host_sid) && st.host_sid && typeof sendCommand === 'function') {
+            sendCommand(st.host_sid, 'party_sync_now');
+        }
         renderPartyModalContent(st);
         showToast('Canción retirada de la fiesta', 'info');
     } catch (e) {}
@@ -866,9 +1496,14 @@ window.skipPartySong = async function (itemId) {
 window.limpiarColaFiesta = async function () {
     try {
         await fetch('/api/party/clear', { method: 'POST' });
-        const res = await fetch('/api/party/status');
+        const res = await fetch('/api/party/status?_t=' + Date.now(), { cache: 'no-store' });
         const st = await res.json();
-        syncPartyQueueToPlayer(st.queue || []);
+        window._krkPartyHostSid = st.host_sid || '';
+        window._krkPartyHostName = st.host_name || '';
+        syncPartyQueueToPlayer(st.queue || [], st.host_sid);
+        if (!window._isThisDevicePartyHost(st.host_sid) && st.host_sid && typeof sendCommand === 'function') {
+            sendCommand(st.host_sid, 'party_sync_now');
+        }
         renderPartyModalContent(st);
         showToast('Cola de fiesta vaciada', 'info');
     } catch (e) {}
@@ -879,23 +1514,27 @@ function iniciarPartySyncLoop() {
     window._krkPartyPollTimer = setInterval(async () => {
         if (!window._krkPartyActive) return;
         try {
-            const res = await fetch(`/api/party/host-sync?cursor=${window._krkPartyCursor}`);
+            const res = await fetch(`/api/party/host-sync?cursor=${window._krkPartyCursor}&_t=${Date.now()}`, { cache: 'no-store' });
             if (!res.ok) return;
             const data = await res.json();
             if (!data.active) {
                 window._krkPartyActive = false;
+                window._krkPartyHostSid = '';
+                window._krkPartyHostName = '';
                 updatePartyTopBarButtons(false);
                 detenerPartySyncLoop();
                 return;
             }
+            window._krkPartyHostSid = data.host_sid || '';
+            window._krkPartyHostName = data.host_name || '';
             const prevCursor = window._krkPartyCursor;
             window._krkPartyCursor = data.sync_cursor ?? window._krkPartyCursor;
 
             if (data.has_changes || window._krkPartyCursor !== prevCursor) {
-                syncPartyQueueToPlayer(data.queue || []);
+                syncPartyQueueToPlayer(data.queue || [], data.host_sid);
                 const modal = document.getElementById('krk-party-host-modal');
                 if (modal && !modal.classList.contains('hidden')) {
-                    fetch('/api/party/status').then(r => r.json()).then(renderPartyModalContent).catch(() => {});
+                    fetch('/api/party/status?_t=' + Date.now(), { cache: 'no-store' }).then(r => r.json()).then(renderPartyModalContent).catch(() => {});
                 }
             }
         } catch (e) {}
@@ -908,276 +1547,97 @@ function detenerPartySyncLoop() {
         window._krkPartyPollTimer = null;
     }
 }
-/**
- * ============================================================================
- * KRAKEN MEDIA SERVER — downloader-tools.js
- * Descargador multimedia (YouTube/Spotify), historial, estadísticas, escáner de duplicados, reescaneo de biblioteca, favoritos y notificaciones.
- * ============================================================================
- */
 
-/**
- * `analizarClipboard()`
- * Pega automáticamente el enlace del portapapeles en el buscador de descargas y lo analiza.
- */
-async function analizarClipboard() { try { const t = await navigator.clipboard.readText(); if (t) { document.getElementById('url-input').value = t; analizar(); } } catch (e) { } }
-/**
- * `analizar()`
- * Envía una URL o búsqueda (YouTube/Spotify) a `/analizar` para listar las pistas descargables.
- */
-async function analizar() {
-    const url = document.getElementById('url-input').value;
-    if (!url) return;
-
-    document.getElementById('download-area').classList.remove('hidden');
-    document.getElementById('download-list').innerHTML = '<div class="text-center p-8"><i class="fa-solid fa-spinner fa-spin text-3xl text-blue-500"></i></div>';
-
-    const res = await fetch('/analizar', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url })
-    });
-
-    const data = await res.json();
-    downloadList = data.entries;
-
-    // 1. Llenamos la memoria: todos seleccionados al inicio
-    selectedDownloadIndices = new Set();
-
-    // 2. Reset de paginación y dibujado
-    currentLoadedCount = 20;
-    renderDownloadList();
-}
-
-/**
- * `renderDownloadList()`
- * Renderiza los resultados obtenidos del analizador de descargas con casillas de selección.
- */
-function renderDownloadList() {
-    const container = document.getElementById('download-list');
-    container.innerHTML = "";
-    const term = document.getElementById('dl-search').value.toLowerCase();
-    const filteredIndices = downloadList.map((v, i) => ({ v, i })).filter(item => item.v.title.toLowerCase().includes(term));
-
-    if (!filteredIndices.length) return container.innerHTML = '<p class="text-center text-emerald-500 py-4">No hay resultados.</p>';
-
-    const itemsToShow = filteredIndices.slice(0, 20);
-
-    itemsToShow.forEach(item => {
-        const { v, i } = item;
-        const img = v.thumbnail || '';
-
-        // Preguntamos si el índice está en nuestro Set de memoria
-        const isChecked = selectedDownloadIndices.has(i) ? 'checked' : '';
-
-        let statusIcon = '<div class="w-4 h-4 rounded-full border-2 border-emerald-600"></div>';
-        let existsHtml = '';
-        if (v.is_downloaded) {
-            statusIcon = '<i class="fa-solid fa-check text-emerald-500"></i>';
-            existsHtml = '<span class="text-[9px] bg-emerald-900/30 text-emerald-400 px-2 py-0.5 rounded font-bold ml-2">EN BIBLIOTECA</span>';
-        }
-
-        // Usamos ${isChecked} en lugar de la palabra "checked" fija
-        const checkboxHtml = v.is_downloaded ? statusIcon : `
-<input type="checkbox" class="chk-dl w-4 h-4 accent-emerald-500 cursor-pointer" 
-       value="${i}" ${isChecked} onchange="toggleDownloadSelection(${i}, this.checked)">`;
-
-        container.innerHTML += `
-<div class="flex items-center gap-3 p-2 hover:bg-white/5 rounded-lg group transition border border-white/5" id="row-${i}">
-    <div class="w-8 flex justify-center shrink-0">${checkboxHtml}</div>
-    <div class="w-6 flex justify-center text-sm" id="status-${i}">
-        ${v.is_downloaded ? '' : '<i class="fa-regular fa-circle text-emerald-600"></i>'}
-    </div>
-    <img src="${img}" class="w-12 h-8 object-cover rounded bg-emerald-900 shrink-0" onerror="this.src='data:image/svg+xml,...'">
-    <div class="flex-1 min-w-0">
-        <input type="text" id="title-${i}" value="${escapeHtml(v.title)}" class="w-full bg-emerald-900/50 border-b border-emerald-700 focus:border-emerald-500 outline-none text-xs text-white px-2 py-1 rounded">
-    </div>
-    ${existsHtml}
-</div>`;
-    });
-
-    if (filteredIndices.length > 20) {
-        container.innerHTML += `<button onclick="loadMoreResults(${filteredIndices.length})" class="w-full mt-4 py-3 bg-emerald-800 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs transition">CARGAR MÁS (${filteredIndices.length - 20} restantes)</button>`;
+async function cargarHistorialFiesta() {
+    const listEl = document.getElementById('dl-party-list');
+    const badgeEl = document.getElementById('dl-party-badge');
+    if (listEl) {
+        listEl.innerHTML = '<div class="p-6 text-center text-zinc-400 text-xs"><i class="fa-solid fa-circle-notch fa-spin text-emerald-400 mr-2"></i>Cargando sugerencias de fiesta...</div>';
     }
-}
-
-/**
- * `loadMoreResults(total)`
- * Muestra más elementos en la lista de resultados de análisis de descarga.
- */
-function loadMoreResults(total) {
-    const container = document.getElementById('download-list');
-    // Quitamos el botón anterior para que no se duplique abajo
-    const lastBtn = container.querySelector('button');
-    if (lastBtn) lastBtn.remove();
-
-    const term = document.getElementById('dl-search').value.toLowerCase();
-    const filteredIndices = downloadList.map((v, i) => ({ v, i })).filter(item => item.v.title.toLowerCase().includes(term));
-
-    const newItems = filteredIndices.slice(currentLoadedCount, currentLoadedCount + 20);
-
-    newItems.forEach(item => {
-        const { v, i } = item;
-        const img = v.thumbnail || '';
-
-        const isChecked = selectedDownloadIndices.has(i) ? 'checked' : '';
-
-        let statusIcon = '<div class="w-4 h-4 rounded-full border-2 border-emerald-600"></div>';
-        let existsHtml = '';
-        if (v.is_downloaded) {
-            statusIcon = '<i class="fa-solid fa-check text-emerald-500"></i>';
-            existsHtml = '<span class="text-[9px] bg-emerald-900/30 text-emerald-400 px-2 py-0.5 rounded font-bold ml-2">EN BIBLIOTECA</span>';
+    try {
+        const hdrs = (window.krakenAuth && typeof window.krakenAuth.headers === 'function') ? window.krakenAuth.headers() : {};
+        const res = await fetch('/api/party/external-requests?_t=' + Date.now(), { headers: hdrs, cache: 'no-store' });
+        const data = await res.json();
+        const items = (data && Array.isArray(data.items)) ? data.items : [];
+        if (badgeEl) {
+            badgeEl.textContent = String(items.length);
+            badgeEl.classList.toggle('hidden', items.length === 0);
         }
-
-        const checkboxHtml = v.is_downloaded ? statusIcon : `
-<input type="checkbox" class="chk-dl w-4 h-4 accent-emerald-500 cursor-pointer" 
-       value="${i}" ${isChecked} onchange="toggleDownloadSelection(${i}, this.checked)">`;
-
-        container.innerHTML += `
-<div class="flex items-center gap-3 p-2 hover:bg-white/5 rounded-lg group transition border border-white/5" id="row-${i}">
-    <div class="w-8 flex justify-center shrink-0">${checkboxHtml}</div>
-    <div class="w-6 flex justify-center text-sm" id="status-${i}">
-        ${v.is_downloaded ? '' : '<i class="fa-regular fa-circle text-emerald-600"></i>'}
-    </div>
-    <img src="${img}" referrerpolicy="no-referrer" class="w-12 h-8 object-cover rounded bg-emerald-900 shrink-0" onerror="this.src='data:image/svg+xml,...'">
-    <div class="flex-1 min-w-0">
-       <input type="text" id="title-${i}" value="${escapeHtml(v.title)}" class="w-full bg-emerald-900/50 border-b border-emerald-700 focus:border-emerald-500 outline-none text-xs text-white px-2 py-1 rounded">
-
-    </div>
-    ${existsHtml}
-</div>`;
-    });
-
-    currentLoadedCount += 20;
-
-    if (currentLoadedCount < filteredIndices.length) {
-        container.innerHTML += `<button onclick="loadMoreResults(${total})" class="w-full mt-4 py-3 bg-emerald-800 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs transition">CARGAR MÁS (${filteredIndices.length - currentLoadedCount} restantes)</button>`;
-    }
-}
-
-/**
- * `filterDownloadList()`
- * Filtra en tiempo real los elementos de una lista de descarga analizada.
- */
-function filterDownloadList() {
-    currentLoadedCount = 20;
-    renderDownloadList();
-}
-
-/**
- * `iniciarDescarga()`
- * Envía las pistas o videos seleccionados a `/descargar` con el formato y calidad elegidos.
- */
-async function iniciarDescarga() {
-    let dlStopped = false;
-
-    // 1. Validar usando el Set (la memoria), no el HTML
-    if (selectedDownloadIndices.size === 0) {
-        showToast("¿Y las canciones? Selecciona algo 😒😒", "warning");
-        return;
-    }
-
-    // 2. Construir la lista de items desde la memoria
-    const items = Array.from(selectedDownloadIndices).map(idx => {
-        const inputEl = document.getElementById(`title-${idx}`);
-        const customTitle = inputEl ? inputEl.value.trim() : downloadList[idx].title;
-
-        return {
-            url: downloadList[idx].url,
-            title: customTitle || downloadList[idx].title,
-            index: idx,
-            id: downloadList[idx].id
-        };
-    });
-
-    const type = document.getElementById('dl-quality').value;
-    document.getElementById('dl-progress').classList.remove('hidden');
-
-    // 3. Loop de progreso
-    const loop = setInterval(async () => {
-        if (dlStopped) return;
-
-        const res = await fetch('/status');
-        const d = await res.json();
-
-        document.getElementById('dl-percent').innerText = d.percent;
-        document.getElementById('dl-filename').innerText = d.filename;
-        document.getElementById('dl-bar').style.width = d.percent;
-        document.getElementById('dl-details').innerText = d.details || '';
-
-        // Icono del elemento actual
-        if (d.current_index !== -1 && items[d.current_index]) {
-            const iconDiv = document.getElementById(`status-${items[d.current_index].index}`);
-            if (iconDiv) iconDiv.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-blue-500"></i>';
-        }
-
-        // Iconos completados
-        if (Array.isArray(d.completed_indices)) {
-            d.completed_indices.forEach(realIdx => {
-                if (items[realIdx]) {
-                    const rowId = items[realIdx].index;
-                    const iconDiv = document.getElementById(`status-${rowId}`);
-                    if (iconDiv) iconDiv.innerHTML = '<i class="fa-solid fa-check text-emerald-500"></i>';
-                }
-            });
-        }
-
-        // ❌ Error
-        if (d.failed) {
-            dlStopped = true;
-            clearInterval(loop);
-
-            document.getElementById('dl-progress').classList.add('hidden');
-            showStickyToast(d.details || 'Este enlace no permite descarga directa.', 'error');
-
-            selectedDownloadIndices.clear();
-            setTimeout(() => {
-                cargarLib();
-                cargarHistorial();
-            }, 300);
-
+        if (!listEl) return;
+        if (!items.length) {
+            listEl.innerHTML = '<div class="p-8 text-center text-zinc-500 text-xs">No hay canciones externas pedidas en Modo Fiesta todavía.</div>';
             return;
         }
-
-        // ✅ Finalizado con éxito
-        if (!d.active && d.percent === "100%") {
-            dlStopped = true;
-            clearInterval(loop);
-
-            document.getElementById('dl-progress').classList.add('hidden');
-            showStickyToast('¡Descarga finalizada con éxito!', 'success');
-
-            selectedDownloadIndices.clear();
-            setTimeout(() => {
-                cargarLib();
-                cargarHistorial();
-            }, 300);
-        }
-
-    }, 500);
-
-    // 4. Enviar la orden al servidor
-    await fetch('/descargar', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items, type })
-    });
+        listEl.innerHTML = items.map(it => {
+            const safeTitle = escapeHtml(it.title || 'Canción');
+            const safeArtist = escapeHtml(it.artist || 'Desconocido');
+            const safeGuest = escapeHtml(it.guest_name || 'Invitado');
+            const safeUrl = escapeHtml(it.source_url || '');
+            const safeId = escapeHtml(it.id || '');
+            const safeCover = escapeHtml(it.cover || '/assets/kraken-512.png');
+            const srcBadge = it.source === 'spotify'
+                ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[9px] font-bold">Spotify</span>'
+                : '<span class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 text-[9px] font-bold">YouTube</span>';
+            return `
+                <div class="flex items-center gap-3 p-3 rounded-xl bg-black/40 border border-white/5 hover:border-emerald-500/30 transition">
+                    <img src="${safeCover}" class="w-11 h-11 rounded-lg object-cover bg-zinc-900 shrink-0" onerror="this.src='/assets/kraken-512.png'">
+                    <div class="min-w-0 flex-1">
+                        <div class="text-xs font-bold text-white truncate">${safeTitle}</div>
+                        <div class="text-[11px] text-zinc-400 truncate">${safeArtist}</div>
+                        <div class="flex flex-wrap items-center gap-1.5 text-[10px] text-zinc-500 mt-0.5">
+                            ${srcBadge}
+                            <span>Pedida por <b class="text-zinc-300">${safeGuest}</b></span>
+                            ${Number(it.request_count) > 1 ? `<span class="text-amber-400 font-bold">×${Number(it.request_count)}</span>` : ''}
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button type="button" data-url="${safeUrl}" data-req-id="${safeId}"
+                            onclick="descargarDesdeFiesta(this.dataset.url, this.dataset.reqId)"
+                            class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center gap-1 transition">
+                            <i class="fa-solid fa-download"></i><span>Descargar</span>
+                        </button>
+                        <button type="button" data-req-id="${safeId}"
+                            onclick="descartarPedidoFiesta(this.dataset.reqId, false)"
+                            title="Quitar de la lista"
+                            class="w-8 h-8 rounded-lg bg-white/5 hover:bg-red-500/20 text-zinc-400 hover:text-red-300 flex items-center justify-center transition">
+                            <i class="fa-solid fa-trash text-[11px]"></i>
+                        </button>
+                    </div>
+                </div>`;
+        }).join('');
+    } catch (e) {
+        if (listEl) listEl.innerHTML = '<div class="p-6 text-center text-red-400 text-xs">No se pudo cargar el historial de fiesta.</div>';
+    }
 }
-/**
- * `detener()`
- * Solicita al servidor cancelar el proceso de descarga en curso.
- */
-async function detener() { await fetch('/stop', { method: 'POST' }); }
 
-/**
- * `cargarHistorial()`
- * Consulta y muestra el historial reciente de reproducción del usuario.
- */
-async function cargarHistorial() { const res = await fetch('/historial?limit=200'); const data = await res.json(); const div = document.getElementById('history-container'); div.innerHTML = ""; const ids = Object.keys(data).reverse(); if (!ids.length) { div.innerHTML = "<p class='text-emerald-500 opacity-50 text-center py-10'>El historial está vacío.</p>"; return; } ids.forEach(id => { const item = data[id]; const date = new Date(item.date * 1000).toLocaleString(); div.innerHTML += `<div class="flex justify-between items-center p-3 border-b border-emerald-800 hover:bg-emerald-900 transition"><div class="min-w-0"><div class="text-xs text-white truncate font-bold">${item.title}</div><div class="text-[9px] text-emerald-500 font-mono flex gap-2"><span>${date}</span><span class="text-emerald-500">${item.filename.split('.').pop().toUpperCase()}</span></div></div><button onclick="borrarHistorial('${id}')" class="text-[9px] bg-red-900/20 text-red-400 px-3 py-1 rounded hover:bg-red-900/50">Olvidar</button></div>`; }); }
-/**
- * `borrarHistorial(id)`
- * Elimina una entrada del historial de reproducción.
- */
-async function borrarHistorial(id) { if (!confirm("¿Olvidar?")) return; await fetch('/borrar_historial', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }); cargarHistorial(); }
+window.descargarDesdeFiesta = function (sourceUrl, reqId) {
+    if (!sourceUrl) return;
+    switchDownloaderTab('downloader');
+    const urlInput = document.getElementById('url-input');
+    if (urlInput) {
+        urlInput.value = sourceUrl;
+    }
+    if (typeof analizar === 'function') {
+        analizar();
+    }
+    if (reqId && typeof showToast === 'function') {
+        showToast('Analizando canción de la fiesta para descargar...', 'info');
+    }
+};
+
+window.descartarPedidoFiesta = async function (reqId, clearAll = false) {
+    try {
+        const hdrs = (window.krakenAuth && typeof window.krakenAuth.headers === 'function')
+            ? { ...window.krakenAuth.headers(), 'Content-Type': 'application/json' }
+            : { 'Content-Type': 'application/json' };
+        await fetch('/api/party/external-requests/dismiss', {
+            method: 'POST',
+            headers: hdrs,
+            body: JSON.stringify({ id: reqId || '', clear_all: Boolean(clearAll) })
+        });
+        cargarHistorialFiesta();
+    } catch (_) {}
+};
 // (cargarEstadisticas antigua eliminada - se usa la version con pestanas definida arriba)
 
 /**
@@ -1213,21 +1673,22 @@ function resetFilters() {
  */
 function toggleSelectAll(source) {
     const isChecked = source.checked;
-    const term = document.getElementById('dl-search').value.toLowerCase();
+    const term = (document.getElementById('dl-search')?.value || '').toLowerCase();
 
-    const visibleNotDownloaded = downloadList
+    const visibleNotOwned = downloadList
         .map((v, i) => ({ v, i }))
         .filter(item =>
-            item.v.title.toLowerCase().includes(term) &&
+            (item.v.title || '').toLowerCase().includes(term) &&
             !item.v.is_downloaded &&
-            document.getElementById(`row-${item.i}`)
+            !item.v.in_library &&
+            !item.v.is_duplicate_in_list
         )
         .map(item => item.i);
 
     if (isChecked) {
-        visibleNotDownloaded.forEach(i => selectedDownloadIndices.add(i));
+        visibleNotOwned.forEach(i => selectedDownloadIndices.add(i));
     } else {
-        visibleNotDownloaded.forEach(i => selectedDownloadIndices.delete(i));
+        visibleNotOwned.forEach(i => selectedDownloadIndices.delete(i));
     }
 
     renderDownloadList();
@@ -1276,12 +1737,15 @@ function toggleSidebar() {
  * Elimina un archivo multimedia desde su tarjeta o fila tras validar el PIN Maestro.
  */
 async function borrarArchivo(path) {
+    const safePath = typeof safeDecodePath === 'function' ? safeDecodePath(path) : path;
     if (!confirm("¿Estás seguro de eliminar este archivo permanentemente?")) return;
+    const pin = getMasterPin("Por seguridad, introduce el PIN Maestro para eliminar: " + safePath);
+    if (!pin) return;
 
     const res = await fetch('/borrar', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ file: path })
+        headers: { 'Content-Type': 'application/json', 'X-Master-Pin': pin },
+        body: JSON.stringify({ file: safePath, pin })
     });
 
     const data = await res.json();
@@ -1290,7 +1754,8 @@ async function borrarArchivo(path) {
         await cargarLib();
         showToast("Archivo eliminado", "success");
     } else {
-        showToast("Error al eliminar", "error");
+        clearPinIfInvalid(data && data.error);
+        showToast((data && data.error) || "Error al eliminar", "error");
     }
 }
 /**
@@ -1652,6 +2117,295 @@ await loadDuplicateCandidates();
                 }
             }
 
+            window._rescanPollState = window._rescanPollState || {
+                timer: null,
+                hideTimer: null,
+                inFlight: false,
+                seenActive: false,
+                runDoctor: false,
+                waitTicks: 0,
+                maxWaitTicks: 6,
+                lastStage: '',
+                dismissedStartTime: null
+            };
+
+            function _formatScanElapsed(startTimeSec) {
+                if (!startTimeSec || Number(startTimeSec) <= 0) return '';
+                const secs = Math.max(0, Math.floor((Date.now() / 1000) - Number(startTimeSec)));
+                return secs >= 60 ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${secs}s`;
+            }
+
+            window.dismissScanBanner = function () {
+                const st = window._rescanPollState;
+                const banner = document.getElementById('kraken-global-scan-banner');
+                if (banner) banner.classList.add('hidden');
+                if (st) st.dismissedStartTime = banner?.dataset?.startTime || 'dismissed';
+            };
+
+            function _ensureGlobalScanBanner() {
+                let banner = document.getElementById('kraken-global-scan-banner');
+                if (banner) return banner;
+
+                banner = document.createElement('div');
+                banner.id = 'kraken-global-scan-banner';
+                banner.className = 'hidden fixed bottom-24 right-4 z-[9500] w-80 max-w-[92vw] bg-[#0c1210]/95 backdrop-blur-xl border border-emerald-500/40 rounded-2xl p-3.5 shadow-[0_12px_40px_rgba(0,0,0,0.75)] text-white transition-all duration-300';
+                banner.innerHTML = `
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <i id="krk-scan-banner-icon" class="fa-solid fa-compact-disc fa-spin text-emerald-400 text-sm shrink-0"></i>
+                            <span id="krk-scan-banner-stage" class="text-xs font-bold text-emerald-300 truncate">Indexando biblioteca...</span>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <span id="krk-scan-banner-percent" class="text-[11px] font-black font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">0%</span>
+                            <button type="button" onclick="window.dismissScanBanner()" class="w-5 h-5 rounded-full hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center transition" title="Ocultar aviso (seguirá en el menú lateral)">
+                                <i class="fa-solid fa-xmark text-[11px]"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="w-full h-2 bg-zinc-800/90 rounded-full overflow-hidden my-2 border border-emerald-500/20">
+                        <div id="krk-scan-banner-bar" class="h-full bg-gradient-to-r from-emerald-600 via-emerald-400 to-teal-300 transition-all duration-300 rounded-full relative" style="width: 0%">
+                            <div class="absolute inset-0 bg-gradient-to-r from-transparent via-white/25 to-transparent animate-shimmer"></div>
+                        </div>
+                    </div>
+                    <div class="flex items-center justify-between gap-2 text-[10px] text-zinc-300">
+                        <span id="krk-scan-banner-detail" class="truncate flex-1 font-medium text-zinc-300">Preparando escaneo...</span>
+                        <span id="krk-scan-banner-elapsed" class="font-mono text-emerald-400/80 shrink-0"></span>
+                    </div>
+                `;
+                document.body.appendChild(banner);
+                return banner;
+            }
+
+            /**
+             * `syncRescanProgressUI(status)`
+             * Actualiza simultáneamente la barra lateral y el banner flotante global con el progreso del escaneo.
+             */
+            window.syncRescanProgressUI = function (status) {
+                if (!status || typeof status !== 'object') return;
+                const st = window._rescanPollState;
+
+                const btn = document.getElementById('btn-rescan');
+                const progressContainer = document.getElementById('rescan-progress-container');
+                const progressBar = document.getElementById('rescan-progress-bar');
+                const percentText = document.getElementById('rescan-percent-text');
+                const stageText = document.getElementById('rescan-stage-text');
+                const messageText = document.getElementById('rescan-message');
+
+                const stages = {
+                    counting: 'Contando archivos...',
+                    scanning: 'Indexando biblioteca...',
+                    cleaning: 'Limpiando índice...',
+                    auto_tag: 'Auto-Tag TMDB...',
+                    kid_classify: 'Clasificando Modo Niños...',
+                    subtitles: 'Extrayendo Subtítulos SRT...',
+                    done: 'Completado',
+                    error: 'Error en escaneo',
+                    idle: 'Listo'
+                };
+
+                const isActive = Boolean(status.active);
+                const isDone = !isActive && status.stage === 'done';
+                const isError = !isActive && status.stage === 'error';
+                const isCounting = isActive && status.stage === 'counting';
+                const percent = Math.max(0, Math.min(100, Number(status.percent || 0)));
+                const barWidth = isCounting ? '18%' : (isActive ? `${Math.max(2, percent)}%` : `${percent}%`);
+                const stageLabel = stages[status.stage] || status.stage || 'Procesando...';
+                const countPrefix = (Number(status.total) > 0)
+                    ? `${Number(status.processed || 0)}/${Number(status.total)}`
+                    : (Number(status.processed) > 0 ? `${Number(status.processed)}` : '');
+                const detailText = status.current_file
+                    ? `${countPrefix ? countPrefix + ' · ' : ''}${status.current_file}`
+                    : (status.message || stageLabel);
+                const elapsedLabel = isActive ? _formatScanElapsed(status.start_time) : '';
+
+                const authEl = document.getElementById('kraken-auth-screen');
+                const authVisible = Boolean(authEl && window.getComputedStyle(authEl).display !== 'none');
+
+                if (isActive) {
+                    if (st.hideTimer) {
+                        clearTimeout(st.hideTimer);
+                        st.hideTimer = null;
+                    }
+
+                    if (progressContainer) progressContainer.classList.remove('hidden');
+                    if (progressBar) {
+                        progressBar.style.width = barWidth;
+                        progressBar.classList.toggle('animate-pulse', isCounting);
+                    }
+                    if (percentText) percentText.textContent = isCounting ? '...' : `${percent}%`;
+                    if (stageText) stageText.textContent = stageLabel;
+                    if (messageText) messageText.textContent = status.message || detailText;
+
+                    if (btn) {
+                        btn.disabled = true;
+                        btn.innerHTML = '<i class="fa-solid fa-spin fa-rotate"></i> <span>Escaneando...</span>';
+                    }
+
+                    const startKey = String(status.start_time || 'active');
+                    if (!authVisible && st.dismissedStartTime !== startKey) {
+                        const banner = _ensureGlobalScanBanner();
+                        banner.dataset.startTime = startKey;
+                        banner.classList.remove('hidden');
+                        const bIcon = document.getElementById('krk-scan-banner-icon');
+                        const bStage = document.getElementById('krk-scan-banner-stage');
+                        const bPct = document.getElementById('krk-scan-banner-percent');
+                        const bBar = document.getElementById('krk-scan-banner-bar');
+                        const bDetail = document.getElementById('krk-scan-banner-detail');
+                        const bElapsed = document.getElementById('krk-scan-banner-elapsed');
+
+                        if (bIcon) bIcon.className = 'fa-solid fa-compact-disc fa-spin text-emerald-400 text-sm shrink-0';
+                        if (bStage) bStage.textContent = stageLabel;
+                        if (bPct) bPct.textContent = isCounting ? '...' : `${percent}%`;
+                        if (bBar) {
+                            bBar.style.width = barWidth;
+                            bBar.classList.toggle('animate-pulse', isCounting);
+                        }
+                        if (bDetail) bDetail.textContent = detailText;
+                        if (bElapsed) bElapsed.textContent = elapsedLabel ? `⏱ ${elapsedLabel}` : '';
+                    }
+                    return;
+                }
+
+                // Escaneo inactivo (finalizado o idle)
+                if (btn && btn.disabled) {
+                    btn.disabled = false;
+                    btn.innerHTML = '<i class="fa-solid fa-rotate group-hover:rotate-180 transition-transform duration-500"></i> <span>Sincronizar</span>';
+                }
+
+                const existingBanner = document.getElementById('kraken-global-scan-banner');
+                const sidebarVisible = Boolean(progressContainer && !progressContainer.classList.contains('hidden'));
+                const bannerVisible = Boolean(existingBanner && !existingBanner.classList.contains('hidden'));
+
+                if ((isDone || isError) && (sidebarVisible || bannerVisible || st.seenActive)) {
+                    const finalPercent = isDone ? 100 : percent;
+                    if (progressContainer) progressContainer.classList.remove('hidden');
+                    if (progressBar) {
+                        progressBar.classList.remove('animate-pulse');
+                        progressBar.style.width = `${finalPercent}%`;
+                    }
+                    if (percentText) percentText.textContent = `${finalPercent}%`;
+                    if (stageText) stageText.textContent = stageLabel;
+                    if (messageText) messageText.textContent = status.message || stageLabel;
+
+                    if (existingBanner && !authVisible && st.dismissedStartTime !== String(status.start_time || 'active')) {
+                        existingBanner.classList.remove('hidden');
+                        const bIcon = document.getElementById('krk-scan-banner-icon');
+                        const bStage = document.getElementById('krk-scan-banner-stage');
+                        const bPct = document.getElementById('krk-scan-banner-percent');
+                        const bBar = document.getElementById('krk-scan-banner-bar');
+                        const bDetail = document.getElementById('krk-scan-banner-detail');
+                        const bElapsed = document.getElementById('krk-scan-banner-elapsed');
+
+                        if (bIcon) {
+                            bIcon.className = isError
+                                ? 'fa-solid fa-triangle-exclamation text-red-400 text-sm shrink-0'
+                                : 'fa-solid fa-circle-check text-emerald-400 text-sm shrink-0';
+                        }
+                        if (bStage) bStage.textContent = stageLabel;
+                        if (bPct) bPct.textContent = `${finalPercent}%`;
+                        if (bBar) {
+                            bBar.classList.remove('animate-pulse');
+                            bBar.style.width = `${finalPercent}%`;
+                        }
+                        if (bDetail) bDetail.textContent = status.message || stageLabel;
+                        if (bElapsed) bElapsed.textContent = '';
+                    }
+
+                    if (!st.hideTimer) {
+                        st.hideTimer = setTimeout(() => {
+                            st.hideTimer = null;
+                            if (progressContainer) progressContainer.classList.add('hidden');
+                            const b = document.getElementById('kraken-global-scan-banner');
+                            if (b) b.classList.add('hidden');
+                        }, 2600);
+                    }
+                }
+            };
+
+            /**
+             * `ensureRescanPolling(options)`
+             * Inicia un observador único cada 600ms sobre `/estado` y recarga la biblioteca al terminar.
+             */
+            window.ensureRescanPolling = function (options = {}) {
+                const st = window._rescanPollState;
+                if (options.runDoctor) st.runDoctor = true;
+                if (options.seenActive) st.seenActive = true;
+
+                if (!st.timer) {
+                    st.waitTicks = 0;
+                    st.maxWaitTicks = options.expectStart ? 6 : 2;
+                } else if (options.expectStart) {
+                    st.waitTicks = 0;
+                    st.maxWaitTicks = Math.max(st.maxWaitTicks, 6);
+                }
+
+                if (st.timer) return;
+
+                const pollOnce = async () => {
+                    if (st.inFlight) return;
+                    st.inFlight = true;
+                    try {
+                        const res = await fetch('/estado', { cache: 'no-store' });
+                        if (!res.ok) return;
+                        const data = await res.json();
+                        const status = data?.rescan_status;
+                        if (!status) return;
+
+                        if (status.active) {
+                            st.seenActive = true;
+                            st.waitTicks = 0;
+                            st.lastStage = status.stage || st.lastStage;
+                            window.syncRescanProgressUI(status);
+                        } else {
+                            if (st.seenActive) {
+                                clearInterval(st.timer);
+                                st.timer = null;
+                                const shouldRunDoctor = st.runDoctor;
+                                const prevStage = st.lastStage;
+                                st.runDoctor = false;
+                                st.lastStage = '';
+
+                                window.syncRescanProgressUI(status);
+                                st.seenActive = false;
+
+                                const autoTagRunning = (prevStage === 'auto_tag' || prevStage === 'subtitles') &&
+                                    Boolean(document.getElementById('btn-autotag-video')?.disabled);
+
+                                if (!autoTagRunning) {
+                                    if (typeof cargarLib === 'function') {
+                                        try { await cargarLib(true); } catch (_) {}
+                                    }
+                                    if (shouldRunDoctor && typeof repairPlaylists === 'function') {
+                                        showToast("🚑 Verificando salud de playlists...", "info");
+                                        repairPlaylists(true);
+                                    }
+                                    if (status.stage === 'error') {
+                                        showToast("❌ " + (status.message || "Error en la sincronización"), "error");
+                                    } else {
+                                        showToast("✅ " + (status.message || "Biblioteca sincronizada"), "success");
+                                    }
+                                }
+                            } else {
+                                st.waitTicks += 1;
+                                if (st.waitTicks >= st.maxWaitTicks) {
+                                    clearInterval(st.timer);
+                                    st.timer = null;
+                                    st.runDoctor = false;
+                                    window.syncRescanProgressUI(status);
+                                }
+                            }
+                        }
+                    } catch (e) {
+                        console.error('Error polling rescan status:', e);
+                    } finally {
+                        st.inFlight = false;
+                    }
+                };
+
+                st.timer = setInterval(pollOnce, 600);
+                pollOnce();
+            };
+
             /**
              * `rescanLibrary()`
              * Inicia la sincronización/reescaneo de la biblioteca en disco mostrando el progreso en tiempo real.
@@ -1661,106 +2415,73 @@ await loadDuplicateCandidates();
                 if (!pin) return;
 
                 const btn = document.getElementById('btn-rescan');
-                const progressContainer = document.getElementById('rescan-progress-container');
-                const progressBar = document.getElementById('rescan-progress-bar');
-                const percentText = document.getElementById('rescan-percent-text');
-                const stageText = document.getElementById('rescan-stage-text');
-                const messageText = document.getElementById('rescan-message');
-
-                // Mostrar barra de progreso
-                if (progressContainer) progressContainer.classList.remove('hidden');
-
-                // Animación del botón
                 if (btn) {
-                    const icon = btn.querySelector('i');
-                    if (icon) icon.classList.add('fa-spin');
                     btn.disabled = true;
-                    btn.innerHTML = '<i class="fa-solid fa-spin fa-rotate"></i> Escaneando...';
+                    btn.innerHTML = '<i class="fa-solid fa-spin fa-rotate"></i> <span>Escaneando...</span>';
                 }
 
-                let pollInterval = null;
-
-                // Función para consultar progreso
-                /**
-                 * `pollProgress()`
-                 * Consulta `/estado` periódicamente para actualizar la barra de progreso de tareas en segundo plano.
-                 */
-                async function pollProgress() {
-                    try {
-                        const res = await fetch('/estado');
-                        const data = await res.json();
-                        const status = data.rescan_status;
-
-                        if (status && status.active) {
-                            const percent = status.percent || 0;
-                            if (progressBar) progressBar.style.width = percent + '%';
-                            if (percentText) percentText.textContent = percent + '%';
-                            if (stageText) {
-                                const stages = {
-                                    'counting': 'Contando archivos...',
-                                    'scanning': 'Escaneando...',
-                                    'cleaning': 'Limpiando archivos...',
-                                    'done': 'Completado'
-                                };
-                                stageText.textContent = stages[status.stage] || status.stage;
-                            }
-                            if (messageText) messageText.textContent = status.message || '';
-                        }
-                    } catch (e) {
-                        console.error('Error polling progress:', e);
-                    }
-                }
+                window._rescanPollState.dismissedStartTime = null;
+                window.syncRescanProgressUI({
+                    active: true,
+                    stage: 'counting',
+                    total: 0,
+                    processed: 0,
+                    percent: 0,
+                    message: 'Iniciando escaneo de disco...',
+                    start_time: Date.now() / 1000
+                });
 
                 try {
-                    showToast("💿 Escaneando disco duro...", "info");
-
-                    // Iniciar polling cada 500ms
-                    pollInterval = setInterval(pollProgress, 500);
-
-                    // 1. ESCANEO FÍSICO (Servidor)
                     const res = await fetch('/actualizar_cache?pin=' + encodeURIComponent(pin));
                     const data = await res.json();
 
-                    // Detener polling
-                    if (pollInterval) clearInterval(pollInterval);
-
                     if (data.error) {
                         clearPinIfInvalid(data.error);
+                        if (btn) {
+                            btn.disabled = false;
+                            btn.innerHTML = '<i class="fa-solid fa-rotate group-hover:rotate-180 transition-transform duration-500"></i> <span>Sincronizar</span>';
+                        }
+                        const pc = document.getElementById('rescan-progress-container');
+                        if (pc) pc.classList.add('hidden');
+                        const gb = document.getElementById('kraken-global-scan-banner');
+                        if (gb) gb.classList.add('hidden');
                         alert(data.error);
                         return;
                     }
 
+                    if (data.already_running) {
+                        showToast("🔄 Ya hay un escaneo en curso. Mostrando progreso en vivo...", "info");
+                        if (data.rescan_status) window.syncRescanProgressUI(data.rescan_status);
+                        window.ensureRescanPolling({ runDoctor: true, seenActive: true, expectStart: true });
+                        return;
+                    }
+
                     if (data.ok) {
-                        // Consultar progreso final
-                        await pollProgress();
-
-                        // 2. RECARGAR DATOS
-                        await cargarLib();
-
-                        // 3. DOCTOR KRAKEN AL RESCATE
-                        showToast("🚑 Verificando salud de playlists...", "info");
-                        repairPlaylists(true);
-
-                        showToast("✅ Biblioteca Sincronizada y Reparada", "success");
+                        if (data.rescan_status && !data.rescan_status.active && data.rescan_status.stage === 'done') {
+                            window._rescanPollState.seenActive = true;
+                            window.syncRescanProgressUI(data.rescan_status);
+                            window._rescanPollState.seenActive = false;
+                            await cargarLib(true);
+                            showToast("🚑 Verificando salud de playlists...", "info");
+                            repairPlaylists(true);
+                            showToast("✅ " + (data.rescan_status.message || "Biblioteca Sincronizada y Reparada"), "success");
+                        } else {
+                            showToast("💿 Escaneando disco duro...", "info");
+                            if (data.rescan_status) window.syncRescanProgressUI(data.rescan_status);
+                            window.ensureRescanPolling({
+                                runDoctor: true,
+                                seenActive: Boolean(data.rescan_status && data.rescan_status.active),
+                                expectStart: true
+                            });
+                        }
                     }
                 } catch (e) {
                     console.error(e);
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.innerHTML = '<i class="fa-solid fa-rotate group-hover:rotate-180 transition-transform duration-500"></i> <span>Sincronizar</span>';
+                    }
                     showToast("❌ Error en la sincronización", "error");
-                } finally {
-                    // Detener polling si sigue activo
-                    if (pollInterval) clearInterval(pollInterval);
-
-                    // Ocultar barra de progreso después de un momento
-                    setTimeout(() => {
-                        if (progressContainer) progressContainer.classList.add('hidden');
-                    }, 2000);
-                }
-
-                // Restaurar botón
-                if (btn) {
-                    btn.classList.remove('fa-spin');
-                    btn.disabled = false;
-                    btn.innerHTML = '<i class="fa-solid fa-rotate"></i> <span>Sincronizar</span>';
                 }
             }
 
@@ -1792,35 +2513,16 @@ await loadDuplicateCandidates();
                 if (titleDesktop) titleDesktop.innerText = playlistTitle;
                 if (titleMobile) titleMobile.innerText = playlistTitle;
 
-                // 4. Resetear límite de renderizado
+                // 4. Resetear límite de renderizado y cerrar drawer en móvil
                 renderLimit = renderStep;
+                if (typeof closeSidebar === 'function') closeSidebar();
 
                 // 5. Recargar vista
                 renderLib();
                 renderSidebarLists();
-                if (typeof updatePlaylistDownloadButtons === 'function') {
-                    updatePlaylistDownloadButtons();
+                if (typeof window.updatePlaylistDownloadButtons === 'function') {
+                    window.updatePlaylistDownloadButtons();
                 }
-            }
-
-            /**
-             * `updatePlaylistDownloadButtons()`
-             * Muestra u oculta los botones de descarga de playlist offline si existen en el DOM.
-             */
-            function updatePlaylistDownloadButtons() {
-                const hasPlaylist = !!(typeof getCurrentPlaylistName === 'function' ? getCurrentPlaylistName() : (filters?.playlist || ''));
-                const desktopBtn = document.getElementById('btn-offline-playlist-desktop');
-                const mobileBtn = document.getElementById('btn-offline-playlist-mobile');
-                if (desktopBtn) desktopBtn.classList.toggle('hidden', !hasPlaylist);
-                if (mobileBtn) mobileBtn.classList.toggle('hidden', !hasPlaylist);
-            }
-
-            /**
-             * `getCurrentPlaylistName()`
-             * Retorna el nombre de la playlist actualmente seleccionada en los filtros.
-             */
-            function getCurrentPlaylistName() {
-                return filters?.playlist || "";
             }
 
             /**
@@ -1838,7 +2540,8 @@ await loadDuplicateCandidates();
  */
 function detectKrakenDeviceType() {
     const ua = navigator.userAgent || '';
-    if (window.KrakenTV || document.body?.classList?.contains('tv-mode') || /Android TV|SmartTV|HbbTV|GoogleTV|CrKey|Xbox|PlayStation|Nintendo|Web0S|Tizen|Viera|NetCast|Roku|AFT[ABKMR]/i.test(ua)) return 'tv';
+    const isNativeTvBridge = Boolean(!window.KRAKEN_MOBILE_APP && window.KrakenTV && (typeof window.KrakenTV.isTvDevice !== 'function' || window.KrakenTV.isTvDevice()));
+    if (isNativeTvBridge || document.body?.classList?.contains('tv-mode') || /Android TV|SmartTV|HbbTV|GoogleTV|CrKey|Xbox|PlayStation|Nintendo|Web0S|Tizen|Viera|NetCast|Roku|AFT[ABKMR]/i.test(ua)) return 'tv';
     if (/ipad|tablet/i.test(ua)) return 'tablet';
     if (/mobi|android|iphone/i.test(ua)) return 'mobile';
     return 'desktop';
@@ -1857,7 +2560,8 @@ function getKrakenDeviceName() {
     if (saved) return saved;
 
     const ua = navigator.userAgent || '';
-    if (window.KrakenTV || document.body?.classList?.contains('tv-mode') || /Android TV|SmartTV|HbbTV|GoogleTV|CrKey|Xbox|PlayStation|Nintendo|Web0S|Tizen|Viera|NetCast|Roku|AFT[ABKMR]/i.test(ua)) return 'tv';
+    const isNativeTvBridge = Boolean(!window.KRAKEN_MOBILE_APP && window.KrakenTV && (typeof window.KrakenTV.isTvDevice !== 'function' || window.KrakenTV.isTvDevice()));
+    if (isNativeTvBridge || document.body?.classList?.contains('tv-mode') || /Android TV|SmartTV|HbbTV|GoogleTV|CrKey|Xbox|PlayStation|Nintendo|Web0S|Tizen|Viera|NetCast|Roku|AFT[ABKMR]/i.test(ua)) return 'tv';
     const type = detectKrakenDeviceType();
     const platform = navigator.platform || '';
     let inferred = type === 'tv' ? 'Smart TV Kraken' : (type === 'desktop' ? 'PC Kraken' : (type === 'tablet' ? 'Tablet Kraken' : 'Movil Kraken'));
@@ -1910,20 +2614,37 @@ function getKrakenPlaybackSnapshot() {
     };
 }
 
-setTimeout(() => {
-    const loader = document.getElementById('loader');
-    if (loader && !loader.classList.contains('hidden')) {
-        loader.classList.add('hidden');
-    }
-}, 8000);
 /**
- * `setLoaderText(text)`
- * Actualiza el mensaje informativo en la pantalla de carga inicial.
+ * `showAppLoader(text)` / `hideAppLoader()` / `setLoaderText(text)`
+ * Muestra, actualiza u oculta la pantalla de carga inicial según el progreso real de la biblioteca.
  */
 function setLoaderText(text) {
     const el = document.getElementById('loader-text');
-    if (el) el.textContent = text;
+    if (el && text) el.textContent = text;
 }
+
+function showAppLoader(text) {
+    const loader = document.getElementById('loader');
+    if (!loader) return;
+    if (text) setLoaderText(text);
+    const slowBox = document.getElementById('loader-slow-actions');
+    if (slowBox) slowBox.classList.add('hidden');
+    loader.classList.remove('hidden');
+    loader.style.display = 'flex';
+}
+
+function hideAppLoader() {
+    const loader = document.getElementById('loader');
+    if (!loader) return;
+    loader.classList.add('hidden');
+    loader.style.display = 'none';
+    const slowBox = document.getElementById('loader-slow-actions');
+    if (slowBox) slowBox.classList.add('hidden');
+}
+
+window.setLoaderText = setLoaderText;
+window.showAppLoader = showAppLoader;
+window.hideAppLoader = hideAppLoader;
 
 /**
  * `watchRescan()`
@@ -1958,9 +2679,22 @@ function watchRescan() {
          */
         function hashLib(data) {
             try {
-                return JSON.stringify(data).length; // simple, barato
+                const files = Array.isArray(data?.files) ? data.files : [];
+                const plKeys = data?.playlists ? Object.keys(data.playlists) : [];
+                let plTotal = 0;
+                for (let i = 0; i < plKeys.length; i++) {
+                    plTotal += (data.playlists[plKeys[i]] || []).length;
+                }
+                const first = files[0];
+                const mid = files[files.length >> 1];
+                const last = files[files.length - 1];
+                const edgeSig = [first, mid, last]
+                    .filter(Boolean)
+                    .map(f => `${f.id || 0}:${f.rating || 0}:${Math.round(f.progress_seconds || 0)}:${f.title || ''}`)
+                    .join(',');
+                return `${files.length}|${plKeys.length}:${plTotal}|${(data?.genres || []).length}|${data?.total_size || ''}|${edgeSig}`;
             } catch {
-                return 0;
+                return '0';
             }
         }
 
@@ -1970,11 +2704,14 @@ function watchRescan() {
          */
         async function refreshLibrary() {
             try {
-                const ownerParam = window.MY_EMAIL ? 'owner=' + encodeURIComponent(window.MY_EMAIL) : '';
-                const res = await fetch('/biblioteca?' + ownerParam);
+                const ownerParam = window.MY_EMAIL ? ('owner=' + encodeURIComponent(window.MY_EMAIL) + '&') : '';
+                const res = await fetch('/biblioteca?fresh=1&' + ownerParam + '_t=' + Date.now(), { cache: 'no-store' });
                 const newData = await res.json();
 
                 if (!window.libData) {
+                    if (typeof window.indexLibrarySearchFields === 'function') {
+                        window.indexLibrarySearchFields(newData);
+                    }
                     window.libData = newData;
                     libData = newData;           // 🔗 sincroniza
                     renderSidebarLists();
@@ -1986,6 +2723,9 @@ function watchRescan() {
                 const newHash = hashLib(newData);
 
                 if (oldHash !== newHash) {
+                    if (typeof window.indexLibrarySearchFields === 'function') {
+                        window.indexLibrarySearchFields(newData);
+                    }
                     window.libData = newData;
                     libData = newData;           // 🔗 sincroniza
                     renderSidebarLists();
@@ -2016,7 +2756,7 @@ function watchRescan() {
                 container = document.createElement('div');
                 container.id = 'toast-notification-center';
                 // Posición fija en el centro, apila en columna (flex-col), permite clicks a través (pointer-events-none)
-                container.className = 'fixed top-24 left-1/2 -translate-x-1/2 z-[9999] flex flex-col items-center gap-3 pointer-events-none w-max max-w-[90vw]';
+                container.className = 'fixed top-20 left-1/2 -translate-x-1/2 z-[100100] flex flex-col items-center gap-3 pointer-events-none w-max max-w-[calc(100vw-24px)]';
                 document.body.appendChild(container);
             }
 
@@ -2025,7 +2765,7 @@ function watchRescan() {
 
             // NOTA: Quitamos 'fixed top-24 left-1/2' porque el contenedor ya se encarga de eso.
             // Agregamos 'pointer-events-auto' para que puedas cerrarlo si quisieras.
-            toast.className = `${colors[type]} text-white px-8 py-4 rounded-xl shadow-2xl flex items-center gap-3 text-sm font-semibold animate-slide-in pointer-events-auto transition-all duration-300`;
+            toast.className = `${colors[type]} text-white px-4 sm:px-6 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs sm:text-sm font-semibold animate-slide-in pointer-events-auto transition-all duration-300 max-w-full`;
 
             toast.innerHTML = `
     <i class="fa-solid fa-${type === 'success' ? 'check-circle' : type === 'error' ? 'exclamation-circle' : type === 'warning' ? 'triangle-exclamation' : 'info-circle'} text-lg"></i>
@@ -2208,7 +2948,7 @@ function setSortDesktop(type) {
  * Alterna el estado de favorito (corazón) desde una tarjeta o fila de la biblioteca.
  */
 async function toggleCardFavorite(encodedPath) {
-    const path = decodeURIComponent(encodedPath);
+    const path = typeof safeDecodePath === 'function' ? safeDecodePath(encodedPath) : encodedPath;
     await procesarFavorito(path);
 }
 
@@ -2321,27 +3061,463 @@ function actualizarVisuales(filePath, isFav) {
 
 /**
  * `updateYTDLP()`
- * Solicita al servidor actualizar el binario/paquete `yt-dlp` a la última versión.
+ * Solicita al servidor actualizar motores (yt-dlp, yt-dlp-ejs, spotdl y Deno) y consulta el estado real.
  */
 function updateYTDLP() {
     const btn = document.getElementById('btn-ytdlp');
+    if (!btn) return;
+    const pin = getMasterPin('PIN Maestro requerido para actualizar los motores de descarga:');
+    if (!pin) return;
+
     btn.disabled = true;
-    btn.innerText = 'ACTUALIZANDO...';
+    const labelSpan = btn.querySelector('span');
+    const setLabel = (txt) => {
+        if (labelSpan) labelSpan.innerText = txt;
+        else btn.innerText = txt;
+    };
+    setLabel('ACTUALIZANDO...');
+
+    const restoreBtn = () => {
+        btn.disabled = false;
+        setLabel('ACTUALIZAR MOTORES');
+    };
 
     fetch('/update_ytdlp', {
-        method: 'POST'
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Master-Pin': pin },
+        body: JSON.stringify({ pin })
     })
-        .then(r => r.json())
-        .then(() => {
-            // No sabemos cuándo termina exactamente,
-            // pero pip suele tardar segundos, no minutos.
-            setTimeout(() => {
-                btn.disabled = false;
-                btn.innerText = 'ACTUALIZAR yt-dlp';
-            }, 4000);
+        .then(async r => ({ status: r.status, data: await r.json().catch(() => ({})) }))
+        .then(({ status, data: d }) => {
+            if (status === 401 || !d || (!d.ok && !d.running)) {
+                clearPinIfInvalid(d && (d.error || d.message));
+                restoreBtn();
+                if (typeof showToast === 'function') {
+                    showToast((d && (d.message || d.error)) || 'No se pudo actualizar yt-dlp', status === 401 ? 'error' : 'warning');
+                }
+                return;
+            }
+            if (typeof showToast === 'function') {
+                showToast(d.message || 'Actualizando motores...', 'info');
+            }
+
+            let attempts = 0;
+            const pollUpdater = setInterval(async () => {
+                attempts += 1;
+                try {
+                    const sr = await fetch('/api/updater/status', { cache: 'no-store' });
+                    const st = await sr.json();
+                    if (!st.running || attempts >= 90) {
+                        clearInterval(pollUpdater);
+                        restoreBtn();
+                        if (typeof showToast === 'function' && st.message) {
+                            showToast(st.message, st.ok ? 'success' : 'error');
+                        }
+                    }
+                } catch (_) {
+                    if (attempts >= 90) {
+                        clearInterval(pollUpdater);
+                        restoreBtn();
+                    }
+                }
+            }, 900);
         })
         .catch(() => {
             btn.disabled = false;
-            btn.innerText = 'ERROR';
+            setLabel('ERROR');
         });
+}
+
+// ========================================
+// COMPARADOR DE PLAYLISTS SPOTIFY (EN PANEL DESCARGAS)
+// ========================================
+window._spotifyMatchData = window._spotifyMatchData || null;
+window._spotifyFilterMode = window._spotifyFilterMode || 'all';
+window._spotifySelectedMissing = window._spotifySelectedMissing || new Set();
+window._spotifyResultsHostId = window._spotifyResultsHostId || 'spotify-match-results';
+
+async function checkSpotifyPlaylist(opts = {}) {
+    const isUserMode = Boolean(opts && opts.source === 'user');
+    const urlInput = document.getElementById(isUserMode ? 'user-spotify-url' : 'spotify-check-url');
+    const rawInput = document.getElementById(isUserMode ? 'user-spotify-raw' : 'spotify-check-raw');
+    const btn = document.getElementById(isUserMode ? 'btn-user-spotify-check' : 'btn-spotify-check');
+    const hostId = isUserMode ? 'user-spotify-match-results' : 'spotify-match-results';
+    const host = document.getElementById(hostId);
+    window._spotifyResultsHostId = hostId;
+
+    const url = (urlInput ? urlInput.value : '').trim();
+    const rawText = (rawInput ? rawInput.value : '').trim();
+
+    if (!url && !rawText) {
+        showToast('Pega el enlace de una playlist de Spotify o la lista en texto', 'error');
+        return;
+    }
+
+    const prevBtnHtml = btn ? btn.innerHTML : '';
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1.5"></i> Analizando...';
+    }
+    if (host) {
+        const rawLinesCount = rawText
+            ? rawText.split(/\r?\n/).filter(l => l.trim().length > 0).length
+            : 0;
+        const waitHint = rawLinesCount > 60
+            ? 'Consultando canciones en Spotify con control de velocidad (listas grandes pueden tardar ~1–2 min la primera vez; después quedan en caché)...'
+            : 'Extrayendo canciones y comparando con la biblioteca de Kraken...';
+        host.classList.remove('hidden');
+        host.innerHTML = `<div class="p-6 text-center text-xs text-zinc-400 bg-black/40 border border-white/10 rounded-xl"><i class="fa-solid fa-spinner fa-spin text-emerald-400 text-lg mb-2 block"></i>${waitHint}</div>`;
+    }
+
+    try {
+        const res = await fetch('/api/spotify/check_playlist', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url, raw_text: rawText })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+            if (host) {
+                host.innerHTML = `<div class="p-4 rounded-xl bg-red-950/30 border border-red-500/30 text-xs text-red-300">${escapeHtml(data.error || 'No se pudo analizar la playlist')}</div>`;
+            }
+            return;
+        }
+        window._spotifyMatchData = data;
+        window._spotifyFilterMode = 'all';
+        window._spotifySelectedMissing = new Set();
+        renderSpotifyMatchResults();
+    } catch (e) {
+        if (host) {
+            host.innerHTML = '<div class="p-4 rounded-xl bg-red-950/30 border border-red-500/30 text-xs text-red-300">Error de conexión al comparar la playlist.</div>';
+        }
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = prevBtnHtml || '<i class="fa-solid fa-magnifying-glass mr-1.5"></i> Comparar';
+        }
+    }
+}
+
+function filterSpotifyMatchResults(mode) {
+    window._spotifyFilterMode = mode || 'all';
+    renderSpotifyMatchResults();
+}
+
+function toggleSpotifyMissingSelect(trackIdx, checked) {
+    if (!window._spotifySelectedMissing) window._spotifySelectedMissing = new Set();
+    if (checked) window._spotifySelectedMissing.add(trackIdx);
+    else window._spotifySelectedMissing.delete(trackIdx);
+    renderSpotifyMatchResults();
+}
+
+function selectAllMissingSpotifyTracks() {
+    const data = window._spotifyMatchData;
+    if (!data || !Array.isArray(data.tracks)) return;
+    if (!window._spotifySelectedMissing) window._spotifySelectedMissing = new Set();
+
+    const missingIndices = data.tracks
+        .map((t, idx) => (!t.found && !t.is_duplicate_in_playlist ? idx : -1))
+        .filter(idx => idx !== -1);
+    const allSelected = missingIndices.length > 0 && missingIndices.every(idx => window._spotifySelectedMissing.has(idx));
+
+    if (allSelected) {
+        window._spotifySelectedMissing.clear();
+    } else {
+        missingIndices.forEach(idx => window._spotifySelectedMissing.add(idx));
+    }
+    renderSpotifyMatchResults();
+}
+
+function renderSpotifyMatchResults() {
+    const activeHostId = window._spotifyResultsHostId || 'spotify-match-results';
+    const host = document.getElementById(activeHostId) || document.getElementById('spotify-match-results');
+    const data = window._spotifyMatchData;
+    if (!host || !data) return;
+
+    const canUseServerDownloader = Boolean(
+        typeof window.isCurrentUserSuperAdmin === 'function' &&
+        window.isCurrentUserSuperAdmin() &&
+        activeHostId !== 'user-spotify-match-results'
+    );
+
+    const mode = window._spotifyFilterMode || 'all';
+    const allTracks = Array.isArray(data.tracks) ? data.tracks : [];
+    const selMissing = window._spotifySelectedMissing || new Set();
+    const visibleItems = allTracks
+        .map((t, idx) => ({ t, idx }))
+        .filter(({ t }) => {
+            if (mode === 'found') return t.found;
+            if (mode === 'missing') return !t.found;
+            return true;
+        });
+
+    const missingCount = Number(data.missing_count || 0);
+    const uniqueMissingCount = Number(
+        data.unique_missing_count ?? allTracks.filter(t => !t.found && !t.is_duplicate_in_playlist).length
+    );
+    const dupMissingCount = Math.max(0, missingCount - uniqueMissingCount);
+    const selectedCount = selMissing.size;
+    const sendCount = selectedCount > 0 ? selectedCount : uniqueMissingCount;
+
+    const rowsHtml = visibleItems.map(({ t, idx }) => {
+        const targetLink = t.spotify_url || (t.query ? `ytsearch1:${t.query}` : '');
+        const targetEncoded = targetLink ? encodeURIComponent(targetLink) : '';
+        const linkEncoded = t.spotify_url ? encodeURIComponent(t.spotify_url) : '';
+        const linkBtnHtml = linkEncoded ? `
+            <button type="button" onclick="copyTextQuick(decodeURIComponent('${linkEncoded}'), 'Link de Spotify')"
+                    class="px-2 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/40 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold shrink-0 transition"
+                    title="Copiar link de Spotify de esta canción">
+                <i class="fa-brands fa-spotify mr-1"></i>Link
+            </button>` : '';
+        const dupBadge = t.is_duplicate_in_playlist
+            ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300">Repetida en Spotify</span>`
+            : '';
+        if (t.found && t.match) {
+            const mKbps = Number(t.match.bitrate_kbps || 0);
+            const qBadge = mKbps > 0
+                ? `<span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/25 text-emerald-300">${mKbps} kbps</span>`
+                : '';
+            return `
+                <div class="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-emerald-950/20 border border-emerald-500/20">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <span class="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-[10px] shrink-0">
+                            <i class="fa-solid fa-check"></i>
+                        </span>
+                        <div class="min-w-0">
+                            <div class="text-xs font-semibold text-white truncate">${escapeHtml(t.title)} <span class="text-zinc-400 font-normal">· ${escapeHtml(t.artist || '')}</span></div>
+                            <div class="text-[10px] text-emerald-400/90 truncate font-mono">${escapeHtml(t.match.filename || t.match.path)}</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        ${dupBadge}
+                        ${qBadge}
+                        ${linkBtnHtml}
+                        <span class="text-[10px] font-mono text-emerald-300">${Math.round((t.match.score || 1) * 100)}%</span>
+                    </div>
+                </div>`;
+        }
+        const isChecked = selMissing.has(idx) ? 'checked' : '';
+        return `
+            <div class="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-black/40 border border-white/5">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    ${canUseServerDownloader ? `<input type="checkbox" ${isChecked} onchange="toggleSpotifyMissingSelect(${idx}, this.checked)"
+                           class="w-4 h-4 accent-emerald-500 cursor-pointer shrink-0" title="Seleccionar para enviar al descargador">` : `<span class="w-5 h-5 rounded-full bg-red-500/15 text-red-400 flex items-center justify-center text-[10px] shrink-0"><i class="fa-solid fa-xmark"></i></span>`}
+                    <div class="min-w-0">
+                        <div class="text-xs font-semibold text-zinc-200 truncate">${escapeHtml(t.title)}</div>
+                        <div class="text-[10px] text-zinc-500 truncate">${escapeHtml(t.artist || 'Artista desconocido')}</div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    ${dupBadge}
+                    ${linkBtnHtml}
+                    ${canUseServerDownloader ? `<button type="button" onclick="sendMissingTrackToDownloader(decodeURIComponent('${targetEncoded}'))"
+                            class="px-2.5 py-1 rounded-lg bg-blue-600/25 hover:bg-blue-600/45 border border-blue-500/30 text-blue-300 text-[10px] font-bold shrink-0 transition"
+                            title="Mandar enlace directo al Descargador de Kraken">
+                        <i class="fa-solid fa-download mr-1"></i>Descargar
+                    </button>` : ''}
+                </div>
+            </div>`;
+    }).join('');
+
+    const unresolvedNote = Number(data.unresolved_count) > 0 ? `
+        <div class="px-3 py-2 rounded-lg bg-amber-950/35 border border-amber-500/35 text-[11px] text-amber-300 flex items-center gap-2">
+            <i class="fa-solid fa-triangle-exclamation text-amber-400 shrink-0"></i>
+            <span>${Number(data.unresolved_count)} enlace(s) no se pudieron consultar en Spotify (límite de 600 por lote o bloqueo temporal). Las consultadas ya quedaron en caché: espera ~1 min y pulsa Comparar de nuevo para completar las faltantes.</span>
+        </div>` : '';
+
+    const cap100Note = _buildSpotifyCap100NoteHtml(data);
+
+    const apiUsedBadge = data.spotify_api_used
+        ? `<span class="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/30 text-[10px] font-bold text-emerald-300">Spotify API ✓</span>`
+        : '';
+
+    const uniqueFoundCount = Number(data.unique_found_count ?? data.found_count ?? 0);
+    const dupFoundCount = Number(data.duplicate_found_count || 0);
+    const uniqueInfoHtml = dupFoundCount > 0
+        ? ` · <strong class="text-cyan-300">${uniqueFoundCount} únicas</strong> <span class="text-amber-300/90">(${dupFoundCount} repetidas en la playlist)</span>`
+        : '';
+    const uniqueMissingInfoHtml = dupMissingCount > 0
+        ? ` <span class="text-amber-300/90">(${uniqueMissingCount} únicas)</span>`
+        : '';
+
+    host.classList.remove('hidden');
+    host.innerHTML = `
+        <div class="p-4 rounded-xl bg-black/50 border border-white/10 space-y-3">
+            <div class="flex items-start justify-between gap-3 flex-wrap">
+                <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <div class="text-sm font-bold text-white">${escapeHtml(data.playlist_name || 'Playlist')}</div>
+                        ${apiUsedBadge}
+                    </div>
+                    <div class="text-xs text-zinc-400 mt-0.5">
+                        Tienes <strong class="text-emerald-400">${data.found_count}</strong> de <strong>${data.total}</strong> canciones
+                        (<strong class="text-emerald-300">${data.match_percent}%</strong>)${uniqueInfoHtml} ·
+                        Faltan <strong class="text-red-400">${missingCount}</strong>${uniqueMissingInfoHtml}
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 flex-wrap">
+                    <button type="button" onclick="createKrakenPlaylistFromSpotify()" id="${escapeHtml(activeHostId)}-create-pl" data-spotify-create-pl="1"
+                            ${data.found_count > 0 ? '' : 'disabled'}
+                            class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-bold transition shadow">
+                        <i class="fa-solid fa-plus mr-1"></i> ${canUseServerDownloader ? `Crear Playlist (${uniqueFoundCount})` : `Crear Playlist en Mi Cuenta (${uniqueFoundCount})`}
+                    </button>
+                    ${canUseServerDownloader ? `
+                    <button type="button" onclick="selectAllMissingSpotifyTracks()"
+                            ${uniqueMissingCount > 0 ? '' : 'disabled'}
+                            class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40 text-zinc-200 text-xs font-bold transition">
+                        <i class="fa-regular fa-square-check mr-1"></i> ${selectedCount > 0 && selectedCount === uniqueMissingCount ? 'Quitar selección' : 'Seleccionar faltantes'}
+                    </button>
+                    <button type="button" onclick="sendSelectedMissingSpotifyToDownloader()"
+                            ${sendCount > 0 ? '' : 'disabled'}
+                            class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-bold transition shadow">
+                        <i class="fa-solid fa-paper-plane mr-1"></i> Enviar al Descargador (${sendCount})
+                    </button>` : ''}
+                    <button type="button" onclick="copyMissingSpotifyTracks('links')"
+                            ${uniqueMissingCount > 0 ? '' : 'disabled'}
+                            class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40 text-zinc-200 text-xs font-bold transition"
+                            title="Copiar links de Spotify de las canciones faltantes">
+                        <i class="fa-solid fa-link mr-1"></i> Copiar links (${uniqueMissingCount})
+                    </button>
+                    <button type="button" onclick="copyMissingSpotifyTracks('names')"
+                            ${uniqueMissingCount > 0 ? '' : 'disabled'}
+                            class="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/15 disabled:opacity-40 text-zinc-300 text-xs font-semibold transition"
+                            title="Copiar nombres de las canciones faltantes">
+                        <i class="fa-regular fa-copy mr-1"></i> Nombres
+                    </button>
+                </div>
+            </div>
+
+            <div class="w-full h-2 bg-zinc-800 rounded-full overflow-hidden">
+                <div class="h-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all" style="width: ${data.match_percent || 0}%"></div>
+            </div>
+            ${unresolvedNote}
+            ${cap100Note}
+
+            <div class="flex gap-1.5 flex-wrap">
+                <button type="button" onclick="filterSpotifyMatchResults('all')"
+                        class="px-3 py-1 rounded-full text-[11px] font-bold transition ${mode === 'all' ? 'bg-emerald-600 text-white' : 'bg-white/5 text-zinc-400 hover:text-white'}">
+                    Todas (${data.total})
+                </button>
+                <button type="button" onclick="filterSpotifyMatchResults('found')"
+                        class="px-3 py-1 rounded-full text-[11px] font-bold transition ${mode === 'found' ? 'bg-emerald-600 text-white' : 'bg-white/5 text-zinc-400 hover:text-white'}">
+                    ✅ En Biblioteca (${data.found_count})
+                </button>
+                <button type="button" onclick="filterSpotifyMatchResults('missing')"
+                        class="px-3 py-1 rounded-full text-[11px] font-bold transition ${mode === 'missing' ? 'bg-red-600 text-white' : 'bg-white/5 text-zinc-400 hover:text-white'}">
+                    ❌ Faltantes (${missingCount})
+                </button>
+            </div>
+
+            <div class="space-y-1.5 max-h-80 overflow-y-auto custom-scroll pr-1">
+                ${rowsHtml || '<div class="text-center text-xs text-zinc-500 py-4">Sin elementos en este filtro</div>'}
+            </div>
+        </div>
+    `;
+}
+
+async function createKrakenPlaylistFromSpotify() {
+    const data = window._spotifyMatchData;
+    if (!data || !Array.isArray(data.tracks)) return;
+    const foundPaths = data.tracks.filter(t => t.found && t.match && t.match.path).map(t => t.match.path);
+    if (!foundPaths.length) {
+        showToast('No hay canciones encontradas para crear la playlist', 'error');
+        return;
+    }
+
+    const defaultName = data.playlist_name || 'Spotify Import';
+    const finalName = prompt('Nombre para la playlist en Kraken:', defaultName);
+    if (!finalName || !finalName.trim()) return;
+
+    const activeHost = document.getElementById(window._spotifyResultsHostId || 'spotify-match-results');
+    const btn = (activeHost && activeHost.querySelector('[data-spotify-create-pl]')) || document.querySelector('[data-spotify-create-pl]');
+    if (btn) btn.disabled = true;
+
+    try {
+        const res = await fetch('/api/spotify/create_playlist', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                name: finalName.trim(),
+                paths: foundPaths,
+                owner: window.MY_EMAIL || 'public'
+            })
+        });
+        const resp = await res.json();
+        if (resp.ok) {
+            const msg = Number(resp.ignored || 0) > 0
+                ? `Playlist "${resp.name}" creada con ${resp.count} canciones únicas (${resp.ignored} repetidas omitidas)`
+                : `Playlist "${resp.name}" creada con ${resp.count} canciones`;
+            showToast(msg, 'success');
+            if (typeof cargarLib === 'function') cargarLib();
+        } else {
+            showToast(resp.error || 'Error creando playlist', 'error');
+        }
+    } catch (_) {
+        showToast('Error de conexión creando playlist', 'error');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+function copyMissingSpotifyTracks(mode = 'links') {
+    const data = window._spotifyMatchData;
+    if (!data || !Array.isArray(data.tracks)) return;
+    const missing = data.tracks.filter(t => !t.found && !t.is_duplicate_in_playlist);
+    if (!missing.length) {
+        showToast('¡Ya tienes todas las canciones!', 'success');
+        return;
+    }
+    if (mode === 'names') {
+        const names = Array.from(new Set(missing.map(t => t.query || t.title).filter(Boolean)));
+        copyTextQuick(names.join('\n'), `${names.length} nombres de canciones`);
+        return;
+    }
+    let hasLinks = false;
+    const lines = Array.from(new Set(missing.map(t => {
+        if (t.spotify_url) {
+            hasLinks = true;
+            return t.spotify_url;
+        }
+        return t.query || t.title;
+    }).filter(Boolean)));
+    copyTextQuick(lines.join('\n'), hasLinks ? `${lines.length} links de Spotify` : `${lines.length} canciones faltantes`);
+}
+
+function sendSpotifyTracksToDownloader(urlsList) {
+    const cleanUrls = (urlsList || []).map(u => String(u || '').trim()).filter(Boolean);
+    if (!cleanUrls.length) return;
+    document.getElementById('kraken-settings-modal')?.remove();
+    if (typeof ver === 'function') ver('downloader');
+    switchDownloaderTab('downloader');
+    syncDownloaderQualityPref(true);
+    const input = document.getElementById('url-input');
+    if (input) {
+        input.value = cleanUrls.join('\n');
+        analizar();
+    }
+}
+
+function sendSelectedMissingSpotifyToDownloader() {
+    const data = window._spotifyMatchData;
+    if (!data || !Array.isArray(data.tracks)) return;
+    const sel = window._spotifySelectedMissing || new Set();
+    let targets = [];
+    if (sel.size > 0) {
+        targets = Array.from(sel).sort((a, b) => a - b).map(idx => data.tracks[idx]).filter(t => t && !t.found);
+    } else {
+        targets = data.tracks.filter(t => !t.found && !t.is_duplicate_in_playlist);
+    }
+    const urls = Array.from(new Set(targets.map(t => t.spotify_url || (t.query ? `ytsearch1:${t.query}` : '')).filter(Boolean)));
+    if (!urls.length) {
+        showToast('No hay canciones faltantes para enviar', 'warning');
+        return;
+    }
+    sendSpotifyTracksToDownloader(urls);
+}
+
+function sendMissingTrackToDownloader(targetOrQuery) {
+    if (!targetOrQuery) return;
+    const raw = String(targetOrQuery).trim();
+    const isUrlOrSearch = raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('spotify:') || raw.startsWith('ytsearch');
+    sendSpotifyTracksToDownloader([isUrlOrSearch ? raw : `ytsearch1:${raw}`]);
 }

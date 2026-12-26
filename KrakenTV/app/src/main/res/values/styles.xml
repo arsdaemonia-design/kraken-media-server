@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
+    <!-- Tema Principal Kraken TV (Leanback Dark OLED) -->
+    <style name="Theme.Kraken.Leanback" parent="Theme.Leanback">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">@color/kraken_bg</item>
+        <item name="android:colorAccent">@color/kraken_primary</item>
+        <item name="android:windowActionModeOverlay">true</item>
+
+        <!-- Leanback Branding & Palette (Pure OLED Dark Sidebar) -->
+        <item name="defaultBrandColor">@color/kraken_bg_elevated</item>
+        <item name="defaultSearchColor">@color/kraken_primary</item>
+        <item name="defaultSearchBrightColor">@color/kraken_accent</item>
+        <item name="browseRowsFadingEdgeLength">24dp</item>
+
+        <!-- Header Styling -->
+        <item name="headersVerticalGridStyle">@style/Kraken.Headers.VerticalGrid</item>
+        <item name="headerStyle">@style/Kraken.HeaderItem</item>
+    </style>
+
+    <style name="Kraken.Headers.VerticalGrid" parent="Widget.Leanback.Headers.VerticalGridView">
+        <item name="android:background">@color/kraken_bg_elevated</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:paddingEnd">12dp</item>
+    </style>
+
+    <style name="Kraken.HeaderItem" parent="Widget.Leanback.Header">
+        <item name="android:textColor">@color/header_text_color</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <!-- Tema para Reproductor (Video y Música) -->
+    <style name="Theme.Kraken.Player" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">@color/kraken_primary</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowBackground">@color/kraken_bg</item>
+    </style>
+
+    <!-- Tema para Celular / Tablet (OLED táctil sin Leanback) -->
+    <style name="Theme.Kraken.Mobile" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">@color/kraken_primary</item>
+        <item name="android:windowBackground">@color/kraken_bg</item>
+        <item name="android:statusBarColor">@color/kraken_bg</item>
+        <item name="android:navigationBarColor">@color/kraken_bg</item>
+    </style>
+</resources>

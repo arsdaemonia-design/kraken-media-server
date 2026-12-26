@@ -29,6 +29,16 @@ echo.
 :: 👇 ESTA ES LA LINEA PODEROSA (Actualizada para pywebview + Librosa + Soporte multi-disco)
 venv\Scripts\python.exe -m pip install --no-cache-dir --force-reinstall "yt-dlp[default]" pycryptodomex brotli mutagen flask waitress requests flask-compress ask-sdk-core flask-ask-sdk urllib3 werkzeug Pillow websockets pywebview "pythonnet==3.1.0rc0" proxy_tools bottle langdetect librosa numpy
 
+:: Verificar / descargar deno.exe portable para yt-dlp (runtime JS requerido por YouTube)
+if not exist "deno.exe" (
+    where deno >nul 2>&1
+    if errorlevel 1 (
+        echo.
+        echo 🦕 Descargando deno.exe portable para yt-dlp...
+        powershell -NoProfile -Command "try { Invoke-WebRequest -Uri 'https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip' -OutFile 'deno_tmp.zip' -UseBasicParsing; Expand-Archive -Path 'deno_tmp.zip' -DestinationPath '.' -Force; Remove-Item 'deno_tmp.zip' -Force } catch { Write-Host 'Aviso: no se pudo descargar deno.exe automaticamente.' }"
+    )
+)
+
 echo.
 echo ==================================================
 echo ✅ SISTEMA BLINDADO Y LISTO.

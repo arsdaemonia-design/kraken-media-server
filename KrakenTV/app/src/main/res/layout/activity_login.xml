@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:padding="28dp"
+    android:background="@color/kraken_bg">
+
+    <ImageView
+        android:layout_width="220dp"
+        android:layout_height="56dp"
+        android:src="@drawable/ic_kraken_logo"
+        android:scaleType="fitCenter"
+        android:contentDescription="Kraken Logo"
+        android:layout_marginBottom="8dp" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Conectar Pantalla a Kraken Media Server"
+        android:textSize="22sp"
+        android:textStyle="bold"
+        android:textColor="#FFFFFF"
+        android:layout_marginBottom="4dp" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Ingresa la dirección de tu servidor y vincula con Código QR desde tu celular"
+        android:textSize="13sp"
+        android:textColor="@color/kraken_text_muted"
+        android:layout_marginBottom="20dp" />
+
+    <EditText
+        android:id="@+id/server_url"
+        android:layout_width="520dp"
+        android:layout_height="50dp"
+        android:background="@drawable/bg_input_field"
+        android:paddingHorizontal="16dp"
+        android:singleLine="true"
+        android:inputType="textUri"
+        android:hint="https://tu-servidor.trycloudflare.com  ó  http://192.168.1.X:5000"
+        android:textColor="#FFFFFF"
+        android:textColorHint="@color/kraken_text_muted"
+        android:textSize="14sp"
+        android:contentDescription="Servidor Kraken"
+        android:layout_marginBottom="12dp" />
+
+    <Button
+        android:id="@+id/btn_qr_mode"
+        android:layout_width="520dp"
+        android:layout_height="52dp"
+        android:background="@drawable/bg_pill_button"
+        android:text="📱 Continuar con Código QR / Perfiles Visuales"
+        android:textColor="#FFFFFF"
+        android:textSize="15sp"
+        android:textStyle="bold"
+        android:focusable="true"
+        android:layout_marginBottom="16dp" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="— O inicia sesión con usuario y contraseña —"
+        android:textSize="11sp"
+        android:textColor="@color/kraken_text_muted"
+        android:layout_marginBottom="10dp" />
+
+    <LinearLayout
+        android:layout_width="520dp"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginBottom="12dp">
+
+        <EditText
+            android:id="@+id/email"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_input_field"
+            android:paddingHorizontal="14dp"
+            android:singleLine="true"
+            android:inputType="textEmailAddress"
+            android:hint="Usuario o correo"
+            android:textColor="#FFFFFF"
+            android:textColorHint="@color/kraken_text_muted"
+            android:textSize="14sp"
+            android:contentDescription="Usuario"
+            android:layout_marginEnd="8dp" />
+
+        <EditText
+            android:id="@+id/password"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_input_field"
+            android:paddingHorizontal="14dp"
+            android:singleLine="true"
+            android:inputType="textPassword"
+            android:hint="Contraseña"
+            android:textColor="#FFFFFF"
+            android:textColorHint="@color/kraken_text_muted"
+            android:textSize="14sp"
+            android:contentDescription="Contraseña" />
+    </LinearLayout>
+
+    <Button
+        android:id="@+id/connect"
+        android:layout_width="260dp"
+        android:layout_height="46dp"
+        android:background="@drawable/bg_input_field"
+        android:text="Iniciar sesión manual"
+        android:textColor="#10B981"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        android:focusable="true" />
+
+    <TextView
+        android:id="@+id/error"
+        android:layout_width="520dp"
+        android:layout_height="wrap_content"
+        android:textColor="#F87171"
+        android:textSize="13sp"
+        android:gravity="center"
+        android:layout_marginTop="10dp" />
+</LinearLayout>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Kraken Official Theme Colors (Dark Emerald / OLED) -->
+    <color name="kraken_bg">#09090B</color>
+    <color name="kraken_bg_elevated">#121215</color>
+    <color name="kraken_surface">#18181B</color>
+    <color name="kraken_surface_light">#27272A</color>
+    <color name="kraken_surface_focused">#064E3B</color>
+    <color name="kraken_border">#27272A</color>
+    <color name="kraken_border_subtle">#33FFFFFF</color>
+
+    <!-- Emerald Accents -->
+    <color name="kraken_primary">#10B981</color>
+    <color name="kraken_primary_dark">#059669</color>
+    <color name="kraken_primary_glow">#52D6A2</color>
+    <color name="kraken_accent">#34D399</color>
+
+    <!-- Typography -->
+    <color name="kraken_text_white">#FFFFFF</color>
+    <color name="kraken_text_gray">#A1A1AA</color>
+    <color name="kraken_text_muted">#71717A</color>
+    <color name="kraken_text_emerald">#10B981</color>
+</resources>

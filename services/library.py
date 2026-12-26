@@ -3,14 +3,16 @@ import re
 import json
 import time
 import random
+import threading
 from urllib.parse import unquote
 import config
 import state
 import utils
-from services.metadata import obtener_metadata_completa
+from services.metadata import obtener_metadata_completa, extract_audio_tech_info
 from services.media_analyzer import extract_video_metadata
+from services.video_tagger import extract_tmdb_id_from_path
 
-from services.database import get_db, init_db as init_db
+from services.database import get_db, init_db as init_db, ensure_db_schema
 
 # Mapeo de carpetas a idiomas (basado en la estructura real del usuario)
 LANG_FOLDER_MAP = {
@@ -76,287 +78,521 @@ def get_smart_folder_name(root_path):
     return folder_name
 
 
-def extract_tmdb_id_from_path(file_path):
-    """
-    Extrae TMDB ID de cualquier parte de la ruta
-    Soporta: (tmdb-123), {tmdb-123}, [tmdb=123]
-    """
-    path_str = str(file_path).replace('\\', '/')
-    
-    patterns = [
-        r'\(tmdb[-=_]?(\d+)\)',      # (tmdb-12345)
-        r'\{tmdb[-=_]?(\d+)\}',      # {tmdb-12345}
-        r'\[tmdb[-=_]?(\d+)\]',      # [tmdb=12345]
-        r'(?i)tmdb[-=_](\d+)',       # tmdb-12345
-    ]
-    
-    for pattern in patterns:
-        match = re.search(pattern, path_str)
-        if match:
-            return int(match.group(1))
-    
-    return None
-
-
 def detect_folder_type(file_path):
     """
-    Detecta si es movie o series basado en la estructura de carpetas.
+    Detecta si es movie o series basado en la estructura de carpetas y nombre del episodio.
     Usa límites de palabra para no confundir palabras como 'templo' o 'intemperie' con 'temp'.
     """
     path_str = str(file_path).replace('\\', '/')
-    if re.search(r'(?:^|/)((?:temporadas?|seasons?|temp)\b[\s._-]*\d*|s\d{1,2})(?:/|$)', path_str, re.IGNORECASE):
+    if re.search(r'(?:^|/)((?:temporadas?|seasons?|temp)\b[\s._-]*\d*|s\d{1,2}|ovas?|especiales?|specials?)(?:/|$)', path_str, re.IGNORECASE):
         return 'series'
     if re.search(r'\b(?:temporada|season)\s*\d*\b', path_str, re.IGNORECASE):
+        return 'series'
+    parts = [p for p in path_str.split('/') if p]
+    base_no_ext = os.path.splitext(parts[-1])[0] if parts else ''
+    in_series_category = len(parts) >= 3 and any(cat in parts[1].lower() for cat in ('series', 'anime', 'dorama', 'telenovela', 'caricatura'))
+    if in_series_category and len(parts) >= 4:
+        return 'series'
+    if re.search(r'(?:S\d{1,2}E\d{1,2}|\d{1,2}x\d{1,2}|(?:episodio|episode|cap[ií]tulo|cap\.?|ep\.?)\s*\d+)', base_no_ext, re.IGNORECASE):
+        return 'series'
+    if in_series_category and re.match(r'^(?:\d{1,4}(?:\s*[-–._].*)?|(?:ova|oad|special|especial)\s*\d*)$', base_no_ext, re.IGNORECASE):
         return 'series'
     return 'movie'
 
 
-def escanear_archivos_fisicos():
-    """PASO 1 (DELTA): Lee disco y solo reprocesa archivos nuevos/modificados."""
+def _upsert_media_file(c, path, existing_genres=None, stat=None):
+    """Extrae metadatos de un archivo multimedia en disco y hace upsert en la tabla `media`."""
+    from services.genre_engine import is_junk_genre
+
+    f = os.path.basename(path)
+    root = os.path.dirname(path)
+    rel_path = os.path.relpath(path, config.DOWNLOAD_FOLDER).replace('\\', '/')
+    folder_name = os.path.relpath(root, config.DOWNLOAD_FOLDER).replace('\\', '/')
+    serie_name = "Raíz" if folder_name == '.' else get_smart_folder_name(root)
+    ext = f.rsplit('.', 1)[-1].lower() if '.' in f else ''
+
+    if stat is None:
+        stat = os.stat(path)
+
+    meta = obtener_metadata_completa(path, f)
+
+    # Restaurar el género modificado manualmente si existe y el actual es malo
+    if existing_genres and rel_path in existing_genres:
+        if is_junk_genre(meta.get('genre')):
+            meta['genre'] = existing_genres[rel_path]
+
+    tipo_archivo = 'video' if ext in ['mp4', 'webm', 'mkv'] else 'audio'
+
+    # Extraer TMDB ID de la ruta y detectar tipo
+    tmdb_id = extract_tmdb_id_from_path(rel_path)
+    folder_type = detect_folder_type(rel_path) if tipo_archivo == 'video' else None
+
+    # ═══ Extraer metadata técnica de video (v4.92) ═══
+    video_meta = extract_video_metadata(path) if tipo_archivo == 'video' else None
+
+    # Limpiar título - quitar TMDB ID, dejar solo el nombre limpio
+    raw_title = meta['title'] or f
+    clean_title = re.sub(r'\s*[\(\[\{]?tmdb[-_]?\d+[\)\]\}]?', '', raw_title, flags=re.IGNORECASE).strip()
+    clean_title = re.sub(r'[\s\-_]+$', '', clean_title).strip()
+    final_title = clean_title or f
+
+    # Detect language from folder name
+    lang = detect_language_from_folder(folder_name)
+
+    vm_resolution = None
+    vm_codec = None
+    vm_audio_codec = meta.get('audio_codec')
+    vm_audio_channels = int(meta.get('audio_channels') or 0)
+    vm_audio_tracks = None
+    vm_subtitle_tracks = None
+    vm_bit_rate = int(meta.get('bit_rate') or 0)
+    vm_aspect_ratio = None
+    vm_frame_rate = 0.0
+    vm_file_format = meta.get('file_format')
+    if video_meta:
+        vm_resolution = video_meta.get('video_resolution')
+        vm_codec = video_meta.get('video_codec')
+        vm_audio_codec = video_meta.get('audio_codec')
+        vm_audio_channels = video_meta.get('audio_channels', 0)
+        vm_audio_tracks = video_meta.get('audio_tracks')
+        vm_subtitle_tracks = video_meta.get('subtitle_tracks')
+        vm_bit_rate = video_meta.get('bit_rate', 0)
+        vm_aspect_ratio = video_meta.get('aspect_ratio')
+        vm_frame_rate = video_meta.get('frame_rate', 0.0)
+        vm_file_format = video_meta.get('file_format')
+
+    nfo_data = {}
+    if tipo_archivo == 'video':
+        try:
+            from services.nfo_reader import parse_video_nfo_and_artwork
+            nfo_data = parse_video_nfo_and_artwork(path, config.THUMBNAILS_FOLDER) or {}
+        except Exception as nfo_err:
+            print(f"⚠️ Warning leyendo NFO/arte local para {rel_path}: {nfo_err}")
+    if not tmdb_id and nfo_data.get('tmdb_id'):
+        tmdb_id = nfo_data.get('tmdb_id')
+
+    nfo_rating = nfo_data.get('tmdb_rating') or None
+    adult_ratings = set(getattr(config, 'ADULT_RATINGS', ['18', '18+']) or ['18', '18+'])
+    nfo_is_adult = 1 if (nfo_rating and (nfo_rating in adult_ratings or nfo_rating.upper() in ('18', '18+', 'R18+', 'NC-17'))) else None
+
+    c.execute('''
+    INSERT INTO media (
+        rel_path, filename, folder, full_folder, media_type,
+        title, artist, album, genre, duration_sec, size_bytes, date_added, language,
+        tmdb_id, folder_type,
+        video_resolution, video_codec, audio_codec, audio_channels,
+        audio_tracks, subtitle_tracks, bit_rate, aspect_ratio,
+        frame_rate, file_format,
+        tmdb_title, tmdb_title_original, tmdb_year, tmdb_overview, tmdb_genres,
+        tmdb_rating, tmdb_country, tmdb_director, tmdb_cast, tmdb_collection_name,
+        tmdb_vote_average, tmdb_poster, tmdb_backdrop, tmdb_trailer, is_adult
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 0))
+    ON CONFLICT(rel_path) DO UPDATE SET
+    filename=excluded.filename, folder=excluded.folder,
+    full_folder=excluded.full_folder, media_type=excluded.media_type,
+    title=excluded.title, artist=excluded.artist,
+    album=excluded.album, genre=excluded.genre,
+    duration_sec=COALESCE(NULLIF(excluded.duration_sec, 0), media.duration_sec),
+    size_bytes=excluded.size_bytes,
+    language=excluded.language,
+    tmdb_id=CASE WHEN COALESCE(media.metadata_locked, 0) = 1 THEN media.tmdb_id ELSE COALESCE(NULLIF(excluded.tmdb_id, 0), media.tmdb_id) END,
+    folder_type=excluded.folder_type,
+    video_resolution=COALESCE(excluded.video_resolution, media.video_resolution),
+    video_codec=COALESCE(excluded.video_codec, media.video_codec),
+    audio_codec=COALESCE(excluded.audio_codec, media.audio_codec),
+    audio_channels=COALESCE(NULLIF(excluded.audio_channels, 0), media.audio_channels),
+    audio_tracks=COALESCE(excluded.audio_tracks, media.audio_tracks),
+    subtitle_tracks=COALESCE(excluded.subtitle_tracks, media.subtitle_tracks),
+    bit_rate=COALESCE(NULLIF(excluded.bit_rate, 0), media.bit_rate),
+    aspect_ratio=COALESCE(excluded.aspect_ratio, media.aspect_ratio),
+    frame_rate=COALESCE(NULLIF(excluded.frame_rate, 0.0), media.frame_rate),
+    file_format=COALESCE(excluded.file_format, media.file_format),
+    tmdb_title=CASE WHEN COALESCE(media.metadata_locked, 0) = 1 THEN media.tmdb_title ELSE COALESCE(excluded.tmdb_title, media.tmdb_title) END,
+    tmdb_title_original=CASE WHEN COALESCE(media.metadata_locked, 0) = 1 THEN media.tmdb_title_original ELSE COALESCE(excluded.tmdb_title_original, media.tmdb_title_original) END,
+    tmdb_year=CASE WHEN COALESCE(media.metadata_locked, 0) = 1 THEN media.tmdb_year ELSE COALESCE(excluded.tmdb_year, media.tmdb_year) END,
+    tmdb_overview=CASE WHEN COALESCE(media.metadata_locked, 0) = 1 THEN media.tmdb_overview ELSE COALESCE(excluded.tmdb_overview, media.tmdb_overview) END,
+    tmdb_genres=CASE WHEN COALESCE(media.metadata_locked, 0) = 1 THEN media.tmdb_genres ELSE COALESCE(excluded.tmdb_genres, media.tmdb_genres) END,
+    tmdb_rating=CASE WHEN COALESCE(media.metadata_locked, 0) = 1 THEN media.tmdb_rating ELSE COALESCE(excluded.tmdb_rating, media.tmdb_rating) END,
+    tmdb_country=CASE WHEN COALESCE(media.metadata_locked, 0) = 1 THEN media.tmdb_country ELSE COALESCE(excluded.tmdb_country, media.tmdb_country) END,
+    tmdb_director=CASE WHEN COALESCE(media.metadata_locked, 0) = 1 THEN media.tmdb_director ELSE COALESCE(excluded.tmdb_director, media.tmdb_director) END,
+    tmdb_cast=CASE WHEN COALESCE(media.metadata_locked, 0) = 1 THEN media.tmdb_cast ELSE COALESCE(excluded.tmdb_cast, media.tmdb_cast) END,
+    tmdb_collection_name=CASE WHEN COALESCE(media.metadata_locked, 0) = 1 THEN media.tmdb_collection_name ELSE COALESCE(excluded.tmdb_collection_name, media.tmdb_collection_name) END,
+    tmdb_vote_average=CASE WHEN COALESCE(media.metadata_locked, 0) = 1 THEN media.tmdb_vote_average ELSE COALESCE(NULLIF(excluded.tmdb_vote_average, 0.0), media.tmdb_vote_average) END,
+    tmdb_poster=CASE WHEN COALESCE(media.metadata_locked, 0) = 1 THEN media.tmdb_poster ELSE COALESCE(excluded.tmdb_poster, media.tmdb_poster) END,
+    tmdb_backdrop=CASE WHEN COALESCE(media.metadata_locked, 0) = 1 THEN media.tmdb_backdrop ELSE COALESCE(excluded.tmdb_backdrop, media.tmdb_backdrop) END,
+    tmdb_trailer=CASE WHEN COALESCE(media.metadata_locked, 0) = 1 THEN media.tmdb_trailer ELSE COALESCE(excluded.tmdb_trailer, media.tmdb_trailer) END,
+    is_adult=CASE WHEN COALESCE(media.metadata_locked, 0) = 1 THEN media.is_adult ELSE COALESCE(?, media.is_adult) END
+    ''', (
+        rel_path, f, serie_name, folder_name, tipo_archivo,
+        final_title, meta['artist'], meta['album'], meta['genre'],
+        video_meta.get('duration_sec', 0) if video_meta else meta['duration'],
+        stat.st_size, stat.st_mtime, lang,
+        tmdb_id, folder_type,
+        vm_resolution, vm_codec, vm_audio_codec, vm_audio_channels,
+        vm_audio_tracks, vm_subtitle_tracks, vm_bit_rate, vm_aspect_ratio,
+        vm_frame_rate, vm_file_format,
+        nfo_data.get('tmdb_title'), nfo_data.get('tmdb_title_original'), nfo_data.get('tmdb_year'),
+        nfo_data.get('tmdb_overview'), nfo_data.get('tmdb_genres'), nfo_rating,
+        nfo_data.get('tmdb_country'), nfo_data.get('tmdb_director'), nfo_data.get('tmdb_cast'),
+        nfo_data.get('tmdb_collection_name'), float(nfo_data.get('tmdb_vote_average') or 0.0),
+        nfo_data.get('tmdb_poster'), nfo_data.get('tmdb_backdrop'), nfo_data.get('tmdb_trailer'),
+        nfo_is_adult, nfo_is_adult,
+    ))
+
+
+def index_downloaded_files(abs_paths):
+    """Indexa archivos recién descargados directo en SQLite sin depender de RESCAN_LOCK/RESCAN_STATUS."""
+    if not abs_paths:
+        return 0
+    valid_exts = {'mp3', 'm4a', 'wav', 'mp4', 'webm', 'mkv'}
+    indexed = 0
+    conn = None
+    try:
+        ensure_db_schema(force_check=True)
+        conn = get_db()
+        c = conn.cursor()
+        base_abs = os.path.abspath(config.DOWNLOAD_FOLDER)
+        for abs_path in abs_paths:
+            if not abs_path or not os.path.isfile(abs_path):
+                continue
+            ext = os.path.splitext(abs_path)[1].lower().lstrip('.')
+            if ext not in valid_exts:
+                continue
+            try:
+                if os.path.commonpath([base_abs, os.path.abspath(abs_path)]) != base_abs:
+                    continue
+            except ValueError:
+                continue
+            try:
+                _upsert_media_file(c, abs_path)
+                indexed += 1
+            except Exception as exc:
+                print(f"⚠️ Error indexando descarga {abs_path}: {exc}")
+        if indexed:
+            conn.commit()
+        return indexed
+    except Exception as e:
+        print(f"⚠️ Error en index_downloaded_files: {e}")
+        return indexed
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+def escanear_archivos_fisicos(finalize_status=True):
+    """PASO 1 (DELTA): Lee disco y solo reprocesa archivos nuevos/modificados.
+
+    Con finalize_status=False el estado queda activo ('cleaning') y quien llama debe
+    marcarlo como terminado tras regenerar la biblioteca en memoria.
+    """
     import state
 
+    if not state.RESCAN_LOCK.acquire(blocking=False):
+        print("⚠️ Escaneo físico omitido: ya hay un escaneo en curso")
+        return []
     if state.RESCAN_STATUS.get("active"):
+        state.RESCAN_LOCK.release()
         print(f"⚠️ Escaneo físico omitido: ya hay un proceso activo ({state.RESCAN_STATUS.get('stage')})")
         return []
-    
-    # Inicializar estado de escaneo
-    state.RESCAN_STATUS = {
+
+    # Inicializar estado de escaneo (update in-place para no desincronizar referencias)
+    start_ts = time.time()
+    state.RESCAN_STATUS.clear()
+    state.RESCAN_STATUS.update({
         "active": True,
         "stage": "counting",
         "total": 0,
         "processed": 0,
         "percent": 0,
+        "current_file": "",
         "message": "Contando archivos...",
-        "start_time": time.time()
-    }
-    
+        "start_time": start_ts
+    })
+
     print("📀 Iniciando escaneo físico de disco...")
-    
-    conn = get_db()
-    c = conn.cursor()
-    
-    c.execute("SELECT rel_path, size_bytes, date_added, genre, video_resolution, audio_codec, tmdb_id, folder_type FROM media")
-    existing_rows = {row['rel_path']: row for row in c.fetchall()}
-    existing_genres = {
-        rel_path: row['genre']
-        for rel_path, row in existing_rows.items()
-        if row['genre'] not in [None, '', 'Otros', 'Unknown']
-    }
-    
-    scanned_paths = set()
-    unchanged_count = 0
-    upserted_count = 0
-    
-    # Contar archivos totales primero
-    total_files = 0
-    for root, dirs, files in os.walk(config.DOWNLOAD_FOLDER):
-        if 'thumbnails' in root: 
-            continue
-        for f in files:
-            ext = f.split('.')[-1].lower()
-            if ext in ['mp3', 'm4a', 'wav', 'mp4', 'webm', 'mkv']:
-                total_files += 1
-    
-    state.RESCAN_STATUS["total"] = total_files
-    state.RESCAN_STATUS["stage"] = "scanning"
-    state.RESCAN_STATUS["message"] = f"Escaneando 0/{total_files} archivos..."
-    
-    processed = 0
-    batch_size = 100  # Commit cada 100 archivos
-    batch_count = 0
-    
-    for root, dirs, files in os.walk(config.DOWNLOAD_FOLDER):
-        if 'thumbnails' in root: 
-            continue
-        
-        folder_name = os.path.relpath(root, config.DOWNLOAD_FOLDER)
-        serie_name = "Raíz" if folder_name == '.' else get_smart_folder_name(root)
-        
-        for f in files:
-            ext = f.split('.')[-1].lower()
-            if ext not in ['mp3', 'm4a', 'wav', 'mp4', 'webm', 'mkv']: 
+
+    conn = None
+    completed_ok = False
+    try:
+        # Guardia crítica anti-borrado: nunca escanear/purgar si el disco externo USB/NAS está desmontado o inaccesible
+        if config.is_unmounted_external_root(config.DOWNLOAD_FOLDER) or not os.path.isdir(config.DOWNLOAD_FOLDER):
+            print(f"⚠️ [SAFETY] Escaneo abortado: carpeta multimedia no montada o inaccesible ({config.DOWNLOAD_FOLDER})")
+            return []
+
+        ensure_db_schema(force_check=True)
+        conn = get_db()
+        c = conn.cursor()
+
+        c.execute("SELECT rel_path, size_bytes, date_added, genre, video_resolution, audio_codec, tmdb_id, folder_type, bit_rate, tmdb_title, tmdb_poster, COALESCE(metadata_locked, 0) AS metadata_locked FROM media")
+        existing_rows = {row['rel_path']: row for row in c.fetchall()}
+        from services.genre_engine import is_junk_genre
+        existing_genres = {
+            rel_path: row['genre']
+            for rel_path, row in existing_rows.items()
+            if not is_junk_genre(row['genre'])
+        }
+
+        scanned_paths = set()
+        unchanged_count = 0
+        upserted_count = 0
+        walk_errors = []
+
+        def _on_walk_error(err):
+            walk_errors.append(str(err))
+
+        # Contar archivos totales primero
+        total_files = 0
+        for root, dirs, files in os.walk(config.DOWNLOAD_FOLDER, onerror=_on_walk_error):
+            dirs[:] = [d for d in dirs if d.lower() != 'thumbnails' and not utils.is_ignored_os_entry(d)]
+            if 'thumbnails' in root.lower().split(os.sep):
                 continue
-            
-            processed += 1
-            
-            # Actualizar progreso cada 10 archivos
-            if processed % 10 == 0:
-                percent = int((processed / total_files) * 100) if total_files > 0 else 0
-                state.RESCAN_STATUS["processed"] = processed
-                state.RESCAN_STATUS["percent"] = percent
-                state.RESCAN_STATUS["message"] = f"Escaneando {processed}/{total_files} ({percent}%)"
-            
-            path = os.path.join(root, f)
-            rel_path = os.path.relpath(path, config.DOWNLOAD_FOLDER).replace('\\', '/')
-            scanned_paths.add(rel_path)
-            
-            try:
-                stat = os.stat(path)
-                existing = existing_rows.get(rel_path)
+            for f in files:
+                if utils.is_ignored_os_entry(f):
+                    continue
+                ext = f.split('.')[-1].lower()
+                if ext in ['mp3', 'm4a', 'wav', 'mp4', 'webm', 'mkv']:
+                    total_files += 1
+                    if total_files % 100 == 0:
+                        state.RESCAN_STATUS["total"] = total_files
+                        state.RESCAN_STATUS["message"] = f"Contando archivos... ({total_files} encontrados)"
 
-                # Helper seguro para sqlite3.Row: retorna None si columna no existe
-                def _safe_get(row, key, default=None):
-                    try:
-                        return row[key]
-                    except (KeyError, IndexError):
-                        return default
+        state.RESCAN_STATUS["total"] = total_files
+        state.RESCAN_STATUS["stage"] = "scanning"
+        state.RESCAN_STATUS["message"] = f"Escaneando 0/{total_files} archivos..."
 
-                # Delta skip: si tamaño y mtime no cambiaron, no reprocesar
-                # EXCEPCIÓN: Si es video y le faltan columnas de metadata, re-procesar completo
-                if existing:
-                    same_size = int(_safe_get(existing, 'size_bytes', 0) or 0) == int(stat.st_size)
-                    previous_mtime = float(_safe_get(existing, 'date_added', 0) or 0)
-                    same_mtime = abs(previous_mtime - float(stat.st_mtime)) < 0.0001
-                    if same_size and same_mtime:
-                        ext_lower = ext.lower()
-                        if ext_lower in ['mp4', 'webm', 'mkv']:
-                            # v4.92: Re-escanear si faltan columnas de metadata técnica o tmdb_id en ruta
-                            has_path_tmdb = bool(extract_tmdb_id_from_path(rel_path))
-                            missing_tmdb = has_path_tmdb and not _safe_get(existing, 'tmdb_id')
-                            if not _safe_get(existing, 'video_resolution') or missing_tmdb:
-                                # Necesita metadata nueva → NO hacer skip, caer al procesamiento
-                                pass
+        processed = 0
+        batch_size = 100  # Commit cada 100 archivos
+        batch_count = 0
+        last_progress_ts = 0.0
+
+        for root, dirs, files in os.walk(config.DOWNLOAD_FOLDER, onerror=_on_walk_error):
+            dirs[:] = [d for d in dirs if d.lower() != 'thumbnails' and not utils.is_ignored_os_entry(d)]
+            if 'thumbnails' in root.lower().split(os.sep):
+                continue
+
+            folder_name = os.path.relpath(root, config.DOWNLOAD_FOLDER).replace('\\', '/')
+            serie_name = "Raíz" if folder_name == '.' else get_smart_folder_name(root)
+
+            for f in files:
+                if utils.is_ignored_os_entry(f):
+                    continue
+                ext = f.split('.')[-1].lower()
+                if ext not in ['mp3', 'm4a', 'wav', 'mp4', 'webm', 'mkv']:
+                    continue
+
+                processed += 1
+
+                # Actualizar progreso en primer/último archivo, cada video (ffprobe es más lento) o cada >=0.25s
+                now_ts = time.time()
+                is_video_ext = ext in ['mp4', 'webm', 'mkv']
+                if processed == 1 or processed == total_files or is_video_ext or (now_ts - last_progress_ts) >= 0.25:
+                    percent = int((processed / total_files) * 100) if total_files > 0 else 0
+                    state.RESCAN_STATUS["processed"] = processed
+                    state.RESCAN_STATUS["percent"] = percent
+                    state.RESCAN_STATUS["current_file"] = f
+                    state.RESCAN_STATUS["message"] = f"{processed}/{total_files} ({percent}%) · {f[:45]}"
+                    last_progress_ts = now_ts
+
+                path = os.path.join(root, f)
+                rel_path = os.path.relpath(path, config.DOWNLOAD_FOLDER).replace('\\', '/')
+                scanned_paths.add(rel_path)
+
+                try:
+                    stat = os.stat(path)
+                    existing = existing_rows.get(rel_path)
+
+                    # Helper seguro para sqlite3.Row: retorna None si columna no existe
+                    def _safe_get(row, key, default=None):
+                        try:
+                            return row[key]
+                        except (KeyError, IndexError):
+                            return default
+
+                    # Delta skip: si tamaño y mtime no cambiaron, no reprocesar
+                    # EXCEPCIÓN: Si es video y le faltan columnas de metadata, re-procesar completo
+                    if existing:
+                        same_size = int(_safe_get(existing, 'size_bytes', 0) or 0) == int(stat.st_size)
+                        previous_mtime = float(_safe_get(existing, 'date_added', 0) or 0)
+                        same_mtime = abs(previous_mtime - float(stat.st_mtime)) < 0.0001
+                        if same_size and same_mtime:
+                            ext_lower = ext.lower()
+                            if ext_lower in ['mp4', 'webm', 'mkv']:
+                                # v4.92: Re-escanear si faltan columnas de metadata técnica o tmdb_id en ruta
+                                has_path_tmdb = bool(extract_tmdb_id_from_path(rel_path))
+                                missing_tmdb = has_path_tmdb and not _safe_get(existing, 'tmdb_id')
+                                if not _safe_get(existing, 'video_resolution') or missing_tmdb:
+                                    # Necesita metadata nueva → NO hacer skip, caer al procesamiento
+                                    pass
+                                else:
+                                    # Ya tiene metadata técnica completa → corregir folder_type ligero si cambió la detección (sin re-ejecutar ffprobe)
+                                    expected_ft = detect_folder_type(rel_path)
+                                    if not _safe_get(existing, 'metadata_locked') and (_safe_get(existing, 'folder_type') or '') != expected_ft:
+                                        try:
+                                            c.execute(
+                                                "UPDATE media SET folder_type = ? WHERE rel_path = ? AND COALESCE(metadata_locked, 0) = 0",
+                                                (expected_ft, rel_path),
+                                            )
+                                            batch_count += 1
+                                        except Exception:
+                                            pass
+                                    # Revisar NFO/arte local ligero si falta título/póster y no está bloqueado
+                                    if not _safe_get(existing, 'metadata_locked') and (not _safe_get(existing, 'tmdb_title') or not _safe_get(existing, 'tmdb_poster')):
+                                        try:
+                                            from services.nfo_reader import parse_video_nfo_and_artwork
+                                            nfo_data = parse_video_nfo_and_artwork(path, config.THUMBNAILS_FOLDER) or {}
+                                            if nfo_data:
+                                                nfo_rating = nfo_data.get('tmdb_rating') or None
+                                                adult_ratings = set(getattr(config, 'ADULT_RATINGS', ['18', '18+']) or ['18', '18+'])
+                                                nfo_is_adult = 1 if (nfo_rating and (nfo_rating in adult_ratings or nfo_rating.upper() in ('18', '18+', 'R18+', 'NC-17'))) else None
+                                                c.execute('''
+                                                    UPDATE media SET
+                                                        tmdb_id = COALESCE(NULLIF(?, 0), tmdb_id),
+                                                        tmdb_title = COALESCE(?, tmdb_title),
+                                                        tmdb_title_original = COALESCE(?, tmdb_title_original),
+                                                        tmdb_year = COALESCE(?, tmdb_year),
+                                                        tmdb_overview = COALESCE(?, tmdb_overview),
+                                                        tmdb_genres = COALESCE(?, tmdb_genres),
+                                                        tmdb_rating = COALESCE(?, tmdb_rating),
+                                                        tmdb_country = COALESCE(?, tmdb_country),
+                                                        tmdb_director = COALESCE(?, tmdb_director),
+                                                        tmdb_cast = COALESCE(?, tmdb_cast),
+                                                        tmdb_collection_name = COALESCE(?, tmdb_collection_name),
+                                                        tmdb_vote_average = COALESCE(NULLIF(?, 0.0), tmdb_vote_average),
+                                                        tmdb_poster = COALESCE(?, tmdb_poster),
+                                                        tmdb_backdrop = COALESCE(?, tmdb_backdrop),
+                                                        tmdb_trailer = COALESCE(?, tmdb_trailer),
+                                                        is_adult = COALESCE(?, is_adult)
+                                                    WHERE rel_path = ? AND COALESCE(metadata_locked, 0) = 0
+                                                ''', (
+                                                    nfo_data.get('tmdb_id'),
+                                                    nfo_data.get('tmdb_title'), nfo_data.get('tmdb_title_original'),
+                                                    nfo_data.get('tmdb_year'), nfo_data.get('tmdb_overview'),
+                                                    nfo_data.get('tmdb_genres'), nfo_rating,
+                                                    nfo_data.get('tmdb_country'), nfo_data.get('tmdb_director'),
+                                                    nfo_data.get('tmdb_cast'), nfo_data.get('tmdb_collection_name'),
+                                                    float(nfo_data.get('tmdb_vote_average') or 0.0),
+                                                    nfo_data.get('tmdb_poster'), nfo_data.get('tmdb_backdrop'),
+                                                    nfo_data.get('tmdb_trailer'), nfo_is_adult, rel_path,
+                                                ))
+                                                batch_count += 1
+                                        except Exception:
+                                            pass
+                                    unchanged_count += 1
+                                    continue
                             else:
-                                # Ya tiene metadata completa → saltar
-                                unchanged_count += 1
-                                continue
-                        else:
-                            # No es video → saltar
-                            unchanged_count += 1
-                            continue
-                
-                meta = obtener_metadata_completa(path, f)
-                
-                # Restaurar el género modificado manualmente si existe y el actual es malo
-                if rel_path in existing_genres:
-                    if meta.get('genre') in ['Otros', 'Unknown', '', 'Generos']:
-                        meta['genre'] = existing_genres[rel_path]
-                
-                tipo_archivo = 'video' if ext in ['mp4', 'webm', 'mkv'] else 'audio'
+                                # No es video → saltar solo si ya tiene bitrate guardado
+                                if int(_safe_get(existing, 'bit_rate', 0) or 0) > 0:
+                                    unchanged_count += 1
+                                    continue
 
-                # Extraer TMDB ID de la ruta y detectar tipo
-                tmdb_id = extract_tmdb_id_from_path(rel_path)
-                folder_type = detect_folder_type(rel_path) if tipo_archivo == 'video' else None
+                    _upsert_media_file(c, path, existing_genres=existing_genres, stat=stat)
+                    upserted_count += 1
+                    batch_count += 1
 
-                # ═══ Extraer metadata técnica de video (v4.92) ═══
-                # Solo para videos nuevos o modificados
-                video_meta = None
-                if tipo_archivo == 'video':
-                    video_meta = extract_video_metadata(path)
+                    # Commit en lotes para mejor rendimiento
+                    if batch_count >= batch_size:
+                        conn.commit()
+                        batch_count = 0
 
-                # Limpiar título - quitar TMDB ID, deixar solo o nome limpo
-                raw_title = meta['title'] or f
-                # Primero quitar (tmdb-123) ou [tmdb-123] ou {tmdb-123}
-                clean_title = re.sub(r'\s*[\(\[\{]?tmdb[-_]?\d+[\)\]\}]?', '', raw_title, flags=re.IGNORECASE).strip()
-                # Quitar guiones extra al final
-                clean_title = re.sub(r'[\s\-_]+$', '', clean_title).strip()
-                # Si quedó vacío, usar el nombre del archivo
-                if not clean_title:
-                    clean_title = f
-                final_title = clean_title
-                
-                # Detect language from folder name
-                lang = detect_language_from_folder(folder_name)
+                except Exception as e:
+                    print("Error indexando archivo:", rel_path, e)
 
-                # Preparar valores de metadata de video (v4.92)
-                if video_meta:
-                    vm_resolution = video_meta.get('video_resolution')
-                    vm_codec = video_meta.get('video_codec')
-                    vm_audio_codec = video_meta.get('audio_codec')
-                    vm_audio_channels = video_meta.get('audio_channels', 0)
-                    vm_audio_tracks = video_meta.get('audio_tracks')
-                    vm_subtitle_tracks = video_meta.get('subtitle_tracks')
-                    vm_bit_rate = video_meta.get('bit_rate', 0)
-                    vm_aspect_ratio = video_meta.get('aspect_ratio')
-                    vm_frame_rate = video_meta.get('frame_rate', 0.0)
-                    vm_file_format = video_meta.get('file_format')
-                else:
-                    vm_resolution = None
-                    vm_codec = None
-                    vm_audio_codec = None
-                    vm_audio_channels = 0
-                    vm_audio_tracks = None
-                    vm_subtitle_tracks = None
-                    vm_bit_rate = 0
-                    vm_aspect_ratio = None
-                    vm_frame_rate = 0.0
-                    vm_file_format = None
+        # Commit final de lotes pendientes
+        if batch_count > 0:
+            conn.commit()
 
-                c.execute('''
-                INSERT INTO media (
-                    rel_path, filename, folder, full_folder, media_type,
-                    title, artist, album, genre, duration_sec, size_bytes, date_added, language,
-                    tmdb_id, folder_type,
-                    video_resolution, video_codec, audio_codec, audio_channels,
-                    audio_tracks, subtitle_tracks, bit_rate, aspect_ratio,
-                    frame_rate, file_format
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(rel_path) DO UPDATE SET
-                filename=excluded.filename, folder=excluded.folder,
-                full_folder=excluded.full_folder, media_type=excluded.media_type,
-                title=excluded.title, artist=excluded.artist,
-                album=excluded.album, genre=excluded.genre,
-                duration_sec=excluded.duration_sec, size_bytes=excluded.size_bytes,
-                language=excluded.language,
-                tmdb_id=excluded.tmdb_id, folder_type=excluded.folder_type,
-                video_resolution=excluded.video_resolution, video_codec=excluded.video_codec,
-                audio_codec=excluded.audio_codec, audio_channels=excluded.audio_channels,
-                audio_tracks=excluded.audio_tracks, subtitle_tracks=excluded.subtitle_tracks,
-                bit_rate=excluded.bit_rate, aspect_ratio=excluded.aspect_ratio,
-                frame_rate=excluded.frame_rate, file_format=excluded.file_format
-                ''', (
-                    rel_path, f, serie_name, folder_name, tipo_archivo,
-                    final_title, meta['artist'], meta['album'], meta['genre'],
-                    video_meta.get('duration_sec', 0) if video_meta else meta['duration'],
-                    stat.st_size, stat.st_mtime, lang,
-                    tmdb_id, folder_type,
-                    vm_resolution, vm_codec, vm_audio_codec, vm_audio_channels,
-                    vm_audio_tracks, vm_subtitle_tracks, vm_bit_rate, vm_aspect_ratio,
-                    vm_frame_rate, vm_file_format
-                ))
-                upserted_count += 1
-                batch_count += 1
-                
-                # Commit en lotes para mejor rendimiento
-                if batch_count >= batch_size:
-                    conn.commit()
-                    batch_count = 0
-                    
-            except Exception as e:
-                print("Error indexando archivo:", rel_path, e)
-    
-    # Commit final de lotes pendientes
-    if batch_count > 0:
+        # Eliminar de la base de datos los archivos que ya no existen en disco
+        # PROTECCIÓN ANTI-WIPE: si el disco externo se desconectó, hubo errores de lectura E/S,
+        # o devolvió 0 archivos sobre una DB con >=20 registros, jamás borrar filas existentes.
+        state.RESCAN_STATUS["stage"] = "cleaning"
+        state.RESCAN_STATUS["current_file"] = ""
+        state.RESCAN_STATUS["message"] = "Limpiando archivos inexistentes..."
+
+        deleted_count = 0
+        disk_unhealthy = (
+            bool(walk_errors)
+            or config.is_unmounted_external_root(config.DOWNLOAD_FOLDER)
+            or not os.path.isdir(config.DOWNLOAD_FOLDER)
+            or (len(existing_rows) >= 20 and len(scanned_paths) == 0)
+        )
+        if disk_unhealthy:
+            print(
+                f"⚠️ [SAFETY] Se omitió el borrado de registros ausentes "
+                f"(walk_errors={len(walk_errors)}, scanned={len(scanned_paths)}, db={len(existing_rows)})."
+            )
+        else:
+            for dp in existing_rows.keys():
+                norm_dp = str(dp).replace('\\', '/')
+                if dp not in scanned_paths and norm_dp not in scanned_paths:
+                    c.execute("DELETE FROM media WHERE rel_path = ?", (dp,))
+                    deleted_count += 1
+
         conn.commit()
-    
-    # Eliminar de la base de datos los archivos que ya no existen en disco
-    state.RESCAN_STATUS["stage"] = "cleaning"
-    state.RESCAN_STATUS["message"] = "Limpiando archivos inexistentes..."
-    
-    deleted_count = 0
-    for dp in existing_rows.keys():
-        if dp not in scanned_paths:
-            c.execute("DELETE FROM media WHERE rel_path = ?", (dp,))
-            deleted_count += 1
-    
-    conn.commit()
-    conn.close()
-    
-    # Finalizar estado
-    elapsed = time.time() - state.RESCAN_STATUS["start_time"]
-    state.RESCAN_STATUS["active"] = False
-    state.RESCAN_STATUS["stage"] = "done"
-    state.RESCAN_STATUS["percent"] = 100
-    state.RESCAN_STATUS["message"] = f"Escaneo completado en {elapsed:.1f}s"
-    
-    print(
-        f"✅ Escaneo físico terminado. "
-        f"{len(scanned_paths)} encontrados | "
-        f"{upserted_count} actualizados | "
-        f"{unchanged_count} sin cambios | "
-        f"{deleted_count} eliminados."
-    )
-    return []
+        conn.close()
+        conn = None
+
+        # Finalizar estado
+        elapsed = time.time() - start_ts
+        summary_msg = (
+            f"Completado en {elapsed:.1f}s · {len(scanned_paths)} archivos ({upserted_count} nuevos/actualizados)"
+        )
+        state.RESCAN_STATUS["processed"] = processed
+        state.RESCAN_STATUS["current_file"] = ""
+        state.RESCAN_STATUS["last_summary"] = summary_msg
+        if finalize_status:
+            state.RESCAN_STATUS["active"] = False
+            state.RESCAN_STATUS["stage"] = "done"
+            state.RESCAN_STATUS["percent"] = 100
+            state.RESCAN_STATUS["message"] = summary_msg
+        else:
+            state.RESCAN_STATUS["active"] = True
+            state.RESCAN_STATUS["stage"] = "cleaning"
+            state.RESCAN_STATUS["percent"] = 99
+            state.RESCAN_STATUS["message"] = "Actualizando índice en memoria..."
+        completed_ok = True
+
+        print(
+            f"✅ Escaneo físico terminado. "
+            f"{len(scanned_paths)} encontrados | "
+            f"{upserted_count} actualizados | "
+            f"{unchanged_count} sin cambios | "
+            f"{deleted_count} eliminados."
+        )
+        return []
+    except Exception as e:
+        print(f"❌ Error crítico en escaneo físico: {e}")
+        state.RESCAN_STATUS["active"] = False
+        state.RESCAN_STATUS["stage"] = "error"
+        state.RESCAN_STATUS["current_file"] = ""
+        state.RESCAN_STATUS["message"] = f"Error en escaneo: {e}"
+        return []
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        if not completed_ok and state.RESCAN_STATUS.get("active"):
+            state.RESCAN_STATUS["active"] = False
+            state.RESCAN_STATUS["stage"] = "error"
+            state.RESCAN_STATUS["current_file"] = ""
+        try:
+            state.RESCAN_LOCK.release()
+        except RuntimeError:
+            pass
+
+
+def _safe_num(val, default=0.0):
+    """Convierte valores numéricos opcionales (None, '', etc.) a float de forma segura."""
+    if val is None or val == '':
+        return float(default)
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return float(default)
 
 
 def recalcular_mixes(files):
@@ -370,18 +606,18 @@ def recalcular_mixes(files):
     now_ts = time.time()
 
     # 1. Para Ti Hoy (Recomendaciones basadas en artistas/géneros más escuchados y pistas afines aún poco exploradas)
-    top_played = sorted([f for f in audio_only if f.get('play_count', 0) > 0],
-                        key=lambda x: (x.get('rating', 0), x.get('play_count', 0)), reverse=True)
+    top_played = sorted([f for f in audio_only if _safe_num(f.get('play_count')) > 0],
+                        key=lambda x: (_safe_num(x.get('rating')), _safe_num(x.get('play_count'))), reverse=True)
     if top_played:
-        fav_artists = {f.get('artist', '').strip().lower() for f in top_played[:25]
-                       if f.get('artist') and f.get('artist').strip().lower() not in ('desconocido', 'unknown', '')}
-        fav_genres = {f.get('genre', '').strip().lower() for f in top_played[:25]
-                      if f.get('genre') and f.get('genre').strip().lower() not in ('otros', 'unknown', 'desconocido', '')}
+        fav_artists = {(f.get('artist') or '').strip().lower() for f in top_played[:25]
+                       if (f.get('artist') or '').strip().lower() not in ('desconocido', 'unknown', '')}
+        fav_genres = {(f.get('genre') or '').strip().lower() for f in top_played[:25]
+                      if (f.get('genre') or '').strip().lower() not in ('otros', 'unknown', 'desconocido', '')}
         discover_candidates = [
             f for f in audio_only
-            if f.get('play_count', 0) <= 2 and (
-                (f.get('artist', '').strip().lower() in fav_artists) or
-                (f.get('genre', '').strip().lower() in fav_genres)
+            if _safe_num(f.get('play_count')) <= 2 and (
+                ((f.get('artist') or '').strip().lower() in fav_artists) or
+                ((f.get('genre') or '').strip().lower() in fav_genres)
             )
         ]
         if len(discover_candidates) >= 10:
@@ -413,13 +649,13 @@ def recalcular_mixes(files):
     high_energy_genres = {'rock', 'metal', 'electronic', 'electrónica', 'dance', 'edm', 'hip-hop', 'rap', 'pop', 'punk', 'industrial', 'synthwave'}
     upbeat = [
         f for f in audio_only
-        if (f.get('bpm', 0) >= 118 and f.get('energy', 0) >= 40)
-        or (f.get('energy', 0) >= 60)
-        or (f.get('bpm', 0) == 0 and any(g in (f.get('genre') or '').lower() for g in high_energy_genres))
+        if (_safe_num(f.get('bpm')) >= 118 and _safe_num(f.get('energy')) >= 40)
+        or (_safe_num(f.get('energy')) >= 60)
+        or (_safe_num(f.get('bpm')) == 0 and any(g in (f.get('genre') or '').lower() for g in high_energy_genres))
     ]
     if len(upbeat) >= 10:
-        upbeat_analyzed = [f for f in upbeat if f.get('bpm', 0) > 0]
-        upbeat_fallback = [f for f in upbeat if f.get('bpm', 0) == 0]
+        upbeat_analyzed = [f for f in upbeat if _safe_num(f.get('bpm')) > 0]
+        upbeat_fallback = [f for f in upbeat if _safe_num(f.get('bpm')) == 0]
         random.shuffle(upbeat_analyzed)
         random.shuffle(upbeat_fallback)
         upbeat_sel = (upbeat_analyzed + upbeat_fallback)[:50]
@@ -436,12 +672,12 @@ def recalcular_mixes(files):
     chill_genres = {'ambient', 'chill', 'acoustic', 'jazz', 'classical', 'clásica', 'lo-fi', 'lofi', 'soundtrack', 'ost', 'soul', 'r&b', 'indie', 'folk'}
     chill = [
         f for f in audio_only
-        if (0 < f.get('bpm', 0) <= 108 and 0 < f.get('energy', 0) <= 55)
-        or (f.get('bpm', 0) == 0 and any(g in (f.get('genre') or '').lower() for g in chill_genres))
+        if (0 < _safe_num(f.get('bpm')) <= 108 and 0 < _safe_num(f.get('energy')) <= 55)
+        or (_safe_num(f.get('bpm')) == 0 and any(g in (f.get('genre') or '').lower() for g in chill_genres))
     ]
     if len(chill) >= 10:
-        chill_analyzed = [f for f in chill if f.get('bpm', 0) > 0]
-        chill_fallback = [f for f in chill if f.get('bpm', 0) == 0]
+        chill_analyzed = [f for f in chill if _safe_num(f.get('bpm')) > 0]
+        chill_fallback = [f for f in chill if _safe_num(f.get('bpm')) == 0]
         random.shuffle(chill_analyzed)
         random.shuffle(chill_fallback)
         chill_sel = (chill_analyzed + chill_fallback)[:50]
@@ -458,12 +694,15 @@ def recalcular_mixes(files):
     three_weeks_ago = now_ts - (21 * 86400)
     gems = [
         f for f in audio_only
-        if (f.get('rating', 0) >= 1 or f.get('play_count', 0) >= 2)
-        and (f.get('last_played', 0) < three_weeks_ago)
+        if (_safe_num(f.get('rating')) >= 1 or _safe_num(f.get('play_count')) >= 2)
+        and (_safe_num(f.get('last_played')) < three_weeks_ago)
     ]
     if not gems:
         two_weeks_ago = now_ts - (14 * 86400)
-        gems = [f for f in audio_only if f.get('play_count', 0) >= 1 and f.get('last_played', 0) < two_weeks_ago]
+        gems = [
+            f for f in audio_only
+            if _safe_num(f.get('play_count')) >= 1 and _safe_num(f.get('last_played')) < two_weeks_ago
+        ]
     if gems:
         random.shuffle(gems)
         smart_mixes.append({
@@ -477,10 +716,10 @@ def recalcular_mixes(files):
     
     # 6. Radar de Novedades (últimos 14 días o las 50 más recientes agregadas)
     two_weeks_ago = now_ts - (14 * 86400)
-    new_f = sorted([f for f in audio_only if f.get('date', 0) > two_weeks_ago],
-                   key=lambda x: x.get('date', 0), reverse=True)[:50]
+    new_f = sorted([f for f in audio_only if _safe_num(f.get('date')) > two_weeks_ago],
+                   key=lambda x: _safe_num(x.get('date')), reverse=True)[:50]
     if not new_f:
-        new_f = sorted(audio_only, key=lambda x: x.get('date', 0), reverse=True)[:50]
+        new_f = sorted(audio_only, key=lambda x: _safe_num(x.get('date')), reverse=True)[:50]
     if new_f:
         smart_mixes.append({
             'id': 'smart_new',
@@ -522,21 +761,55 @@ def generar_biblioteca_viva(owner_email='public'):
                tmdb_title, tmdb_year, tmdb_overview, tmdb_genres, tmdb_poster, tmdb_rating, is_adult, is_hidden,
                bpm, energy,
                video_resolution, video_codec, audio_codec, audio_channels, audio_tracks, subtitle_tracks,
+               bit_rate, file_format,
                tmdb_collection_id, tmdb_collection_name, tmdb_collection_poster,
                tmdb_director, tmdb_cast, tmdb_studio, tmdb_keywords, tmdb_vote_average, tmdb_country, tmdb_backdrop,
-               tmdb_title_original, tmdb_title_en, tmdb_alt_titles, tmdb_tagline
+               tmdb_title_original, tmdb_title_en, tmdb_alt_titles, tmdb_tagline,
+               COALESCE(metadata_locked, 0) AS metadata_locked, tmdb_trailer
         FROM media
         ORDER BY folder, title
     ''')
     rows = c.fetchall()
 
+    # Mapa de favoritos por usuario (con respaldo al rating global legacy si no existe override del usuario)
+    fav_map = {}
+    try:
+        target_fav_user = (owner_email or 'public').strip().lower()
+        c.execute(
+            "SELECT media_path, is_favorite FROM user_favorites WHERE LOWER(user_email) = ?",
+            (target_fav_user,),
+        )
+        for fr in c.fetchall():
+            norm_fp = (fr['media_path'] or '').replace('\\', '/')
+            if norm_fp:
+                fav_map[norm_fp] = 1 if int(fr['is_favorite'] or 0) == 1 else 0
+    except Exception:
+        pass
+
+    # Watchlist ("Por ver") por usuario
+    watchlist_keys = set()
+    try:
+        target_wl_user = (owner_email if (owner_email and owner_email != 'public') else 'anonymous').strip().lower()
+        c.execute(
+            "SELECT item_key, media_path FROM user_watchlist WHERE LOWER(user_email) = ?",
+            (target_wl_user,),
+        )
+        for wr in c.fetchall():
+            for raw_k in (wr['item_key'], wr['media_path']):
+                norm_k = str(raw_k or '').replace('\\', '/').strip().rstrip('/')
+                if norm_k:
+                    watchlist_keys.add(norm_k)
+    except Exception:
+        pass
+
     # Progreso de visualización para filtros Sin Ver / En progreso / Vistas
     progress_map = {}
     try:
-        if owner_email and owner_email != 'public':
-            c.execute("SELECT media_id, progress_seconds, duration_seconds, is_finished FROM user_progress WHERE user_email = ?", (owner_email,))
-        else:
-            c.execute("SELECT media_id, progress_seconds, duration_seconds, is_finished FROM user_progress")
+        target_progress_user = owner_email if (owner_email and owner_email != 'public') else 'anonymous'
+        c.execute(
+            "SELECT media_id, progress_seconds, duration_seconds, is_finished, last_watched FROM user_progress WHERE user_email = ?",
+            (target_progress_user,),
+        )
         for pr in c.fetchall():
             progress_map[pr['media_id']] = pr
     except Exception:
@@ -604,6 +877,8 @@ def generar_biblioteca_viva(owner_email='public'):
         # not exposed in the normal library views.
         if row['is_hidden']:
             continue
+        if utils.is_ignored_os_entry(row['filename']) or utils.is_ignored_os_path(row['rel_path']):
+            continue
         # Reconstruir el diccionario que el cliente espera
         is_video = (row['media_type'] == 'video')
         display_title = row['title']
@@ -615,9 +890,11 @@ def generar_biblioteca_viva(owner_email='public'):
             cleaned = re.sub(r"_(\d+)", r"'\1", cleaned)
             cleaned = re.sub(r"\s+", " ", cleaned).strip(" -_")
             display_title = cleaned or base
+        norm_rel_path = (row['rel_path'] or '').replace('\\', '/')
+        rating_val = fav_map[norm_rel_path] if norm_rel_path in fav_map else (row['rating'] or 0)
         f = {
             'id': row['id'],
-            'path': (row['rel_path'] or '').replace('\\', '/'),
+            'path': norm_rel_path,
             'filename': row['filename'],
             'folder': row['folder'],
             'full_folder': (row['full_folder'] or '').replace('\\', '/'),
@@ -626,13 +903,13 @@ def generar_biblioteca_viva(owner_email='public'):
             'artist': row['artist'],
             'album': row['album'],
             'genre': row['tmdb_genres'] if is_video and row['tmdb_genres'] else row['genre'],
-            'duration_sec': row['duration_sec'],
-            'size_bytes': row['size_bytes'],
-            'date': row['date_added'],
-            'rating': row['rating'],
-            'play_count': row['play_count'],
-            'last_played': row['last_played'],
-            'language': row['language'],
+            'duration_sec': row['duration_sec'] or 0,
+            'size_bytes': row['size_bytes'] or 0,
+            'date': row['date_added'] or 0,
+            'rating': rating_val,
+            'play_count': row['play_count'] or 0,
+            'last_played': row['last_played'] or 0,
+            'language': row['language'] or '',
         }
         if is_video:
             f['folder_type'] = row['folder_type']
@@ -643,7 +920,8 @@ def generar_biblioteca_viva(owner_email='public'):
                 'tmdb_collection_id', 'tmdb_collection_name', 'tmdb_collection_poster',
                 'tmdb_director', 'tmdb_cast', 'tmdb_studio', 'tmdb_keywords',
                 'tmdb_vote_average', 'tmdb_country', 'tmdb_backdrop',
-                'tmdb_title_original', 'tmdb_title_en', 'tmdb_alt_titles', 'tmdb_tagline'
+                'tmdb_title_original', 'tmdb_title_en', 'tmdb_alt_titles', 'tmdb_tagline',
+                'metadata_locked', 'tmdb_trailer'
             ):
                 try:
                     val = row[col]
@@ -651,14 +929,29 @@ def generar_biblioteca_viva(owner_email='public'):
                         f[col] = val
                 except (KeyError, IndexError):
                     pass
+            f['metadata_locked'] = bool(f.get('metadata_locked'))
+            norm_clean = norm_rel_path.rstrip('/')
+            norm_parts = [p for p in norm_clean.split('/') if p]
+            in_wl = norm_clean in watchlist_keys
+            if not in_wl and len(norm_parts) >= 3:
+                show_root = '/'.join(norm_parts[:3])
+                in_wl = show_root in watchlist_keys or (show_root + '/') in watchlist_keys
+            f['in_watchlist'] = in_wl
             prog = progress_map.get(row['id'])
             if prog:
                 f['progress_seconds'] = prog['progress_seconds'] or 0
                 f['duration_seconds'] = prog['duration_seconds'] or f.get('duration_sec', 0)
                 f['is_finished'] = bool(prog['is_finished'])
+                f['last_watched'] = float(prog['last_watched'] or 0)
         else:
             f['bpm'] = round(float(row['bpm'] or 0.0), 1)
             f['energy'] = round(float(row['energy'] or 0.0), 1)
+            br = int(row['bit_rate'] or 0)
+            ext_fmt = os.path.splitext(row['filename'] or row['rel_path'] or '')[1].lower().lstrip('.')
+            f['bit_rate'] = br
+            f['bitrate_kbps'] = int(round(br / 1000)) if br > 0 else 0
+            f['audio_codec'] = row['audio_codec'] or ext_fmt or ''
+            f['file_format'] = row['file_format'] or ext_fmt or ''
         duplicate = duplicate_map.get(row['id'])
         if duplicate:
             f['duplicate_kind'] = duplicate['duplicate_kind']
@@ -710,12 +1003,83 @@ def generar_biblioteca_viva(owner_email='public'):
         "total_size": f"{total_size/(1024*1024*1024):.2f} GB"
     }
 
+_AUDIO_BACKFILL_LOCK = threading.Lock()
+
+
+def backfill_audio_bitrates_async():
+    """Rellena en segundo plano bit_rate, codec, canales y formato para audios antiguos sin esos datos."""
+    if not _AUDIO_BACKFILL_LOCK.acquire(blocking=False):
+        return 0
+    updated_total = 0
+    conn = None
+    try:
+        conn = get_db()
+        c = conn.cursor()
+        rows = c.execute(
+            "SELECT id, rel_path FROM media WHERE media_type = 'audio' AND COALESCE(bit_rate, 0) <= 0"
+        ).fetchall()
+        if not rows:
+            return 0
+
+        batch = 0
+        for row in rows:
+            rel_p = (row['rel_path'] or '').replace('\\', '/').lstrip('/')
+            if not rel_p or utils.is_ignored_os_path(rel_p):
+                continue
+            full_path = os.path.join(config.DOWNLOAD_FOLDER, *rel_p.split('/'))
+            if not os.path.isfile(full_path):
+                continue
+            tech = extract_audio_tech_info(full_path)
+            if tech.get('bit_rate', 0) > 0:
+                c.execute(
+                    "UPDATE media SET bit_rate = ?, audio_codec = ?, audio_channels = ?, file_format = ? WHERE id = ?",
+                    (
+                        tech['bit_rate'],
+                        tech['audio_codec'],
+                        tech['audio_channels'],
+                        tech['file_format'],
+                        row['id'],
+                    )
+                )
+                updated_total += 1
+                batch += 1
+                if batch >= 100:
+                    conn.commit()
+                    batch = 0
+
+        if batch > 0:
+            conn.commit()
+
+        if updated_total > 0:
+            state.BIB_CACHE = None
+            try:
+                from routes.api import _clear_library_caches
+                _clear_library_caches()
+            except Exception:
+                pass
+            print(f"🎧 Bitrate actualizado en {updated_total} pista(s) de audio.")
+        return updated_total
+    except Exception as e:
+        print(f"⚠️ Warning en backfill de bitrate de audio: {e}")
+        return updated_total
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        try:
+            _AUDIO_BACKFILL_LOCK.release()
+        except RuntimeError:
+            pass
+
+
 def clean_playlists():
     # Playlists are now cleaned dynamically as part of the SQLite constraints,
     # or not strictly cleaned but normalized. This is effectively done in `init_db` now.
     pass
 
-def init_db():
+def ensure_media_folders():
     for folder in [config.DOWNLOAD_FOLDER, config.THUMBNAILS_FOLDER, config.TEMP_FOLDER]:
         if not os.path.exists(folder):
             os.makedirs(folder)

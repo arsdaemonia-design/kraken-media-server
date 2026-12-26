@@ -5,95 +5,217 @@
  * multimedia para reproducción en modo Offline PWA.
  * ============================================================================
  */
-const VERSION = new URL(self.location.href).searchParams.get('v') || 'v5.0.2.7';
-const CACHE_NAME = `kraken-offline-${VERSION}`;
+const _SW_PARAMS = new URL(self.location.href).searchParams;
+const VERSION = _SW_PARAMS.get('v') || '5.0.2.44.17';
+const OFFLINE_MEDIA_CACHE = 'kraken-offline-media-v1';
 const APP_CACHE = `kraken-app-${VERSION}`;
+const THUMBS_CACHE = 'kraken-thumbs-v2';
+const SW_STATE_URL = '/__kraken_sw_state__';
+const IS_NATIVE_MOBILE_APK = _SW_PARAMS.get('native') === '1'
+  || /KrakenMobile|;\s*wv\)/i.test((self.navigator && self.navigator.userAgent) || '');
 let offlineMode = false;
+let nativeOffline = false;
+let offlineModeLoaded = false;
+
+async function getOfflineMode() {
+  if (offlineModeLoaded) return offlineMode;
+  try {
+    const cache = await caches.open(OFFLINE_MEDIA_CACHE);
+    const res = await cache.match(SW_STATE_URL);
+    if (res) {
+      const data = await res.json();
+      offlineMode = !!data.offlineMode;
+      nativeOffline = !!data.nativeOffline;
+    }
+  } catch (_) {}
+  offlineModeLoaded = true;
+  return offlineMode;
+}
+
+async function persistOfflineMode(enabled, isNative = null) {
+  offlineMode = !!enabled;
+  if (typeof isNative === 'boolean') nativeOffline = isNative;
+  offlineModeLoaded = true;
+  try {
+    const cache = await caches.open(OFFLINE_MEDIA_CACHE);
+    await cache.put(
+      SW_STATE_URL,
+      new Response(JSON.stringify({ offlineMode, nativeOffline }), {
+        headers: { 'Content-Type': 'application/json' }
+      })
+    );
+  } catch (_) {}
+}
+
 const APP_SHELL = [
   '/',
   '/manifest.json',
+  '/static/default_cover.jpg',
   '/assets/kraken.ico',
+  '/assets/kraken.svg',
   '/assets/kraken-192.png',
   '/assets/kraken-512.png',
+  '/assets/kraken-maskable-512.png',
   '/assets/apple-touch-icon.png',
+  '/assets/tailwind.min.js',
+  '/assets/fontawesome.min.css',
   '/assets/qrcode.min.js',
+  '/assets/hls.min.js',
+  '/assets/artplayer.js',
+  '/assets/artplayer-plugin-chromecast.js',
+  '/assets/offline.js',
   '/assets/css/kraken.css',
+  '/assets/css/seasonal.css',
   '/assets/js/head-config.js',
   '/assets/js/tv-lite.js',
   '/assets/js/auth.js',
+  '/assets/js/seasonal.js',
   '/assets/js/hero_series.js',
   '/assets/js/state.js',
+  '/assets/js/video-synapse.js',
   '/assets/js/video-catalog.js',
   '/assets/js/admin-settings.js',
   '/assets/js/playlists-batch.js',
   '/assets/js/tag-editor.js',
   '/assets/js/audio-player.js',
+  '/assets/js/podcasts.js',
   '/assets/js/video-player.js',
+  '/assets/js/dynamic-music.js',
   '/assets/js/library-render.js',
   '/assets/js/downloader-tools.js',
   '/assets/js/radar-remote.js',
   '/assets/js/lyrics-share.js',
   '/assets/js/app-init.js',
-  '/assets/js/console.js'
+  '/assets/js/console.js',
+  '/assets/seasonal/spring_blossom.svg',
+  '/assets/seasonal/summer_sunwave.svg',
+  '/assets/seasonal/autumn_leaf.svg',
+  '/assets/seasonal/halloween_pumpkin.svg',
+  '/assets/seasonal/muertos_cempasuchil.svg',
+  '/assets/seasonal/snowflake_frost.svg',
+  '/assets/seasonal/kraken_winter_hat.svg'
 ];
 
 self.addEventListener('install', event => {
   self.skipWaiting();
   event.waitUntil((async () => {
-    await caches.open(CACHE_NAME);
+    await caches.open(OFFLINE_MEDIA_CACHE);
     const appCache = await caches.open(APP_CACHE);
-    await appCache.addAll(APP_SHELL);
+    await Promise.allSettled(APP_SHELL.map(url => appCache.add(url).catch(() => {})));
   })());
 });
 
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.map(key => {
-      if (key !== CACHE_NAME && key !== APP_CACHE) return caches.delete(key);
-      return Promise.resolve();
+    const mediaCache = await caches.open(OFFLINE_MEDIA_CACHE);
+    await Promise.all(keys.map(async key => {
+      if (key === OFFLINE_MEDIA_CACHE || key === APP_CACHE || key === THUMBS_CACHE) return;
+      // Migrar pistas descargadas de cachés legacy kraken-offline-* antes de borrarlas
+      if (key.startsWith('kraken-offline-')) {
+        try {
+          const oldCache = await caches.open(key);
+          const reqs = await oldCache.keys();
+          for (const req of reqs) {
+            const existing = await mediaCache.match(req.url);
+            if (!existing) {
+              const res = await oldCache.match(req);
+              if (res && res.ok) await mediaCache.put(req.url, res);
+            }
+          }
+        } catch (_) {}
+      }
+      await caches.delete(key);
     }));
     await self.clients.claim();
   })());
 });
 
-async function cacheFirst(request) {
-  const cache = await caches.open(CACHE_NAME);
-  const cached = await cache.match(request);
+async function cacheFirst(request, targetCacheName = OFFLINE_MEDIA_CACHE, fallbackCacheName = null) {
+  const cache = await caches.open(targetCacheName);
+  let cached = await cache.match(request);
+  if (!cached && fallbackCacheName) {
+    const fbCache = await caches.open(fallbackCacheName);
+    cached = await fbCache.match(request);
+  }
   if (cached) return cached;
   const res = await fetch(request);
   if (res.ok) cache.put(request, res.clone());
   return res;
 }
 
-async function cacheOnly(request, cacheName) {
+async function cacheOnly(request, cacheName, fallbackCacheName = null) {
   const cache = await caches.open(cacheName);
-  const cached = await cache.match(request.url);
+  let cached = await cache.match(request.url, { ignoreSearch: true });
+  if (!cached && fallbackCacheName) {
+    const fbCache = await caches.open(fallbackCacheName);
+    cached = await fbCache.match(request.url, { ignoreSearch: true });
+  }
   if (cached) return cached;
   return new Response('', { status: 504, statusText: 'Offline mode' });
 }
 
-async function rangeResponse(request) {
-  const range = request.headers.get('Range');
-  const cache = await caches.open(CACHE_NAME);
-  const cached = await cache.match(request.url);
+async function buildRangeResponse(cached, rangeHeader) {
+  const blob = await cached.blob();
+  const size = blob.size;
+  const raw = String(rangeHeader || '');
+  const suffixMatch = /bytes=-(\d+)/.exec(raw);
+  const stdMatch = /bytes=(\d+)-(\d*)/.exec(raw);
+  if ((!suffixMatch && !stdMatch) || size === 0) {
+    const headers = new Headers(cached.headers);
+    headers.set('Accept-Ranges', 'bytes');
+    headers.set('Content-Length', String(size));
+    return new Response(blob, { status: 200, headers });
+  }
+  let start = 0;
+  let end = size - 1;
+  if (suffixMatch) {
+    const suffixLen = Number(suffixMatch[1]);
+    if (!Number.isFinite(suffixLen) || suffixLen <= 0) {
+      return new Response('', {
+        status: 416,
+        headers: { 'Content-Range': `bytes */${size}`, 'Accept-Ranges': 'bytes' }
+      });
+    }
+    start = Math.max(0, size - suffixLen);
+    end = size - 1;
+  } else {
+    start = Number(stdMatch[1]);
+    end = stdMatch[2] ? Math.min(Number(stdMatch[2]), size - 1) : size - 1;
+  }
+  if (start < 0 || start >= size || start > end) {
+    return new Response('', {
+      status: 416,
+      headers: { 'Content-Range': `bytes */${size}`, 'Accept-Ranges': 'bytes' }
+    });
+  }
+  const chunk = blob.slice(start, end + 1);
+  const headers = new Headers(cached.headers);
+  headers.set('Content-Range', `bytes ${start}-${end}/${size}`);
+  headers.set('Accept-Ranges', 'bytes');
+  headers.set('Content-Length', String(chunk.size));
+  return new Response(chunk, { status: 206, statusText: 'Partial Content', headers });
+}
 
-  if (!cached) {
-    return fetch(request);
+async function serveMediaRequest(request) {
+  if (!(await getOfflineMode())) return fetch(request);
+  if (nativeOffline) return fetch(request);
+
+  const cache = await caches.open(OFFLINE_MEDIA_CACHE);
+  const cached = await cache.match(request.url, { ignoreSearch: true });
+  const range = request.headers.get('Range');
+
+  if (cached) {
+    if (range) return buildRangeResponse(cached, range);
+    return cached;
   }
 
-  if (!range) return cached;
-
-  try {
-    const netRes = await fetch(request);
-    if (netRes && netRes.ok) return netRes;
-  } catch (_) {}
-
-  return cached;
+  return new Response('', { status: 504, statusText: 'Offline mode' });
 }
 
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
 
   // Nunca interceptar /api/status para permitir verificación directa de sesión
   if (url.pathname.startsWith('/api/status')) {
@@ -101,35 +223,110 @@ self.addEventListener('fetch', event => {
   }
 
   if (url.pathname.startsWith('/descargas/')) {
-    if (offlineMode) {
-      event.respondWith(cacheOnly(event.request, CACHE_NAME));
-    } else {
-      event.respondWith(rangeResponse(event.request));
-    }
+    if (IS_NATIVE_MOBILE_APK) return;
+    if (offlineModeLoaded && (!offlineMode || nativeOffline)) return;
+    event.respondWith(serveMediaRequest(event.request));
+    return;
+  }
+
+  if (url.pathname.startsWith('/stream/') || url.pathname.startsWith('/api/hls/') || url.pathname.startsWith('/hls/')) {
+    event.respondWith((async () => {
+      if (await getOfflineMode()) {
+        return new Response('', { status: 504, statusText: 'Offline mode' });
+      }
+      return fetch(event.request);
+    })());
     return;
   }
 
   if (url.pathname.startsWith('/caratula/')) {
-    if (offlineMode) {
-      event.respondWith(cacheOnly(event.request, CACHE_NAME));
-    } else {
-      event.respondWith(cacheFirst(event.request));
-    }
+    if (IS_NATIVE_MOBILE_APK) return;
+    if (offlineModeLoaded && nativeOffline) return;
+    event.respondWith((async () => {
+      if (await getOfflineMode()) {
+        if (nativeOffline) return fetch(event.request);
+        return cacheOnly(event.request, OFFLINE_MEDIA_CACHE, THUMBS_CACHE);
+      }
+      const cache = await caches.open(THUMBS_CACHE);
+      let cached = await cache.match(event.request);
+      if (!cached) {
+        const mediaCache = await caches.open(OFFLINE_MEDIA_CACHE);
+        cached = await mediaCache.match(event.request);
+      }
+      const netFetch = fetch(event.request).then(netRes => {
+        if (netRes && netRes.ok) {
+          cache.put(event.request, netRes.clone()).catch(() => {});
+        }
+        return netRes;
+      }).catch(() => null);
+      if (cached) {
+        event.waitUntil(netFetch);
+        return cached;
+      }
+      return (await netFetch) || new Response('', { status: 404 });
+    })());
+    return;
+  }
+
+  if (url.pathname.startsWith('/assets/webfonts/')) {
+    event.respondWith(cacheFirst(event.request, APP_CACHE));
     return;
   }
 
   if (APP_SHELL.includes(url.pathname)) {
+    if (url.pathname !== '/') {
+      event.respondWith((async () => {
+        const cache = await caches.open(APP_CACHE);
+        const cached = await cache.match(url.pathname, { ignoreSearch: true })
+          || await cache.match(event.request, { ignoreSearch: true });
+        const netFetch = fetch(event.request).then(netRes => {
+          if (netRes && netRes.ok) {
+            cache.put(url.pathname, netRes.clone()).catch(() => {});
+          }
+          return netRes;
+        }).catch(() => null);
+        if (cached) {
+          event.waitUntil(netFetch);
+          return cached;
+        }
+        return (await netFetch) || new Response('', { status: 504, statusText: 'Offline' });
+      })());
+      return;
+    }
+
     event.respondWith((async () => {
       const cache = await caches.open(APP_CACHE);
-      const cached = await cache.match(event.request, { ignoreSearch: true });
-      const fetchPromise = fetch(event.request).then(res => {
-        if (res.ok) cache.put(event.request, res.clone());
-        return res;
-      }).catch(() => null);
-      if (offlineMode && cached) return cached;
-      const netRes = await fetchPromise;
-      if (netRes) return netRes;
-      return cached || fetch(event.request);
+      const cached = await cache.match(url.pathname, { ignoreSearch: true })
+        || await cache.match(event.request, { ignoreSearch: true });
+      if ((await getOfflineMode()) && cached) return cached;
+
+      const netFetchPromise = (async () => {
+        const netRes = await fetch(event.request);
+        if (netRes && netRes.ok) {
+          cache.put(url.pathname, netRes.clone()).catch(() => {});
+        }
+        return netRes;
+      })();
+
+      if (cached) {
+        try {
+          const raceRes = await Promise.race([
+            netFetchPromise,
+            new Promise(resolve => setTimeout(() => resolve(null), 1800))
+          ]);
+          if (raceRes && raceRes.ok) return raceRes;
+          return cached;
+        } catch (_) {
+          return cached;
+        }
+      }
+
+      try {
+        const netRes = await netFetchPromise;
+        return netRes || new Response('', { status: 504, statusText: 'Offline' });
+      } catch (_) {
+        return new Response('', { status: 504, statusText: 'Offline' });
+      }
     })());
     return;
   }
@@ -140,22 +337,45 @@ self.addEventListener('message', event => {
   const port = event.ports && event.ports[0];
 
   if (data.type === 'SET_OFFLINE_MODE') {
-    offlineMode = !!data.enabled;
-    if (port) port.postMessage({ ok: true, offlineMode });
+    event.waitUntil((async () => {
+      const nextNative = (typeof data.nativeOffline === 'boolean') ? data.nativeOffline : null;
+      await persistOfflineMode(!!data.enabled, nextNative);
+      if (port) port.postMessage({ ok: true, offlineMode, nativeOffline });
+    })());
+    return;
   }
 
   if (data.type === 'CACHE_TRACK') {
     event.waitUntil((async () => {
       try {
-        if (offlineMode) {
+        if (await getOfflineMode()) {
           if (port) port.postMessage({ ok: false, error: 'offline-mode' });
           return;
         }
-        const cache = await caches.open(CACHE_NAME);
+        const mediaCache = await caches.open(OFFLINE_MEDIA_CACHE);
+        const thumbsCache = await caches.open(THUMBS_CACHE);
         const urls = data.urls || [];
-        for (const url of urls) {
-          const res = await fetch(url, { cache: 'no-store' });
-          if (res.ok) await cache.put(url, res.clone());
+        if (!urls.length) {
+          if (port) port.postMessage({ ok: false, error: 'no-urls' });
+          return;
+        }
+        // URL principal (audio): obligatoria
+        const audioRes = await fetch(urls[0], { cache: 'no-store' });
+        if (!audioRes || !audioRes.ok) {
+          if (port) port.postMessage({ ok: false, error: `HTTP ${audioRes ? audioRes.status : 0}` });
+          return;
+        }
+        await mediaCache.put(urls[0], audioRes.clone());
+
+        // URLs secundarias (carátula): best-effort
+        for (let i = 1; i < urls.length; i++) {
+          try {
+            const extraRes = await fetch(urls[i], { cache: 'no-store' });
+            if (extraRes && extraRes.ok) {
+              await mediaCache.put(urls[i], extraRes.clone());
+              await thumbsCache.put(urls[i], extraRes.clone());
+            }
+          } catch (_) {}
         }
         if (port) port.postMessage({ ok: true });
       } catch (e) {
@@ -167,10 +387,14 @@ self.addEventListener('message', event => {
   if (data.type === 'REMOVE_TRACK') {
     event.waitUntil((async () => {
       try {
-        const cache = await caches.open(CACHE_NAME);
+        const mediaCache = await caches.open(OFFLINE_MEDIA_CACHE);
+        const thumbsCache = await caches.open(THUMBS_CACHE);
         const urls = data.urls || [];
         for (const url of urls) {
-          await cache.delete(url);
+          if (url) {
+            await mediaCache.delete(url, { ignoreSearch: true });
+            await thumbsCache.delete(url, { ignoreSearch: true });
+          }
         }
         if (port) port.postMessage({ ok: true });
       } catch (e) {

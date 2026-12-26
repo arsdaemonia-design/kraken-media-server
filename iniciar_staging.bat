@@ -1,10 +1,10 @@
 @echo off
 setlocal
-TITLE KRAKEN MEDIA SERVER - BUILD MODULAR EN PRUEBAS (PUERTO 5000)
+TITLE KRAKEN MEDIA SERVER - BUILD MODULAR EN PRUEBAS (PUERTO 5050)
 
 echo =========================================================
 echo   KRAKEN MEDIA SERVER - BUILD MODULAR EN PRUEBAS
-echo   Puerto Local: http://localhost:5000
+echo   Puerto Local: http://localhost:5050
 echo =========================================================
 echo.
 
@@ -19,13 +19,15 @@ if not exist "venv\Scripts\python.exe" (
   exit /b 1
 )
 
-echo Iniciando servidor en puerto 5000...
+echo Iniciando servidor staging en puerto 5050...
 echo Presiona Ctrl+C para detener el servidor de pruebas.
 echo.
 
-set PORT=5000
-set KRAKEN_PORT=5000
+set PORT=5050
+set KRAKEN_PORT=5050
+set KRAKEN_HEADLESS=1
 
-REM Iniciar con Python del venv
-venv\Scripts\python.exe app.py
+REM Iniciar con Python del venv (app_offline con PWA/Offline completo)
+venv\Scripts\python.exe app_offline.py
 pause
+endlocal
