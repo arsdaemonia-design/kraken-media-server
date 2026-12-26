@@ -55,3 +55,6 @@ KrakenTV/local.properties
 *.apk
 *.jks
 *.keystore
+
+# Listas exportadas de la biblioteca: son datos personales
+/export_*.json
