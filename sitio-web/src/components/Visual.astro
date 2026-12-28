@@ -1,0 +1,18 @@
+---
+import { Image } from 'astro:assets';
+import b1 from '../assets/capturas/banner-abisal.webp';
+import b2 from '../assets/capturas/banner-robots.webp';
+import b3 from '../assets/capturas/banner-caracol.webp';
+import b4 from '../assets/capturas/banner-jardin.webp';
+import artista from '../assets/capturas/pc-artista.webp';
+const bs = [[b1, 'Abisal 9000'], [b2, 'Robots de papel'], [b3, 'Caracol eléctrico'], [b4, 'Jardín de estática']];
+---
+<section class="visual" id="visual">
+  <div class="cab"><h2>Se ve como estreno</h2>
+    <p>Cada visita abre con un banner distinto de tu propia biblioteca, con su arte, su ficha y el botón de reproducir.</p></div>
+  <div class="pila">{bs.map(([b, n], i) => <div class="ban" style={`--i:${i}`}><Image src={b} alt={`Banner de la película ${n}`} widths={[900, 1600, 2200]} sizes="(min-width: 900px) 86vw, 150vw" quality={86} /></div>)}</div>
+  <div class="artista">
+    <div><h3>Cada artista tiene su página</h3><p>Foto, biografía, discografía y artistas parecidos. Desde ahí arrancas su radio.</p></div>
+    <div class="recorte"><Image src={artista} alt="Página de artista de Los Tapones, con foto, canciones y biografía" widths={[800, 1600, 2400]} sizes="(min-width: 900px) 62vw, 94vw" quality={86} /></div>
+  </div>
+</section>

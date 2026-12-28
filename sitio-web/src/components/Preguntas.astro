@@ -1,0 +1,14 @@
+---
+const qs = [
+  ['¿Kraken trae música o películas?', 'No. Kraken empieza vacío y muestra solo los archivos que tú pones.'],
+  ['¿Dónde consigo mi música?', 'En tiendas que venden el archivo, no solo el acceso. Descárgalo en MP3, M4A o WAV. El FLAC todavía no aparece en la biblioteca.'],
+  ['¿Qué les hace a mis archivos?', 'Los lee desde tu disco. Solo escribe en ellos si se lo pides, por ejemplo al completar géneros y portadas.'],
+  ['¿Puedo entrar desde fuera de casa?', 'Sí. Con una red privada para ti, o con tu propio dominio para compartirlo con tu familia. En Acceso comparamos las dos.'],
+  ['¿Hay app para iPhone?', 'Se usa desde Safari: abre la dirección de tu servidor y elige Agregar a pantalla de inicio.'],
+  ['¿Puedo bajar películas para verlas sin conexión?', 'Todavía no. Sin conexión solo funciona la música.'],
+];
+---
+<section class="preguntas" id="preguntas">
+  <h2>Antes de que preguntes</h2>
+  <div>{qs.map(([q, a]) => <details><summary>{q}</summary><p>{a}</p></details>)}</div>
+</section>

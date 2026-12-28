@@ -1,0 +1,15 @@
+---
+import { Image } from 'astro:assets';
+import { sitio } from '../sitio.js';
+import logo from '../assets/logo.png';
+---
+<footer class="final">
+  <canvas class="kraken-final" aria-hidden="true"></canvas>
+  <div class="final-centro">
+    <Image src={logo} alt="Logo de Kraken: un tentáculo verde abraza un servidor" width={240} height={240} />
+    <p class="grito">Suelta al<br />Kraken</p>
+    <div class="acciones"><a class="boton" href={sitio.descargas ?? '#instalar'}>Descargar Kraken</a><a class="enlace" href={sitio.repo}>Ver en GitHub</a></div>
+  </div>
+  {sitio.kofi && <div class="apoyo"><div><h2>Apoya a Skaso</h2><p>Si te gusta lo que hago, puedes invitarme un café. Es un apoyo voluntario a mi trabajo como creador: Kraken seguirá siendo gratis y no se paga por música ni películas.</p></div><a class="boton" href={`https://ko-fi.com/${sitio.kofi}`}>Invítame un café en Ko-fi</a></div>}
+  <p class="pie">Kraken Media Server {sitio.version}. Imágenes de referencia; no incluye contenido multimedia. <a href="#aviso">Contenido y derechos</a></p>
+</footer>

@@ -1,0 +1,24 @@
+---
+import { Image } from 'astro:assets';
+import musica from '../assets/capturas/pc-musica.webp';
+import { sitio } from '../sitio.js';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+<section class="viaje" id="inicio">
+  <div class="escena">
+    <canvas class="kraken" aria-hidden="true"></canvas>
+    <img class="kraken-fijo" src={`${base}/kraken-fijo.webp`} alt="" width="1680" height="1050" />
+    <div class="hero">
+      <h1><span>Tu biblioteca,</span> <span class="v">tus reglas.</span></h1>
+      <p class="intro">Kraken es tu propio servidor de música, películas y series. Compra tus archivos, guárdalos en tu disco y disfrútalos en la computadora, el celular, Android TV y Roku.</p>
+      <div class="acciones"><a class="boton" href={sitio.descargas ?? '#instalar'}>Descargar Kraken</a><a class="enlace" href={sitio.repo}>Ver en GitHub</a></div>
+    </div>
+    <p class="nota-hero">Imágenes de referencia. Kraken no incluye ni da acceso a música o películas.</p>
+    <div class="primero" id="musica">
+      <article class="paso">
+        <div class="texto"><h2>Todo tu disco, en orden</h2><p>Kraken lee tus carpetas y arma tu colección por canción, álbum, artista, playlist y género.</p></div>
+        <div class="marco"><Image src={musica} alt="Página de música de Kraken con mixes personales, por género y por artista" widths={[800, 1400, 2200]} sizes="(min-width: 900px) 64vw, 94vw" quality={84} loading="eager" /></div>
+      </article>
+    </div>
+  </div>
+</section>

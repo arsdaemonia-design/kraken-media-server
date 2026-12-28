@@ -1,0 +1,21 @@
+---
+import { Image } from 'astro:assets';
+import video from '../assets/capturas/pc-video.webp';
+import cole from '../assets/capturas/pc-colecciones.webp';
+import repro from '../assets/capturas/pc-reproductor.webp';
+const pasos = [
+  { img: video, alt: 'Portada de video de Kraken con una película destacada', t: 'Ahora, tus películas', p: 'Pósters, sinopsis, reparto y tráilers se buscan solos en TMDB. Kraken recuerda en qué minuto te quedaste y pone el siguiente episodio.' },
+  { img: cole, alt: 'Filas de colecciones: Cine del mundo con banderas y Directores', t: 'Colecciones que se arman solas', p: 'Por país, director, saga y tema, con lo que ya tienes en tu disco. Si no sabes qué ver, gira la Ruleta.' },
+  { img: repro, alt: 'Película a pantalla completa con subtítulos', t: 'Cambia el idioma sin perder el minuto', p: 'Audio, subtítulos y calidad, de Original a 360p. ¿Faltan subtítulos? Búscalos en línea y ajusta la sincronía.' },
+];
+---
+<section class="videos" id="video">
+  <div class="fija">
+    {pasos.map((s, i) => (
+      <article class="paso" data-i={i}>
+        <div class="texto"><h2>{s.t}</h2><p>{s.p}</p></div>
+        <div class="marco"><Image src={s.img} alt={s.alt} widths={[800, 1400, 2200]} sizes="(min-width: 900px) 64vw, 94vw" quality={84} /></div>
+      </article>
+    ))}
+  </div>
+</section>

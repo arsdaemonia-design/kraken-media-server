@@ -1,0 +1,72 @@
+---
+import { Image } from 'astro:assets';
+import player from '../assets/capturas/m-player.webp';
+import t0 from '../assets/capturas/tarjeta0.webp';
+import t1 from '../assets/capturas/tarjeta1.webp';
+import t2 from '../assets/capturas/tarjeta2.webp';
+import importar from '../assets/capturas/importar.webp';
+import pc from '../assets/capturas/pc-player.webp';
+const arte = import.meta.glob('../assets/arte/a-d*.webp', { eager: true, import: 'default' });
+const discos = [['d11', 'Perdón, vecino', 'Punk Rock'], ['d3', 'Azotea', 'Jazz'], ['d5', 'Hojas grandes', 'Indie'], ['d2', 'Sal de ayer', 'Pop'], ['d9', 'Medio giro', 'Funk'],
+  ['d7', 'Prisma', 'Synthwave'], ['d1', 'Kilómetro 41', 'Rock'], ['d6', 'Persianas', 'Dream Pop'], ['d4', 'Señal', 'Electrónica'], ['d8', 'Verano revelado', 'Folk']];
+const versos = ['Mi vecino compró tapones,', 'yo compré otro amplificador.', 'Renuncié por mensaje de voz,', 'me contestó el contestador.', 'Tengo tres acordes y uno está roto,', 'mi banda ensaya en el comedor.', '¡Mamá, ya casi somos famosos!', 'Dice que baje el volumen, por favor.'];
+// Peso de una canción de 3:34 según su calidad: kbps × 214 s ÷ 8
+const pesos = [['Original', 256], ['Normal', 160], ['Ahorro', 96], ['Ahorro extremo', 64]].map(([n, k]) => ({ n, k, mb: (k * 214 / 8000).toFixed(1) }));
+---
+<section class="etiquetas">
+  <div class="cab"><h2>Se etiqueta sola</h2>
+    <p>¿Canciones sin género ni portada? El etiquetado automático las completa y guarda los datos en tus MP3 y M4A. Antes te enseña una vista previa.</p></div>
+  <ul class="discos">
+    {discos.map(([k, n, g]) => <li><div class="tapa"><span class="vacia" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 17.5V5l11-2v12.5M9 17.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm11-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" fill="none" stroke="currentColor" stroke-width="1.6" /></svg></span><Image src={arte[`../assets/arte/a-${k}.webp`]} alt="" widths={[260, 520]} sizes="(min-width: 900px) 17vw, 44vw" quality={82} /></div>
+      <b>{n}</b><span class="gen"><i aria-hidden="true">Sin género</i><em>{g}</em></span></li>)}
+  </ul>
+</section>
+
+<section class="formatos" aria-label="Formatos compatibles">
+  <p class="tira" data-dir="-1"><span>MP3</span> <span>M4A</span> <span>WAV</span></p>
+  <p class="tira hueca" data-dir="1"><span>MP4</span> <span>MKV</span> <span>WEBM</span></p>
+  <p class="pie-formatos">Copia tus archivos y sincroniza. Si una pantalla no puede con un video, Kraken lo convierte mientras lo ves.</p>
+</section>
+
+<section class="letras" id="letras">
+  <div class="karaoke">
+    <div class="telefono"><Image src={player} alt="Reproductor de Kraken en el celular con la letra sincronizada" widths={[400, 700]} sizes="340px" quality={86} /></div>
+    <div class="letra">
+      <h2>Canta aunque el vecino no quiera</h2>
+      <p>La letra sigue la canción verso por verso. Si va tarde, corrige el desfase; si no es la buena, busca otra o pega la tuya.</p>
+      <ol>{versos.map((v) => <li>{v}</li>)}</ol>
+    </div>
+  </div>
+  <div class="historias">
+    <div><h3>¿Te pegó un verso? Hazlo tarjeta</h3>
+      <p>Elige la portada o las líneas que quieras. Kraken toma los colores del disco y te deja una imagen lista para tus historias.</p></div>
+    <div class="abanico">
+      {[t1, t0, t2].map((t, i) => <Image src={t} alt={['Tarjeta con un verso, estilo neón', 'Tarjeta con la portada del disco', 'Tarjeta con un verso, estilo negro'][i]} widths={[320, 640]} sizes="260px" quality={86} class={`t${i}`} />)}
+    </div>
+  </div>
+</section>
+
+<section class="importar">
+  <div class="recorte"><Image src={importar} alt="Importador de playlists: 8 de 10 canciones encontradas en la biblioteca" widths={[700, 1400]} sizes="(min-width: 900px) 56vw, 92vw" quality={86} /></div>
+  <div><h2>Trae tus playlists</h2>
+    <p>Pega el enlace de una lista de Spotify, o un texto con artista y canción. Kraken la compara con tu biblioteca, arma la playlist con lo que ya tienes y te dice qué falta.</p></div>
+</section>
+
+<section class="reproductor" id="reproductor">
+  <div class="cab"><h2>Sabe qué sigue</h2>
+    <p>Un reproductor inteligente que conoce tu biblioteca y no te deja en silencio.</p></div>
+  <div class="recorte grande"><Image src={pc} alt="Reproductor de música a pantalla completa, con el fondo teñido por la portada" widths={[900, 1600, 2400]} sizes="(min-width: 900px) 86vw, 94vw" quality={84} /></div>
+  <dl>
+    <div><dt>Mixes diarios</dt><dd>Para Ti Hoy, Top 50, Chill & Noche, Joyas Olvidadas y más. Cambian a medianoche.</dd></div>
+    <div><dt>Radio Kraken</dt><dd>Parte de una canción o un artista y sigue con lo que se le parece en tu disco.</dd></div>
+    <div><dt>Mezcla suave</dt><dd>Funde el final de una canción con el principio de la siguiente.</dd></div>
+    <div><dt>Siempre a la mano</dt><dd>Se controla desde la pantalla de bloqueo y desde tus otros dispositivos.</dd></div>
+  </dl>
+</section>
+
+<section class="ahorro">
+  <div><h2>Sin señal también suena</h2>
+    <p>Guarda canciones y playlists en el celular y escúchalas con el Modo Offline. Con datos móviles, baja la calidad y gasta una cuarta parte.</p></div>
+  <figure><ul class="barras">{pesos.map((p) => <li><span>{p.n}</span><div><i style={`width:${p.k / 2.56}%`}></i></div><b>{p.mb} MB</b></li>)}</ul>
+    <figcaption>Una canción de 3:34. El original está a 256 kbps; las demás, a 160, 96 y 64.</figcaption></figure>
+</section>

@@ -1,0 +1,14 @@
+---
+// Índice lateral: un tentáculo que crece al bajar, con una ventosa por sección.
+import { brazos } from '../sitio.js';
+const N = 90, H = 560, pt = (t) => [34 + Math.sin(t * 5.2 + .4) * 13 * (.35 + t), H * t], an = (t) => 15 * (1 - t) ** .8 + 1.5;
+const L = [], R = [];
+for (let i = 0; i <= N; i++) { const t = i / N, [x, y] = pt(t), w = an(t); L.push(`${(x - w).toFixed(1)},${y.toFixed(1)}`); R.unshift(`${(x + w).toFixed(1)},${y.toFixed(1)}`); }
+const d = `M${L.join('L')}L${R.join('L')}Z`;
+const v = brazos.map(([id, n], i) => { const t = .05 + i * .104, [x, y] = pt(t); return { id, n, x, y, r: an(t) * .62 + 1.6 }; });
+---
+<nav class="brazo" aria-label="Secciones">
+  <svg viewBox="-4 -6 76 576" aria-hidden="true"><path d={d} class="b-fondo" /><clipPath id="crece"><rect x="-10" y="-10" width="100" height="0" /></clipPath><path d={d} class="b-lleno" clip-path="url(#crece)" />
+    {v.map((s) => <g><circle cx={s.x} cy={s.y} r={s.r} class="vent" data-v={s.id} /><circle cx={s.x} cy={s.y} r={s.r * .42} class="hueco" /></g>)}</svg>
+  {v.map((s) => <a href={`#${s.id}`} data-id={s.id} style={`top:${((s.y + 6) / 576 * 100).toFixed(2)}%;left:${((s.x + 4) / 76 * 100).toFixed(1)}%`}><span>{s.n}</span></a>)}
+</nav>

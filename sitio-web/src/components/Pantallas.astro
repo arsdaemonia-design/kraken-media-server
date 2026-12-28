@@ -1,0 +1,19 @@
+---
+import { sitio } from '../sitio.js';
+const cols = ['Web y escritorio', 'Teléfono Android', 'Android TV', 'Roku'];
+const filas = [
+  ['Películas, series y música', 1, 1, 1, 1], ['Audio, subtítulos y calidad', 1, 1, 1, 1], ['Colecciones', 1, 1, 1, 1], ['Entrar a Salas', 1, 1, 1, 1],
+  ['Crear Salas', 1, 1, 1, 0], ['Compartir con enlace', 1, 1, 1, 0], ['Recibir el control remoto', 1, 1, 1, 'Sí, menos volumen'],
+  ['Música sin conexión', 'Hasta 500 canciones', 1, 0, 0], ['Administrar el servidor', 1, 1, 0, 0],
+];
+---
+<section class="pantallas" id="pantallas">
+  <h2>Qué hace en cada pantalla</h2>
+  <div class="tabla" tabindex="0" role="region" aria-label="Funciones por aplicación">
+    <table>
+      <thead><tr><th scope="col">Función</th>{cols.map((c) => <th scope="col">{c}</th>)}</tr></thead>
+      <tbody>{filas.map(([n, ...v]) => <tr><th scope="row">{n}</th>{v.map((x) => <td class={x ? 'si' : 'no'}>{x === 1 ? <><i aria-hidden="true"></i><span class="sr">Sí</span></> : x === 0 ? 'No' : <><i aria-hidden="true"></i>{x}</>}</td>)}</tr>)}</tbody>
+    </table>
+  </div>
+  <p>Versión {sitio.version}, {sitio.fecha}. En iPhone se usa la web, agregada a la pantalla de inicio.</p>
+</section>

@@ -1,0 +1,49 @@
+---
+import { Image } from 'astro:assets';
+import control from '../assets/capturas/m-control.webp';
+import faro from '../assets/arte/b-faro.webp';
+import abisal from '../assets/arte/b-abisal.webp';
+import sinapsis from '../assets/capturas/sinapsis.webp';
+import fiesta from '../assets/capturas/fiesta.webp';
+import panel from '../assets/capturas/panel.webp';
+const chat = [['Tomás', 'NO BAJES'], ['Abuela Lú', '¿ese es el pulpo?'], ['Marina', 'es un ojo, abuela'], ['Abuela Lú', 'yo ya me hubiera subido']];
+---
+<section class="sobran" id="mas">
+  <h2>Y todavía le sobran brazos</h2>
+
+  <article class="a-control">
+    <div class="demo" data-demo>
+      <figure class="tv"><div class="tv-pantalla"><Image src={faro} alt="Recreación de una TV con una película" widths={[900, 1600]} sizes="(min-width: 900px) 60vw, 94vw" quality={84} />
+        <div class="tv-aviso" aria-hidden="true"><svg viewBox="0 0 24 24" width="44"><path fill="currentColor" d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></div>
+        <p class="tv-sub">La luz no avisa a los barcos.</p><div class="tv-barra"><i></i></div></div></figure>
+      <div class="telefono mando">
+        <Image src={control} alt="Control remoto de Kraken en el celular, conectado a la TV de la sala" widths={[400, 700]} sizes="320px" quality={86} />
+        <span class="estado" role="status" aria-live="polite">Conectado</span>
+        <button class="z menos" type="button" data-a="menos" aria-label="Retroceder 10 segundos"></button>
+        <button class="z pausa" type="button" data-a="pausa" aria-label="Pausar la TV"><svg viewBox="0 0 24 24"><path class="i-pausa" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/><path class="i-play" d="M8 4.5v15l12-7.5z"/></svg></button>
+        <button class="z mas" type="button" data-a="mas" aria-label="Adelantar 10 segundos"></button>
+      </div>
+    </div>
+    <div class="pt"><h3>Tu celular es el control</h3><p>Pausa, saltos, audio y subtítulos de cualquier pantalla. Pruébalo: toca el botón verde.</p></div>
+  </article>
+
+  <article class="a-salas"><div class="peli"><Image src={abisal} alt="Una película en una Sala de Cine, con el chat encima" widths={[700, 1400]} sizes="(min-width: 900px) 52vw, 92vw" quality={84} />
+      <ul class="chat" aria-label="Ejemplo de chat">{chat.map(([n, t]) => <li><b>{n}</b> {t}</li>)}</ul></div>
+    <div class="pt"><h3>Salas de Cine</h3><p>Vean lo mismo en el mismo segundo, con chat. Tus invitados entran con un enlace, sin cuenta.</p></div></article>
+
+  <article class="a-usuarios"><div class="recorte"><Image src={panel} alt="Panel en vivo con lo que reproduce cada persona" widths={[700, 1400]} sizes="(min-width: 900px) 40vw, 92vw" quality={86} /></div>
+    <div class="pt"><h3>Usuarios y panel</h3><p>Cuentas, invitaciones y Modo Niños. Ves quién reproduce qué y cuánto espacio queda.</p></div></article>
+
+  <article class="a-fiesta"><div class="recorte"><Image src={fiesta} alt="Modo Fiesta con un código QR de ejemplo" widths={[600, 1200]} sizes="(min-width: 900px) 40vw, 92vw" quality={86} /></div>
+    <div class="pt"><h3>Modo Fiesta</h3><p>Muestra el QR: tus invitados piden canciones y votan.</p></div></article>
+
+  <article class="a-sinapsis"><div class="recorte"><Image src={sinapsis} alt="Mapa Cerebral de Sinapsis con títulos conectados" widths={[700, 1400]} sizes="(min-width: 900px) 52vw, 92vw" quality={86} /></div>
+    <div class="pt"><h3>Sinapsis</h3><p>Un mapa que salta de un título a otro por lo que tienen en común.</p></div></article>
+
+  <dl class="cortos">
+    <div><dt>Podcasts</dt><dd>Por RSS, y recuerda el minuto de cada episodio.</dd></div>
+    <div><dt>Enlaces temporales</dt><dd>Comparte una canción o un episodio con fecha de caducidad.</dd></div>
+    <div><dt>Duplicados</dt><dd>Kraken señala las canciones repetidas y tú decides.</dd></div>
+    <div><dt>OST Nerd</dt><dd>Un lugar aparte para tus bandas sonoras.</dd></div>
+  </dl>
+</section>

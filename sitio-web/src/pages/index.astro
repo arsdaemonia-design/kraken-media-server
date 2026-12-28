@@ -1,0 +1,42 @@
+---
+import { Image } from 'astro:assets';
+import '@fontsource-variable/anybody/standard.css';
+import '@fontsource-variable/instrument-sans/index.css';
+import '../styles/sitio.css';
+import logo from '../assets/logo.png';
+import { sitio } from '../sitio.js';
+import Viaje from '../components/Viaje.astro'; import Musica from '../components/Musica.astro'; import Video from '../components/Video.astro'; import Visual from '../components/Visual.astro';
+import Mas from '../components/Mas.astro'; import Acceso from '../components/Acceso.astro'; import Pantallas from '../components/Pantallas.astro'; import Instalar from '../components/Instalar.astro'; import Preguntas from '../components/Preguntas.astro'; import Aviso from '../components/Aviso.astro';
+import Final from '../components/Final.astro'; import Brazo from '../components/Brazo.astro';
+const base = import.meta.env.BASE_URL.replace(/\/$/, ''); const desc = 'Tu biblioteca, tus reglas. Compra tu música y tus películas y organízalas en tu propio servidor. Kraken las lleva a la computadora, el celular, Android TV y Roku. No incluye contenido.';
+---
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kraken Media Server: tu biblioteca, tus reglas</title>
+    <meta name="description" content={desc} /><meta name="theme-color" content="#050505" />
+    <link rel="icon" href={`${base}/icono-64.png`} /><link rel="apple-touch-icon" href={`${base}/icono-180.png`} />
+    <meta property="og:type" content="website" /><meta property="og:locale" content="es_MX" /><meta property="og:title" content="Kraken Media Server" /><meta property="og:description" content={desc} />
+    <meta property="og:image" content={new URL(`${base}/compartir.jpg`, Astro.site)} /><meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body data-base={base}>
+    <a class="saltar" href="#contenido">Saltar al contenido</a>
+    <header class="barra"><a href="#inicio" class="marca" aria-label="Kraken, inicio"><Image src={logo} alt="" width={44} height={44} loading="eager" /><b>KRAKEN</b></a>
+      <button class="menu" type="button" aria-expanded="false" aria-controls="nav">Menú</button>
+      <nav id="nav" aria-label="Principal"><a href="#musica">Música</a><a href="#video">Video</a><a href="#acceso">Acceso</a><a href="#pantallas">Pantallas</a><a href="#instalar">Instalar</a><a href="#preguntas">Preguntas</a><a href={sitio.repo}>GitHub</a>{sitio.kofi && <a href={`https://ko-fi.com/${sitio.kofi}`}>Donar</a>}<a class="boton" href={sitio.descargas ?? '#instalar'}>Descargar</a></nav></header>
+    <Brazo />
+    <main id="contenido"><Viaje /><Musica /><Video /><Visual /><Mas /><Acceso /><Pantallas /><Instalar /><Preguntas /><Aviso /></main>
+    <Final />
+    <script>import '../scripts/sitio.js';</script>
+    {sitio.kofi && <><script is:inline src="https://storage.ko-fi.com/cdn/scripts/overlay-widget.js"></script>
+    <script is:inline define:vars={{ kofi: sitio.kofi }}>
+      window.kofiWidgetOverlay?.draw(kofi, {
+        'type': 'floating-chat',
+        'floating-chat.donateButton.text': 'Apóyame',
+        'floating-chat.donateButton.background-color': '#10b981',
+        'floating-chat.donateButton.text-color': '#02120c'
+      });
+    </script></>}
+  </body>
+</html>

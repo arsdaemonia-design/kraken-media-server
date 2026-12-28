@@ -1,0 +1,29 @@
+---
+// Tres formas de usar Kraken. Los dibujos comparten la misma casa; solo cambia hasta dónde llega el cable.
+const casa = 'M14 62 L62 22 L110 62 V122 H14 Z';
+const vias = [
+  { id: 'casa', n: 'Solo en tu casa', d: 'Así empieza Kraken. Funciona en tu red wifi, sin dominio y sin abrir nada. Tus archivos no salen de casa.', p: 'Para la sala, los cuartos y el celular cuando estás ahí.' },
+  { id: 'privada', n: 'Red privada', d: 'Con una app como Tailscale, tu celular entra a Kraken como si siguiera en tu wifi, sin abrir puertos.', p: 'Para ti y pocas personas. Cada equipo necesita la app, y Roku no la tiene.' },
+  { id: 'dominio', n: 'Tu propio dominio', d: 'Tu familia entra por una dirección tuya, como cine.tudominio.com. Necesitas el dominio, un puerto abierto en el router y un proxy con HTTPS, como Caddy.', p: 'Para compartir con más gente. Si tu proveedor no te da IP pública, hace falta un servidor intermedio.' },
+];
+const mandas = [
+  ['Quién entra', 'Cada persona tiene su cuenta. Tú la invitas y tú la quitas.'],
+  ['Qué ve cada quien', 'Modo Niños para los chicos y una bóveda con PIN para lo demás.'],
+  ['Qué compartes', 'Un enlace para una canción o un episodio, con fecha de caducidad.'],
+  ['Dónde vive', 'En tu disco y en tus carpetas. Kraken no sube tus archivos a ninguna nube.'],
+];
+---
+<section class="acceso" id="acceso">
+  <div class="cab"><h2>Tú decides <em>quién entra</em></h2><p>Úsalo solo en casa o llévalo contigo por internet. Kraken es el mismo; cambia hasta dónde lo dejas llegar.</p></div>
+  <ol class="vias">{vias.map((v) => <li>
+    <svg viewBox="0 0 240 130" aria-hidden="true">
+      <path d={casa} class="v-casa" /><rect x="46" y="84" width="32" height="26" rx="4" class="v-serv" /><path d="M52 93h12M52 101h12" class="v-raya" /><circle cx="71" cy="97" r="2.6" class="v-luz" />
+      {v.id === 'casa' && <><path d="M46 97H34V76M78 97H92V80" class="v-cable" /><rect x="24" y="62" width="20" height="13" rx="2" class="v-eq" /><rect x="87" y="60" width="11" height="19" rx="2.5" class="v-eq" /></>}
+      {v.id === 'privada' && <><path d="M78 97H196" class="v-tubo" /><path d="M78 97H196" class="v-cable" /><rect x="196" y="76" width="24" height="42" rx="5" class="v-eq" /></>}
+      {v.id === 'dominio' && <><path d="M78 97H150M150 97C172 97 168 34 194 34M150 97C172 97 172 74 194 74M150 97C172 97 172 112 194 112" class="v-cable" /><circle cx="150" cy="97" r="11" class="v-nodo" /><rect x="194" y="22" width="36" height="24" rx="3" class="v-eq" /><rect x="194" y="58" width="17" height="30" rx="4" class="v-eq" /><rect x="194" y="101" width="34" height="21" rx="3" class="v-eq" /></>}
+    </svg>
+    <h3>{v.n}</h3><div><p>{v.d}</p><p class="quien">{v.p}</p></div>
+  </li>)}</ol>
+  <p class="nube"><strong>¿Y Cloudflare Tunnel?</strong> Sirve para probar, pero no es buena vía para ver películas todos los días. Cloudflare restringe el video y los archivos grandes en su red si no usas sus servicios de pago, y puede limitar tu acceso.</p>
+  <dl>{mandas.map(([t, d]) => <div><dt>{t}</dt><dd>{d}</dd></div>)}</dl>
+</section>

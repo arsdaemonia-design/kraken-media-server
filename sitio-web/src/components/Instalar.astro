@@ -1,0 +1,22 @@
+---
+import { sitio } from '../sitio.js';
+const ops = [
+  { id: 'mac', n: 'Mac', d: 'El servidor, en Macs con Apple Silicon. Al terminar, ábrelo en http://127.0.0.1:7777.', c: [`git clone ${sitio.repo}.git`, 'cd kraken-media-server', 'bash ./instalar_mac.sh', 'bash ./iniciar_mac.command'] },
+  { id: 'win', n: 'Windows', d: 'El servidor, en Windows 10 u 11 de 64 bits. fixer.bat solo se ejecuta la primera vez. Después, ábrelo en http://127.0.0.1:5000.', c: [`git clone ${sitio.repo}.git`, 'cd kraken-media-server', 'fixer.bat', 'launcher.bat'] },
+  { id: 'tel', n: 'Teléfono', d: 'En Android, instala KrakenMobile.apk. En iPhone, abre la dirección de tu servidor en Safari y elige Agregar a pantalla de inicio.', c: [] },
+  { id: 'atv', n: 'Android TV', d: 'Con la depuración activada en la TV. Luego escanea el QR para entrar con tu cuenta.', c: ['adb install -r -d KrakenTV.apk'] },
+  { id: 'roku', n: 'Roku', d: 'Con el modo desarrollador activado y la dirección IP de tu Roku.', c: ['bash KrakenRoku/instalar_roku.sh 192.168.1.50'] },
+];
+---
+<section class="instalar" id="instalar">
+  <div class="ins-cab"><h2>Suéltalo en tu casa</h2>
+    <p>Necesitas una computadora que se quede encendida, el disco donde están tus archivos y 5 GB libres. Instala primero el servidor y luego las pantallas.</p>
+    <a class="boton" href={sitio.descargas ?? sitio.guia}>{sitio.descargas ? 'Descargar la última versión' : 'Leer la guía completa'}</a></div>
+  <div class="pestanas" data-tabs>
+    <div role="tablist" aria-label="Dónde instalar">{ops.map((o, i) => <button role="tab" id={`t-${o.id}`} aria-controls={`p-${o.id}`} aria-selected={i === 0 ? 'true' : 'false'} tabindex={i ? -1 : 0}>{o.n}</button>)}</div>
+    {ops.map((o, i) => <div role="tabpanel" id={`p-${o.id}`} aria-labelledby={`t-${o.id}`} class:list={[{ activo: i === 0 }]}>
+      <h3 class="solo-lista">{o.n}</h3><p>{o.d}</p>
+      {o.c.length > 0 && <div class="codigo"><pre><code>{o.c.join('\n')}</code></pre><button type="button" class="copiar">Copiar</button></div>}
+    </div>)}
+  </div>
+</section>
