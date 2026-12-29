@@ -1,0 +1,368 @@
+name: Releases de Kraken
+
+# - Etiqueta vX.Y.Z: compila todo y publica la versión en Releases.
+# - Cambios de empaquetado en main, o ejecución manual: compila sin publicar.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release.yml'
+      - 'KrakenOffline.spec'
+      - 'kraken_installer.iss'
+      - 'requirements.txt'
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Versión
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        run: |
+          set -e
+          VERSION=$(sed -n 's/^OFFLINE_VERSION = "\(.*\)".*/\1/p' services/offline_template.py)
+          test -n "$VERSION" || { echo "::error::No se pudo leer OFFLINE_VERSION"; exit 1; }
+          if [[ "$GITHUB_REF" == refs/tags/v* && "${GITHUB_REF_NAME#v}" != "$VERSION" ]]; then
+            echo "::error::La etiqueta $GITHUB_REF_NAME no coincide con la versión del código ($VERSION)"; exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+  macos:
+    name: macOS (${{ matrix.arch_label }})
+    needs: version
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            ffmpeg_arch: arm64
+            arch_label: Apple-Silicon
+            cloudflared_arch: darwin-arm64
+            deno_arch: aarch64-apple-darwin
+          - os: macos-15-intel
+            ffmpeg_arch: amd64
+            arch_label: Intel
+            cloudflared_arch: darwin-amd64
+            deno_arch: x86_64-apple-darwin
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      # FFmpeg de Homebrew depende de decenas de dylibs externas: copiar solo el binario NO
+      # funciona en una Mac sin Homebrew. Se usan builds estáticos autocontenidos.
+      - name: Download static FFmpeg/FFprobe & Cloudflared
+        run: |
+          set -e
+          for tool in ffmpeg ffprobe; do
+            curl -fL --retry 3 "https://ffmpeg.martin-riedl.de/redirect/latest/macos/${{ matrix.ffmpeg_arch }}/release/${tool}.zip" -o "${tool}.zip"
+            unzip -o "${tool}.zip"
+            rm -f "${tool}.zip"
+            chmod +x "./${tool}"
+          done
+          curl -fL --retry 3 "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-${{ matrix.cloudflared_arch }}.tgz" -o cloudflared.tgz
+          tar -xzf cloudflared.tgz
+          chmod +x ./cloudflared
+          rm -f cloudflared.tgz
+          curl -fL --retry 3 "https://github.com/denoland/deno/releases/latest/download/deno-${{ matrix.deno_arch }}.zip" -o deno.zip
+          unzip -o deno.zip
+          rm -f deno.zip
+          chmod +x ./deno
+
+      - name: Verify FFmpeg is self-contained and has VideoToolbox
+        run: |
+          set -e
+          ./ffmpeg -version | head -n 1
+          ./ffprobe -version | head -n 1
+          ./deno --version | head -n 1
+          echo "--- Librerías dinámicas no-sistema (debe estar vacío) ---"
+          otool -L ./ffmpeg | tail -n +2 | awk '{print $1}' | grep -v -E '^(/usr/lib/|/System/Library/)' || true
+          if otool -L ./ffmpeg | tail -n +2 | awk '{print $1}' | grep -v -E '^(/usr/lib/|/System/Library/)' | grep -q .; then
+            echo "❌ ffmpeg depende de librerías externas; no es portable"; exit 1
+          fi
+          if otool -L ./deno | tail -n +2 | awk '{print $1}' | grep -v -E '^(/usr/lib/|/System/Library/)' | grep -q .; then
+            echo "❌ deno depende de librerías externas; no es portable"; exit 1
+          fi
+          ./ffmpeg -hide_banner -encoders | grep -q h264_videotoolbox || { echo "❌ Sin h264_videotoolbox"; exit 1; }
+          ./ffmpeg -hide_banner -encoders | grep -q libx264 || echo "⚠️ Sin libx264 (el fallback CPU no estará disponible)"
+
+      - name: Generate macOS .icns from assets/kraken-512.png
+        run: |
+          set -e
+          mkdir -p Kraken.iconset
+          for s in 16 32 64 128 256 512; do
+            sips -z $s $s assets/kraken-512.png --out "Kraken.iconset/tmp_${s}.png" >/dev/null
+          done
+          mv Kraken.iconset/tmp_16.png  Kraken.iconset/icon_16x16.png
+          cp Kraken.iconset/tmp_32.png  Kraken.iconset/icon_16x16@2x.png
+          mv Kraken.iconset/tmp_32.png  Kraken.iconset/icon_32x32.png
+          cp Kraken.iconset/tmp_64.png  Kraken.iconset/icon_32x32@2x.png
+          rm Kraken.iconset/tmp_64.png
+          mv Kraken.iconset/tmp_128.png Kraken.iconset/icon_128x128.png
+          cp Kraken.iconset/tmp_256.png Kraken.iconset/icon_128x128@2x.png
+          mv Kraken.iconset/tmp_256.png Kraken.iconset/icon_256x256.png
+          cp Kraken.iconset/tmp_512.png Kraken.iconset/icon_256x256@2x.png
+          mv Kraken.iconset/tmp_512.png Kraken.iconset/icon_512x512.png
+          cp assets/kraken-512.png Kraken.iconset/icon_512x512@2x.png
+          iconutil -c icns Kraken.iconset -o assets/kraken.icns
+          rm -rf Kraken.iconset
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip wheel setuptools
+          pip install -r requirements.txt
+
+      - name: Syntax check
+        run: |
+          python -m py_compile app.py app_offline.py config.py utils.py routes/api.py routes/hls.py routes/tv_api.py services/auth.py services/database.py services/hls_transcoder.py
+
+      - name: Build Kraken Media Server.app with PyInstaller
+        run: pyinstaller KrakenOffline.spec --noconfirm --clean
+
+      - name: Ad-hoc codesign .app
+        run: |
+          set -e
+          xattr -cr "dist/Kraken Media Server.app"
+          codesign --force --deep --sign - "dist/Kraken Media Server.app"
+          codesign --verify --deep --strict --verbose=2 "dist/Kraken Media Server.app"
+
+      # Arranca el binario EMPAQUETADO (headless) y comprueba que responde: detecta
+      # hiddenimports faltantes, dylibs rotas o rutas de solo-lectura antes de publicar.
+      - name: Smoke test the packaged app
+        run: |
+          set -e
+          APP="dist/Kraken Media Server.app/Contents/MacOS/KrakenOffline"
+          export KRAKEN_HEADLESS=1 PORT=5055 KRAKEN_MEDIA_PATH="$RUNNER_TEMP/kraken-smoke-lib"
+          mkdir -p "$KRAKEN_MEDIA_PATH"
+          "$APP" > smoke.log 2>&1 &
+          APP_PID=$!
+          OK=0
+          for i in $(seq 1 90); do
+            if curl -fs http://127.0.0.1:5055/api/setup/status >/dev/null 2>&1; then OK=1; break; fi
+            if ! kill -0 $APP_PID 2>/dev/null; then break; fi
+            sleep 1
+          done
+          kill $APP_PID 2>/dev/null || true
+          if [ "$OK" != "1" ]; then
+            echo "❌ La app empaquetada no respondió. Log:"; cat smoke.log; exit 1
+          fi
+          echo "✅ App empaquetada responde en /api/setup/status"
+          FF="$(find "dist/Kraken Media Server.app" -name ffmpeg -type f -perm +111 | head -n 1)"
+          test -n "$FF" || { echo "❌ ffmpeg no está dentro del .app"; exit 1; }
+          "$FF" -version | head -n 1
+          DENO_BIN="$(find "dist/Kraken Media Server.app" -name deno -type f -perm +111 | head -n 1)"
+          test -n "$DENO_BIN" || { echo "❌ deno no está dentro del .app"; exit 1; }
+          "$DENO_BIN" --version | head -n 1
+
+      - name: Package .dmg
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -e
+          DMG_NAME="Kraken_Media_Server_macOS_${{ matrix.arch_label }}_v${VERSION}.dmg"
+
+          rm -rf dmg_staging && mkdir -p dmg_staging
+          cp -R "dist/Kraken Media Server.app" dmg_staging/
+          cp instalar_servicio_mac.command dmg_staging/
+          chmod +x dmg_staging/instalar_servicio_mac.command
+          cat > dmg_staging/LEEME.txt <<'EOF'
+          INSTALACION EN macOS
+          Esta compilación tiene firma ad-hoc y no está notarizada por Apple.
+          Descarga también el .sha256 y, con ambos archivos en la misma carpeta, verifica:
+          shasum -a 256 -c NOMBRE_DEL_ARCHIVO.dmg.sha256
+
+          1) Arrastra "Kraken Media Server.app" a Applications.
+          2) Si Gatekeeper la bloquea, en macOS 15+ intenta abrirla y luego usa
+             Ajustes del Sistema > Privacidad y seguridad > "Abrir de todos modos".
+             En versiones anteriores, usa Control-clic > Abrir y confirma.
+             No elimines la cuarentena de una descarga cuyo checksum no verificaste.
+          3) El servicio opcional se inicia al iniciar sesión del usuario y se reinicia
+             si falla; no arranca antes del inicio de sesión.
+             Ejecuta instalar_servicio_mac.command para instalarlo.
+          4) Kraken usa el puerto 7777 por defecto; si está ocupado elegirá otro e indicará
+             cuál en los logs del servicio.
+          EOF
+          sed -i '' 's/^          //' dmg_staging/LEEME.txt
+          ln -s /Applications dmg_staging/Applications
+
+          hdiutil create -volname "Kraken Media Server v${VERSION}" -srcfolder dmg_staging -ov -format UDZO "dist/${DMG_NAME}"
+          hdiutil verify "dist/${DMG_NAME}"
+          (cd dist && shasum -a 256 "${DMG_NAME}" > "${DMG_NAME}.sha256")
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kraken-macos-${{ matrix.arch_label }}
+          path: |
+            dist/*.dmg
+            dist/*.dmg.sha256
+          if-no-files-found: error
+
+  windows:
+    name: Windows
+    needs: version
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Descargar FFmpeg, Deno y Cloudflared
+        run: |
+          set -e
+          curl -fL --retry 3 "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-gpl-8.1.zip" -o ffmpeg.zip
+          unzip -q -j ffmpeg.zip '*/bin/ffmpeg.exe' '*/bin/ffprobe.exe' -d .
+          curl -fL --retry 3 "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip" -o deno.zip
+          unzip -q deno.zip
+          curl -fL --retry 3 "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -o cloudflared-windows-amd64.exe
+          rm -f ffmpeg.zip deno.zip
+          ./ffmpeg.exe -version | head -n 1
+          ./deno.exe --version | head -n 1
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip wheel
+          pip install -r requirements.txt
+
+      - name: Compilar con PyInstaller
+        run: pyinstaller KrakenOffline.spec --noconfirm --clean
+
+      - name: Probar que la app empaquetada responde
+        run: |
+          export KRAKEN_HEADLESS=1 PORT=5055 KRAKEN_MEDIA_PATH="$(cygpath -w "$RUNNER_TEMP")\\kraken-smoke-lib"
+          mkdir -p "$RUNNER_TEMP/kraken-smoke-lib"
+          ./dist/KrakenOffline/KrakenOffline.exe > smoke.log 2>&1 &
+          OK=0
+          for i in $(seq 1 90); do
+            if curl -fs http://127.0.0.1:5055/api/setup/status >/dev/null 2>&1; then OK=1; break; fi
+            sleep 1
+          done
+          taskkill //F //IM KrakenOffline.exe >/dev/null 2>&1 || true
+          if [ "$OK" != "1" ]; then echo "::error::La app empaquetada no respondió"; cat smoke.log; exit 1; fi
+          test -n "$(find dist/KrakenOffline -name ffmpeg.exe)" || { echo "::error::Falta ffmpeg.exe"; exit 1; }
+
+      - name: Crear el instalador
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          $name = "Kraken_Media_Server_Windows_v$env:VERSION"
+          & $iscc "/F$name" kraken_installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $h = (Get-FileHash "dist\$name.exe" -Algorithm SHA256).Hash.ToLower()
+          "$h  $name.exe`n" | Set-Content -NoNewline -Encoding ascii "dist\$name.exe.sha256"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kraken-windows
+          path: |
+            dist/Kraken_Media_Server_Windows_*.exe
+            dist/Kraken_Media_Server_Windows_*.sha256
+          if-no-files-found: error
+
+  android:
+    name: Android
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # Los APK deben llevar siempre la misma firma: si cambia, Android no deja actualizar encima.
+      - name: Preparar la firma
+        id: firma
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            mkdir -p ~/.android
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > ~/.android/debug.keystore
+            echo "lista=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Falta el secreto ANDROID_KEYSTORE_BASE64: se compila, pero no se adjuntan los APK."
+          fi
+
+      - name: Compilar los APK de TV y móvil
+        working-directory: KrakenTV
+        run: |
+          bash ./gradlew --no-daemon assembleTvDebug assembleMobileDebug
+          mkdir -p ../dist
+          cp app/build/outputs/apk/tv/debug/app-tv-debug.apk ../dist/KrakenTV.apk
+          cp app/build/outputs/apk/mobile/debug/app-mobile-debug.apk ../dist/KrakenMobile.apk
+
+      - uses: actions/upload-artifact@v7
+        if: steps.firma.outputs.lista == 'true'
+        with:
+          name: kraken-android
+          path: dist/*.apk
+          if-no-files-found: error
+
+  roku:
+    name: Roku
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Empaquetar el canal
+        run: |
+          mkdir -p dist
+          cd KrakenRoku && zip -q -r ../dist/KrakenRoku.zip manifest source components images fonts -x '*.DS_Store'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kraken-roku
+          path: dist/KrakenRoku.zip
+          if-no-files-found: error
+
+  publicar:
+    name: Publicar en Releases
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [version, macos, windows, android, roku]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Crear la versión
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -e
+          ls -lh dist
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "Kraken Media Server ${GITHUB_REF_NAME}" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" dist/* --clobber
