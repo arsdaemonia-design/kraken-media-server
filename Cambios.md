@@ -10,6 +10,36 @@ Kraken es un servidor multimedia local con modo online/offline. Permite:
 - Acceso via LAN o Cloudflare tunnel
 
 ## Versión Actual
+- **v5.0.2.44.29** (2026-12-29)
+  - Corregir portadas: busca la oficial de una canción, de varias o de toda la biblioteca, enseña antes y después, y se puede deshacer.
+  - Las portadas de Deezer e iTunes solo se aceptan si coinciden el artista y el título, y se guardan a mayor tamaño (hasta 1080 px).
+- **v5.0.2.44.28** (2026-12-29)
+  - Al actualizar, la web y la app usan el código nuevo desde la primera vez; antes la primera apertura podía seguir con el de la versión anterior.
+  - Al controlar otro aparato, la barra verde del reproductor avanza junto con la canción y el volumen ya no queda cortado.
+  - La tarjeta para historia usa la misma portada que el reproductor.
+- **v5.0.2.44.27** (2026-12-29)
+  - Menú de usuario rediseñado: accesos grandes para dispositivos, sin conexión, carpetas y ecualizador, y sin entradas repetidas.
+  - Ecualizador de música con siete bandas y ajustes listos; se guarda en cada dispositivo.
+  - Explorador de carpetas nuevo: portadas, tamaño, orden, y reproducir o mezclar una carpeta completa.
+  - Cabecera de Música y Video más compacta, con todos los filtros en un mismo estilo.
+  - Mixes de video sin portadas repetidas ni duplicar las filas de temas y directores; países al final y diez banderas nuevas.
+  - Fila **Tus playlists** en el inicio de Música, cabecera propia en cada playlist y buscador para añadir canciones.
+  - Selección múltiple nueva: funciona en inicio, artistas, carpetas, playlists, películas y episodios, con botones grandes y sin recargar la vista.
+  - Dentro de una playlist, la barra superior solo deja volver, buscar, ordenar y seleccionar.
+  - Playlists en el celular con portada grande y canciones en lista; la flecha de descarga muestra el avance y queda verde al terminar.
+  - Una playlist vacía ya muestra sus botones para añadir canciones o borrarla.
+  - Al controlar otro aparato, las radios de artista, Radio Kraken y el botón de reproducir de un artista suenan allá, también en las TVs. Los maratones de video mandan la lista completa a la Mac, la web y el teléfono.
+  - El gorro navideño del logo ya no sale cortado.
+  - Inicio de Música sin cajas: todas las filas empiezan en la misma línea y con el mismo título.
+  - Artistas del día, radios y mixes usan la misma tarjeta que las playlists.
+  - Página del artista rediseñada, con reproducir, mezclar, radio y reproducir cada álbum.
+  - Configuración: Servidor y Rutas, Usuarios, Invitaciones y Bóveda +18 se veían apretadas en PC; corregido.
+  - La lista de temporada busca palabras completas y ya no mira el nombre del artista ("Cartel de Santa" no es Navidad).
+  - La app de escritorio conserva sus ajustes y la sesión al cerrarla; antes se registraba como un dispositivo nuevo en cada arranque.
+  - El Radar junta los navegadores apagados repetidos y sin nombre propio.
+  - Menú de canción rediseñado, con cola, playlist, favorita y reproducir a continuación.
+  - La vista previa de los videos muestra 10 segundos sin sonido. El fragmento se crea la primera vez y se guarda, con un máximo de 500 MB para todos.
+  - La ficha de una película ya no deja la biblioteca debajo; al regresar vuelve al mismo punto.
 - **v5.0.2.44.26** (2026-12-26)
   - La consola ya no se llena de avisos "unhandled incoming priority event", que solo indicaban conexiones cerradas.
   - Los enlaces compartidos y los invitados sin cuenta vuelven a recibir canciones y videos que no necesitan conversión.

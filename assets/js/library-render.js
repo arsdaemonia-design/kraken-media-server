@@ -732,75 +732,7 @@ function filterNetflixRows(category) {
             function renderSidebarLists() {
                 const pList = document.getElementById('list-playlists-container');
                 if (pList) {
-                    pList.innerHTML = '';
-                    const favAudioCount = (libData && Array.isArray(libData.files))
-                        ? libData.files.filter(f => f.type === 'audio' && Number(f.rating) === 1).length
-                        : 0;
-                    const isFavActive = currentLibrary === 'favorites:audio';
-                    const favActiveClasses = 'bg-emerald-500/15 border-emerald-500/50 text-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.2)] font-bold';
-                    const favInactiveClasses = 'bg-white/[0.03] border-white/5 text-zinc-300 hover:bg-white/[0.08] hover:text-white hover:border-white/10';
-
-                    pList.innerHTML += `
-                        <div onclick="abrirFavoritosAudio()" class="group flex items-center justify-between px-3 py-2.5 mb-2 rounded-xl cursor-pointer transition-all duration-200 border ${isFavActive ? favActiveClasses : favInactiveClasses}">
-                            <div class="flex-1 flex items-center gap-3 min-w-0">
-                                <div class="w-5 h-5 rounded-full flex items-center justify-center ${isFavActive ? 'bg-emerald-500 text-black' : 'bg-emerald-500/20 text-emerald-400'} transition">
-                                    <i class="fa-solid fa-heart text-[10px]"></i>
-                                </div>
-                                <span class="truncate text-xs tracking-wide">Mis Favoritos</span>
-                            </div>
-                            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-black/40 text-emerald-400 font-bold">${favAudioCount}</span>
-                        </div>
-                    `;
-
-                    const playlists = Object.keys(libData.playlists).sort();
-
-                    playlists.forEach(p => {
-                        const count = libData.playlists[p].length;
-                        const isActive = filters.playlist === p || currentLibrary === `playlist:${p}`;
-
-                        // Estilos Carbono
-                        const activeClasses = 'bg-emerald-500/10 border-emerald-500/50 text-emerald-400 shadow-[0_0_10px_rgba(16,185,129,0.1)]';
-                        const inactiveClasses = 'bg-white/[0.02] border-white/5 text-emerald-400 hover:bg-white/[0.1] hover:text-white hover:border-white/10';
-
-                        pList.innerHTML += `
-            <div class="group flex items-center justify-between px-3 py-2.5 mb-1 rounded-lg cursor-pointer transition-all duration-200 border ${isActive ? activeClasses : inactiveClasses}">
-                
-                <div onclick="abrirPlaylist('${escapeStr(p)}')" class="flex-1 flex items-center gap-3 min-w-0">
-                    <div class="w-4 h-4 rounded-full flex items-center justify-center ${isActive ? 'bg-emerald-500 text-black' : 'bg-white/5 text-emerald-500 group-hover:bg-emerald-500/20 group-hover:text-emerald-400'} transition">
-                        <i class="fa-solid fa-music text-[9px]"></i>
-                    </div>
-                    <span class="truncate text-[11px] font-medium tracking-wide">${escapeHtml(p)}</span>
-                </div>
-                
-                <div class="flex items-center gap-2">
-                    <span class="text-[9px] font-mono opacity-30 group-hover:hidden transition">${count}</span>
-                    
-                    <div class="hidden group-hover:flex items-center gap-1">
-                        <button 
-                            onclick="event.stopPropagation(); sharePlaylist(this.dataset.name)" 
-                            data-name="${escapeHtml(p)}"
-                            class="w-5 h-5 flex items-center justify-center rounded hover:bg-cyan-500/20 text-emerald-500 hover:text-cyan-400 transition" 
-                            title="Compartir">
-                            <i class="fa-solid fa-link text-[9px]"></i>
-                        </button>
-                        <button 
-                            onclick="event.stopPropagation(); renamePlaylist(this.dataset.name)" 
-                            data-name="${escapeHtml(p)}"
-                            class="w-5 h-5 flex items-center justify-center rounded hover:bg-blue-500/20 text-emerald-500 hover:text-blue-400 transition" 
-                            title="Renombrar">
-                            <i class="fa-solid fa-pen text-[9px]"></i>
-                        </button>
-                        <button 
-                            onclick="event.stopPropagation(); deletePlaylist(this.dataset.name)" 
-                            data-name="${escapeHtml(p)}"
-                            class="w-5 h-5 flex items-center justify-center rounded hover:bg-red-500/20 text-emerald-500 hover:text-red-400 transition" 
-                            title="Eliminar">
-                            <i class="fa-solid fa-trash text-[9px]"></i>
-                        </button>
-                    </div>
-                </div>
-            </div>`;
-                    });
+                    pList.innerHTML = window.krkPlaylistSidebarHtml();
                 }
             }
 
@@ -1577,7 +1509,7 @@ function filterNetflixRows(category) {
                     // Usar playerQueue y playTrack (las variables correctas del player)
                     playerQueue = fileObjects;
                     currentTrackIndex = 0;
-                    playTrack(playerQueue[0]);
+                    playMediaItem(playerQueue[0]);
 
                     showToast(`✨ Radio de ${artist}: ${fileObjects.length} canciones`, 'emerald');
                     if (typeof updateQueueUI === 'function') updateQueueUI();
@@ -1608,6 +1540,10 @@ function filterNetflixRows(category) {
                     _renderLibActual();
                 }, delay);
             }
+            /** Una playlist en el celular se lee siempre en lista, aunque la biblioteca esté en cuadrícula. */
+            function _audioAsList() {
+                return viewMode === 'list' || (String(currentLibrary).startsWith('playlist:') && window.matchMedia('(max-width: 767px)').matches);
+            }
             /**
              * `_renderLibActual()`
              * Motor principal de renderizado que construye la interfaz de catálogo para Video (Netflix/Directorios) y Audio (Lista/Grid).
@@ -1628,6 +1564,9 @@ function filterNetflixRows(category) {
                     renderFolderView(currentExplorerPath || '');
                     return;
                 }
+
+                // La cabecera de la playlist ya trae nombre y botones: la barra de arriba deja de repetirlos
+                document.body.classList.toggle('krk-in-playlist', String(currentLibrary).startsWith('playlist:'));
 
                 const normalizedCurrentPath = ((typeof currentPath === 'string' ? currentPath : '') || '').replace(/\\/g, '/');
                 const previousRenderedPath = (window.__krakenLastRenderedPath || '').replace(/\\/g, '/');
@@ -1954,7 +1893,10 @@ function filterNetflixRows(category) {
                 }
 
                 if (!filtered.length && !isVideoMode && !audioExploreActive) {
-                    return container.innerHTML = '<div class="col-span-full flex flex-col items-center justify-center py-20 text-emerald-600 gap-4"><i class="fa-solid fa-ghost text-4xl"></i><p>Nada por aquí...</p></div>';
+                    // Una playlist vacía conserva su cabecera: es donde se añaden canciones o se borra
+                    container.innerHTML = window.krkPlaylistHeaderHtml() + '<div class="col-span-full flex flex-col items-center justify-center py-20 text-emerald-600 gap-4"><i class="fa-solid fa-ghost text-4xl"></i><p>Nada por aquí...</p></div>';
+                    window.krkSyncPlaylistDownload?.();
+                    return;
                 }
 
                 // --- LÓGICA DE VIDEO MEJORADA (RESPETA LISTA/GRID) ---
@@ -1998,10 +1940,7 @@ function filterNetflixRows(category) {
                         const categoryDropdownHtml = `
                         <div class="relative shrink-0" data-category-root>
                             <button onclick="toggleCategoryDropdown(event)" 
-                                class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs md:text-sm font-bold whitespace-nowrap
-                                bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 hover:border-emerald-400
-                                text-emerald-300 hover:text-white shadow-[0_0_10px_rgba(0,0,0,0.45)]
-                                active:scale-95 transition-all duration-200 tv-focusable">
+                                class="krk-chip tv-focusable">
                                 <i class="fa-solid fa-layer-group"></i>
                                 <span>${window.netflixActiveCategory === 'Peliculas' ? 'Películas' : (window.netflixActiveCategory || 'Categorías')}</span>
                                 <i class="fa-solid fa-chevron-down text-xs ml-0.5 transition-transform" data-category-chevron></i>
@@ -2020,10 +1959,7 @@ function filterNetflixRows(category) {
                         const genreDropdownHtml = genresArray.length > 0 ? `
                         <div class="relative shrink-0" data-genre-root>
                             <button onclick="toggleGenreDropdown(event)" 
-                                class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs md:text-sm font-bold whitespace-nowrap
-                                bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-500/40 hover:border-cyan-400
-                                text-cyan-300 hover:text-white shadow-[0_0_10px_rgba(0,0,0,0.45)]
-                                active:scale-95 transition-all duration-200 tv-focusable">
+                                class="krk-chip ${window.netflixGenreFilter ? 'is-on' : ''} tv-focusable">
                                 <i class="fa-solid fa-tags"></i>
                                 <span>${window.netflixGenreFilter || 'Géneros'}</span>
                                 <i class="fa-solid fa-chevron-down text-xs ml-0.5 transition-transform" data-genre-chevron></i>
@@ -2552,7 +2488,7 @@ function filterNetflixRows(category) {
                     if (typeof renderLib === 'function') renderLib();
                 };
 
-                const renderAudioItemsChunk = (items) => items.map(f => (viewMode === 'list' ? createListRow(f) : createCard(f))).join('');
+                const renderAudioItemsChunk = (items) => items.map(f => (_audioAsList() ? createListRow(f) : createCard(f))).join('');
                 const isCleanAudioHome = (
                     currentLibrary === 'audio' &&
                     !audioExploreActive &&
@@ -2613,15 +2549,16 @@ function filterNetflixRows(category) {
 
                 if (isCleanAudioHome && !showFullLibraryGrid) {
                     container.className = "flex flex-col gap-3.5 md:gap-5 pb-6 w-full";
-                    container.innerHTML = heuristicGroupsHtml + heuristicBanner + renderedAudioHtml;
-                } else if (viewMode === 'list') {
+                    container.innerHTML = window.krkPlaylistHeaderHtml() + heuristicGroupsHtml + heuristicBanner + renderedAudioHtml;
+                } else if (_audioAsList()) {
                     container.className = "space-y-1";
-                    container.innerHTML = heuristicGroupsHtml + heuristicBanner + renderedAudioHtml;
+                    container.innerHTML = window.krkPlaylistHeaderHtml() + heuristicGroupsHtml + heuristicBanner + renderedAudioHtml;
                 } else {
                     container.className = `krk-audio-grid grid ${zoomLevels[currentZoomIndex]} gap-4`;
-                    container.innerHTML = heuristicGroupsHtml + heuristicBanner + renderedAudioHtml;
+                    container.innerHTML = window.krkPlaylistHeaderHtml() + heuristicGroupsHtml + heuristicBanner + renderedAudioHtml;
                 }
 
+                window.krkSyncPlaylistDownload?.();
                 if (isCleanAudioHome && typeof window.hydrateAudioHomeAsyncSlots === 'function') {
                     window.hydrateAudioHomeAsyncSlots(getCoverUrl);
                 }
@@ -2667,7 +2604,7 @@ function filterNetflixRows(category) {
                 if (oldBtnWrap) oldBtnWrap.remove();
 
                 if (nextSlice.length > 0) {
-                    const html = (viewMode === 'list')
+                    const html = _audioAsList()
                         ? nextSlice.map(f => createListRow(f)).join('')
                         : nextSlice.map(f => createCard(f)).join('');
                     container.insertAdjacentHTML('beforeend', html);
@@ -2794,8 +2731,50 @@ function filterNetflixRows(category) {
                 }
                 window._krkHoveredCard = null;
                 const el = document.getElementById('krk-global-hover-preview');
-                if (el) el.classList.remove('show');
+                if (el) {
+                    el.classList.remove('show');
+                    el.querySelector('video')?.remove();
+                }
+                _previewClip = null;
             };
+
+            // Fragmento en movimiento de la vista previa: el servidor lo crea la primera vez
+            let _previewClip = null;
+            const _clipUrls = new Map();
+            async function _playPreviewClip(card) {
+                if (navigator.connection?.saveData || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+                const path = String(card.dataset.path || '').replace(/\\/g, '/');
+                const files = libData?.files || [];
+                const file = path && (files.find(f => f.path === path && f.type === 'video')
+                    || files.find(f => f.type === 'video' && String(f.path).startsWith(path.replace(/\/+$/, '') + '/')));
+                if (!file?.id) return;
+                const alive = () => window._krkHoveredCard === card && card.isConnected;
+                try {
+                    for (let i = 0; i < 20 && alive() && !_clipUrls.has(file.id); i++) {
+                        const res = await fetch(`/api/video/clip/${file.id}`);
+                        if (res.status === 200) {
+                            _clipUrls.set(file.id, URL.createObjectURL(await res.blob()));
+                            if (_clipUrls.size > 20) {
+                                const [oldId, oldUrl] = _clipUrls.entries().next().value;
+                                URL.revokeObjectURL(oldUrl);
+                                _clipUrls.delete(oldId);
+                            }
+                        } else if (res.status === 202) {
+                            await new Promise(done => setTimeout(done, 900));
+                        } else {
+                            return;
+                        }
+                    }
+                } catch (_) { return; }
+                if (!alive() || !_clipUrls.has(file.id)) return;
+                const video = document.createElement('video');
+                video.muted = video.loop = video.playsInline = true;
+                video.src = _clipUrls.get(file.id);
+                video.addEventListener('playing', () => video.classList.add('is-on'), { once: true });
+                _previewClip = { card, video };
+                _getGlobalHoverPreviewEl().prepend(video);
+                video.play().catch(() => video.remove());
+            }
 
             function _renderGlobalPreviewContent(card, data) {
                 if (!card || window._krkHoveredCard !== card || !card.isConnected) return;
@@ -2849,6 +2828,10 @@ function filterNetflixRows(category) {
                         ${overview ? `<div class="text-zinc-300 text-[10px] line-clamp-2 mt-0.5 leading-snug">${escapeHtml(overview)}</div>` : `<div class="text-white/70 text-[10px] mt-0.5">Clic para ver más información</div>`}
                     </div>
                 `;
+                if (_previewClip?.card === card) {
+                    el.prepend(_previewClip.video);
+                    _previewClip.video.play().catch(() => { });
+                }
                 el.classList.add('show');
             }
 
@@ -2866,7 +2849,9 @@ function filterNetflixRows(category) {
                 const cacheKey = `${mediaType}_${tmdbId}`;
 
                 window._krkPreviewTimer = setTimeout(() => {
-                    if (window._krkHoveredCard !== card) return;
+                    if (window._krkHoveredCard !== card || document.body.classList.contains('krk-selecting')) return;
+                    // Solo si el ratón se queda: pasar por encima de una fila no debe poner a trabajar al servidor
+                    window._krkPreviewTimer = setTimeout(() => _playPreviewClip(card), 500);
                     if (!tmdbId) {
                         _renderGlobalPreviewContent(card, {});
                         return;
@@ -3076,7 +3061,6 @@ function filterNetflixRows(category) {
                 const previewTmdbId = f.tmdb_id || source.tmdb_id || '';
                 const previewType = (f.folder_type || source.folder_type) === 'series' ? 'tv' : 'movie';
                 const isMovieFolder = f.folder_type === 'movie';
-                const isSel = selectedFiles.has(f.path) ? 'ring-2 ring-emerald-500 bg-emerald-900/20' : 'bg-[#121212]';
                 const progressSeconds = Number(f.progress_seconds || progressSource.progress_seconds || 0);
                 const durationSeconds = Number(f.duration_seconds || progressSource.duration_seconds || 0);
                 const progressPct = isVideoCard && durationSeconds > 0
@@ -3122,26 +3106,6 @@ function filterNetflixRows(category) {
                     : '';
                 const inPlaylistIcon = f.playlists && f.playlists.length > 0 ? `<i class="fa-solid fa-check-circle text-[9px] text-emerald-400 ml-1 opacity-80" title="En playlist"></i>` : '';
 
-                let pName = null;
-                if (typeof currentLibrary !== 'undefined' && currentLibrary.startsWith('playlist:')) {
-                    pName = currentLibrary.split(':')[1];
-                } else if (typeof filters !== 'undefined' && filters.playlist && filters.playlist !== 'all') {
-                    pName = filters.playlist;
-                }
-
-                let removeBtn = '';
-                if (pName) {
-                    // Usamos data-path para pasar la ruta SIN escapar al JS
-                    removeBtn = `<button 
-            onclick="event.stopPropagation(); quitarDeListaRow(this.dataset.playlist, this.dataset.path, event)" 
-            data-playlist="${escapeHtml(pName)}"
-            data-path="${escapeHtml(f.path)}"
-            class="w-7 h-7 bg-black/75 rounded-full flex items-center justify-center text-white hover:scale-110 hover:text-orange-500 transition" 
-            title="Quitar de '${escapeHtml(pName)}'">
-            <i class="fa-solid fa-minus text-[10px]"></i>
-        </button>`;
-                }
-
                 // ============================================================
                 // 🎨 BOTONES LIMPIOS (Fix Comillas + Sin Offline)
                 // ============================================================
@@ -3166,24 +3130,13 @@ function filterNetflixRows(category) {
         <i class="fa-solid fa-layer-group text-[10px]"></i>
     </button>`;
 
-                const radioBtn = `<button 
-        onclick="event.stopPropagation(); crearRadioArtista(this.dataset.artist)" 
-        data-artist="${escapeHtml(f.artist)}"
-        class="w-7 h-7 bg-black/75 rounded-full flex items-center justify-center text-white hover:scale-110 hover:text-cyan-400 transition" 
-        title="Radio del Artista">
-        <i class="fa-solid fa-tower-broadcast text-[10px]"></i>
-    </button>`;
-
-                const videoInfoCta = '';
-
-                const isAdminCard = typeof window.isCurrentUserSuperAdmin === 'function' && window.isCurrentUserSuperAdmin();
-                const editBtn = isAdminCard ? `<button 
-        onclick="event.stopPropagation(); abrirEditorMasivo(this.dataset.path)" 
+                const playlistBtn = `<button 
+        onclick="event.stopPropagation(); openPlaylistModal(this.dataset.path)" 
         data-path="${escapeHtml(f.path)}"
-        class="w-7 h-7 bg-black/75 rounded-full flex items-center justify-center text-white hover:scale-110 hover:text-yellow-400 transition" 
-        title="Editar Info">
-        <i class="fa-solid fa-pen-to-square text-[10px]"></i>
-    </button>` : '';
+        class="w-7 h-7 bg-black/75 rounded-full flex items-center justify-center text-white hover:scale-110 hover:text-emerald-400 transition" 
+        title="Añadir a playlist">
+        <i class="fa-solid fa-plus text-[10px]"></i>
+    </button>`;
 
                 const wlBtnInfo = (isVideoCard && typeof window.getWatchlistKeyForItem === 'function')
                     ? window.getWatchlistKeyForItem(f)
@@ -3202,19 +3155,18 @@ function filterNetflixRows(category) {
                 const menuBtn = `<button 
         onclick="openContextMenu(event, this.dataset.path)" 
         data-path="${escapeHtml(f.path)}"
-        class="w-7 h-7 bg-black/75 rounded-full flex items-center justify-center text-white hover:scale-110 transition hover:text-white pointer-events-auto" 
+        class="krk-card-more w-7 h-7 bg-black/75 rounded-full flex items-center justify-center text-white hover:scale-110 transition hover:text-white pointer-events-auto" 
         title="Más opciones">
         <i class="fa-solid fa-ellipsis-vertical text-[10px]"></i>
     </button>`;
 
                 // 3. AGRUPAR (Z-Index alto)
-                const actionBtns = selectionMode ? '' : `
-    <div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition flex flex-col gap-1 z-[200]">
+                const actionBtns = `
+    <div class="absolute top-2 right-2 krk-card-actions opacity-0 group-hover:opacity-100 transition flex flex-col gap-1 z-[200]">
         ${favBtn}
         ${watchCardBtn}
         ${queueBtn}
-        ${currentLibrary === 'video' ? '' : radioBtn}
-        ${editBtn}
+        ${isVideoCard ? '' : playlistBtn}
         ${menuBtn}
     </div>`;
 
@@ -3254,7 +3206,7 @@ function filterNetflixRows(category) {
     </button>`;
                 const cardBackdrop = source.tmdb_backdrop || f.tmdb_backdrop || '';
                 return `
-    <div class="${isSel} ${isVideoCard ? 'krk-video-card' : ''} p-3 rounded-xl hover:bg-[#1e1e1e] transition duration-300 group cursor-pointer relative shadow-lg border border-white/5 hover:border-white/10"
+    <div class="bg-[#121212] ${isVideoCard ? 'krk-video-card' : ''} p-3 rounded-xl hover:bg-[#1e1e1e] transition duration-300 group cursor-pointer relative shadow-lg border border-white/5 hover:border-white/10"
          data-preview-id="${escapeHtml(previewTmdbId)}"
          data-preview-type="${previewType}"
          data-backdrop="${escapeHtml(cardBackdrop)}"
@@ -3274,8 +3226,8 @@ function filterNetflixRows(category) {
             
             <div class="absolute inset-0 hidden items-center justify-center bg-emerald-800 z-0"><i class="fa-solid ${f.type === 'video' ? 'fa-film' : (f.type === 'folder' ? 'fa-folder' : 'fa-music')} text-4xl text-white/50"></i></div>
             
-            <div class="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition flex flex-col items-center justify-center z-20 gap-2">
-                ${selectionMode ? '<i class="fa-regular fa-square-check text-4xl text-white"></i>' : `${movieInfoHoverBtn}<div onclick="${f.type === 'folder' ? "event.stopPropagation(); openFolderPath(this.closest('[data-path]').dataset.path)" : "event.stopPropagation(); playNow(this.closest('[data-path]').dataset.path)"}" class="w-10 h-10 bg-emerald-500 text-black rounded-full flex items-center justify-center shadow-xl hover:scale-110 transition"><i class="fa-solid ${folderIcon}"></i></div>`}
+            <div class="krk-card-hover absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition flex flex-col items-center justify-center z-20 gap-2">
+                ${movieInfoHoverBtn}<div onclick="${f.type === 'folder' ? "event.stopPropagation(); openFolderPath(this.closest('[data-path]').dataset.path)" : "event.stopPropagation(); playNow(this.closest('[data-path]').dataset.path)"}" class="w-10 h-10 bg-emerald-500 text-black rounded-full flex items-center justify-center shadow-xl hover:scale-110 transition"><i class="fa-solid ${folderIcon}"></i></div>
             </div>
             ${progressPct > 0 ? `<div class="krk-video-card-progress"><span style="width:${progressPct}%"></span></div>` : ''}
         </div>
@@ -3283,7 +3235,6 @@ function filterNetflixRows(category) {
         <h3 class="font-bold text-white truncate text-xs mb-0.5 leading-tight flex items-center gap-1">
             ${escapeHtml(cardTitle.title)} ${inPlaylistIcon}
         </h3>
-        ${videoInfoCta}
         
         <div class="flex justify-between items-center gap-1.5">
     ${artistOrMetaEl}
@@ -3319,19 +3270,12 @@ function filterNetflixRows(category) {
                 const duration = f.duration || '';
                 const isFavorite = f.rating === 1;
                 const favHeart = isFavorite ? `<i class="fa-solid fa-heart text-emerald-400 text-xs ml-2"></i>` : '';
-                const isSelected = selectedFiles.has(f.path);
 
                 return `
     <div class="group flex items-center gap-3 sm:gap-4 py-3 px-1 sm:px-3 rounded-xl hover:bg-white/5 transition cursor-pointer border border-transparent hover:border-white/10"
          data-path="${escapeHtml(f.path)}"
-         onclick="${selectionMode ? 'event.stopPropagation(); selectRow(this.dataset.path)' : 'playNow(this.dataset.path)'}">
+         onclick="playNow(this.dataset.path)">
         
-        ${selectionMode ? `
-        <!-- Checkbox -->
-        <div class="w-8 h-8 flex items-center justify-center cursor-pointer rounded hover:bg-white/10 ${isSelected ? 'text-emerald-400' : 'text-zinc-500'}">
-            <i class="fa-${isSelected ? 'solid' : 'regular'} fa-check-square text-xl"></i>
-        </div>
-        ` : ''}
         
         <!-- Número -->
         <span class="text-zinc-600 font-bold text-base sm:text-lg w-5 sm:w-8 text-center shrink-0 group-hover:text-emerald-400 transition">${index}</span>
@@ -3406,7 +3350,6 @@ function filterNetflixRows(category) {
                 // Para la imagen, también codificamos cada parte de la ruta
                 const coverUrl = getCoverUrl(f);
 
-                const isSel = selectedFiles.has(f.path) ? 'selected border-l-4 border-emerald-500 bg-emerald-900/20' : 'border-l-4 border-transparent';
                 const isFavorite = f.rating === 1;
 
                 // 1. GÉNERO (Tu diseño original)
@@ -3428,7 +3371,7 @@ function filterNetflixRows(category) {
                 // 3. LOGICA PLAYLIST (Botón quitar)
                 let pName = null;
                 if (typeof currentLibrary !== 'undefined' && currentLibrary.startsWith('playlist:')) {
-                    pName = currentLibrary.split(':')[1];
+                    pName = currentLibrary.slice(9);
                 } else if (typeof filters !== 'undefined' && filters.playlist && filters.playlist !== 'all') {
                     pName = filters.playlist;
                 }
@@ -3471,14 +3414,6 @@ function filterNetflixRows(category) {
                     <i class="fa-solid fa-tower-broadcast text-xs"></i>
                 </button>`;
 
-                const isAdminCard = typeof window.isCurrentUserSuperAdmin === 'function' && window.isCurrentUserSuperAdmin();
-                const editBtn = isAdminCard ? `<button 
-        onclick="event.stopPropagation(); abrirEditorMasivo(this.dataset.path)" 
-        data-path="${escapeHtml(f.path)}"
-        class="w-7 h-7 bg-black/75 rounded-full flex items-center justify-center text-white hover:scale-110 hover:text-yellow-400 transition" 
-        title="Editar Info">
-        <i class="fa-solid fa-pen-to-square text-[10px]"></i>
-    </button>` : '';
 
                 const playlistBtn = `
     <button 
@@ -3500,7 +3435,7 @@ function filterNetflixRows(category) {
     </button>`;
 
                 // 4. AGRUPAR BOTONES
-                const actionBtns = selectionMode ? '' : `
+                const actionBtns = `
     <div class="hidden md:flex items-center gap-1 opacity-0 group-hover:opacity-100 transition px-2 shrink-0 mr-auto z-20">
         ${favBtn}
         ${queueBtn}
@@ -3526,7 +3461,7 @@ function filterNetflixRows(category) {
                     : '';
 
                 return `
-    <div class="list-row group ${isSel} flex items-center p-2 hover:bg-white/5 rounded-lg mb-1 transition border-b border-white/5 relative cursor-pointer" 
+    <div class="list-row group flex items-center p-2 hover:bg-white/5 rounded-lg mb-1 transition border-b border-white/5 relative cursor-pointer" 
          data-path="${escapeHtml(f.path)}"
          onclick="playNow(this.dataset.path)">
         
@@ -3542,7 +3477,6 @@ function filterNetflixRows(category) {
             <div class="absolute inset-0 bg-black/40 hidden group-hover:flex items-center justify-center z-20">
                 <i class="fa-solid fa-play text-white text-xs"></i>
             </div>
-            ${selectionMode ? '<div class="absolute inset-0 bg-emerald-500/80 flex items-center justify-center z-30"><i class="fa-solid fa-check text-white"></i></div>' : ''}
         </div>
         
         <div class="krk-list-track-info flex-1 min-w-0 flex flex-col justify-center mr-4">
@@ -3643,6 +3577,7 @@ async function verArtista(artistName) {
             clearTimeout(renderTimeout);
             const viewSeq = window.krkBeginView();
             currentView = 'artist';
+            document.body.classList.add('krk-in-artist');
             window.krkResetSearchInputs();
 
             // 2. Loader
@@ -3698,6 +3633,8 @@ async function verArtista(artistName) {
             if (mainScroll) mainScroll.scrollTop = 0;
         }
 
+        window.krkPlayArtistAlbum = album => krkPlayTracks(currentArtistTracks.filter(f => ((f.album || '').trim() ? f.album : 'Sencillos') === album));
+
         /**
          * `renderArtistPage(container, artist, songs)`
          * Renderiza la cabecera, canciones populares y álbumes agrupados de un artista.
@@ -3709,20 +3646,8 @@ async function verArtista(artistName) {
             const safeSimilar = Array.isArray(artist && artist.similar) ? artist.similar : [];
             const safeSongs = Array.isArray(songs) ? songs : [];
 
-            // 1. Lógica de Imagen / Color
-            const hash = safeName.split("").reduce((a, b) => {
-                a = ((a << 5) - a) + b.charCodeAt(0);
-                return a & a;
-            }, 0);
-            const hue = Math.abs(hash % 360);
-
-            // Si Last.fm manda imagen, la usamos
-            const baseGradient = `radial-gradient(120% 140% at 15% 10%, hsla(${hue}, 85%, 55%, 0.55) 0%, transparent 55%),
-        radial-gradient(120% 140% at 85% 0%, hsla(${(hue + 40) % 360}, 85%, 50%, 0.45) 0%, transparent 60%),
-        linear-gradient(135deg, hsl(${hue}, 45%, 18%) 0%, #09090b 100%)`;
-
             // 2. Limpieza de Biografía (Súper segura)
-            let bioTexto = "Sin biografía disponible.";
+            let bioTexto = "";
             if (artist && artist.bio && artist.bio.length > 5) {
                 // Quitamos HTML
                 const tempDiv = document.createElement("div");
@@ -3734,7 +3659,7 @@ async function verArtista(artistName) {
                     .replace("User-contributed text is available under the Creative Commons By-SA License; additional terms may apply.", "")
                     .replace("Etiquetas ID3 mal asignadas", ""); // Filtro específico que viste antes
 
-                if (textoLimpio.trim()) bioTexto = textoLimpio;
+                bioTexto = textoLimpio.trim();
             }
 
             // 3. HTML (Diseño Final)
@@ -3747,141 +3672,56 @@ async function verArtista(artistName) {
             const albumNames = Object.keys(albums).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
             currentArtistTracks = albumNames.flatMap(album => albums[album]);
 
-            // Imagen del artista
-            const artistImg = (artist && artist.image && artist.image.length > 0) ? artist.image : '';
-            const avatarHtml = artistImg
-                ? `<img src="${artistImg}" class="w-full h-full object-cover" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');">
-       <div class="hidden absolute inset-0 flex items-center justify-center bg-gradient-to-br from-purple-900 to-zinc-900"><i class="fa-solid fa-user text-5xl text-white/30"></i></div>`
-                : `<div class="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-purple-900 to-zinc-900"><i class="fa-solid fa-user text-5xl text-white/30"></i></div>`;
+            const img = (artist && artist.image) ? escapeHtml(artist.image) : '';
+            const name = escapeHtml(safeName);
+            const songs_ = n => n === 1 ? '1 canción' : `${n} canciones`;
+            const followers = Number(artist && artist.followers) || 0;
+            const facts = [songs_(safeSongs.length), albumNames.length === 1 ? '1 álbum' : `${albumNames.length} álbumes`,
+                followers ? `${followers >= 1e6 ? (followers / 1e6).toFixed(1) + ' M' : followers >= 1e3 ? Math.round(followers / 1e3) + ' mil' : followers} seguidores en Spotify` : ''].filter(Boolean);
 
-            let html = `
-<div class="animate-fade-in pb-32">
-    <div class="mb-4 flex items-center gap-3">
-        <button onclick="currentView='library'; renderLib()" class="w-10 h-10 rounded-full bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center transition group border border-white/5">
-            <i class="fa-solid fa-arrow-left text-zinc-400 group-hover:text-white"></i>
-        </button>
-        <span class="text-xs font-bold text-zinc-500 uppercase tracking-widest">Volver a la biblioteca</span>
-    </div>
+            const albumsHtml = albumNames.map(album => {
+                const list = albums[album], path = String(list[0].path || '');
+                const cover = `/caratula/${path.split('/').map(p => encodeURIComponent(p)).join('/')}`;
+                return `<section class="ar-album">
+                    <header><span class="ar-cover"><i class="fa-solid fa-compact-disc"></i><img src="${escapeHtml(cover)}" alt="" loading="lazy" onerror="this.remove()"></span>
+                        <span class="pl-name"><b>${escapeHtml(album)}</b><small>${songs_(list.length)}</small></span>
+                        <button type="button" class="bb-round tv-focusable" data-album="${escapeHtml(album)}" onclick="krkPlayArtistAlbum(this.dataset.album)" title="Reproducir álbum" aria-label="Reproducir ${escapeHtml(album)}"><i class="fa-solid fa-play"></i></button></header>
+                    ${list.map((f, i) => createListRowSimple(f, i)).join('')}</section>`;
+            }).join('');
 
-    <!-- ====== HERO CARD: Avatar circular + Info ====== -->
-    <div class="relative rounded-3xl overflow-hidden shadow-2xl mb-8 border border-white/5"
-         style="background: ${baseGradient};">
-        
-        <div class="relative z-10 flex flex-col md:flex-row items-center md:items-start gap-6 md:gap-8 p-6 md:p-10">
-            
-            <!-- AVATAR CIRCULAR -->
-            <div class="relative w-36 h-36 md:w-44 md:h-44 rounded-full overflow-hidden shrink-0 shadow-[0_0_40px_rgba(0,0,0,0.5)] border-4 border-white/10 group">
-                ${avatarHtml}
-                <!-- Glow animado -->
-                <div class="absolute inset-0 rounded-full ring-2 ring-purple-500/0 group-hover:ring-purple-500/40 transition-all duration-700"></div>
-            </div>
+            const about = (bioTexto ? `<section><h2 class="home-title">Biografía</h2><p class="ar-bio">${escapeHtml(bioTexto)}</p>
+                    <button type="button" class="ar-more" onclick="this.previousElementSibling.classList.toggle('is-open'); this.textContent = this.previousElementSibling.classList.contains('is-open') ? 'Ver menos' : 'Ver más'">Ver más</button></section>` : '')
+                + (safeSimilar.length ? `<section><h2 class="home-title">Artistas similares</h2><div class="ar-chips">${safeSimilar.map(sim =>
+                    `<button type="button" class="krk-chip" data-artist="${escapeHtml(sim)}" onclick="verArtista(this.dataset.artist)">${escapeHtml(sim)}</button>`).join('')}</div></section>` : '');
 
-            <!-- INFO -->
-            <div class="flex-1 min-w-0 text-center md:text-left">
-                <h1 class="text-3xl md:text-5xl font-black text-white mb-3 tracking-tight leading-none drop-shadow-[0_4px_12px_rgba(0,0,0,0.5)]">
-                    ${escapeHtml(safeName)}
-                </h1>
-
-                <!-- Tags -->
-                <div class="flex flex-wrap justify-center md:justify-start gap-2 mb-4">
-                    ${safeTags.map(tag => `
-                        <span class="px-3 py-1 bg-white/10 backdrop-blur-md border border-white/10 rounded-full text-[10px] font-bold text-white uppercase tracking-wider hover:bg-white/20 cursor-default transition">
-                            ${escapeHtml(tag)}
-                        </span>
-                    `).join('')}
-                </div>
-
-                <!-- Stats -->
-                <div class="flex flex-wrap justify-center md:justify-start gap-4 text-xs font-bold text-zinc-300 mb-4">
-                    <span class="flex items-center gap-2"><i class="fa-solid fa-music text-purple-400"></i> ${safeSongs.length} canciones locales</span>
-                    <span class="flex items-center gap-2"><i class="fa-solid fa-compact-disc text-emerald-400"></i> ${albumNames.length} álbumes</span>
-                    ${Number(artist && artist.followers) > 0 ? `<span class="flex items-center gap-1.5 text-emerald-300"><i class="fa-brands fa-spotify text-emerald-400"></i> ${Number(artist.followers) >= 1e6 ? (Number(artist.followers) / 1e6).toFixed(1) + 'M' : (Number(artist.followers) >= 1e3 ? Math.round(Number(artist.followers) / 1e3) + 'K' : Number(artist.followers))} seguidores</span>` : ''}
+            const html = `
+<div class="ar-page">
+    <header class="ar-hero">
+        ${img ? `<img class="ar-back" src="${img}" alt="" onerror="this.remove()">` : ''}
+        <button type="button" class="ar-return" onclick="currentView='library'; renderLib()"><i class="fa-solid fa-arrow-left"></i> Volver</button>
+        <div class="ar-id">
+            <span class="ar-photo"><i class="fa-solid fa-user"></i>${img ? `<img src="${img}" alt="" onerror="this.remove()">` : ''}</span>
+            <div class="pl-info">
+                <h1>${name}</h1>
+                <p>${facts.map(escapeHtml).join(' · ')}</p>
+                ${safeTags.length ? `<div class="ar-tags">${safeTags.slice(0, 5).map(tag => `<span>${escapeHtml(tag)}</span>`).join('')}</div>` : ''}
+                <div class="pl-acts">
+                    ${safeSongs.length ? `<button type="button" class="pl-play tv-focusable" onclick="krkPlayTracks(currentArtistTracks)"><i class="fa-solid fa-play"></i> Reproducir</button>
+                    <button type="button" class="bb-round tv-focusable" onclick="krkPlayTracks(shuffleArray([...currentArtistTracks]))" title="Mezclar" aria-label="Mezclar"><i class="fa-solid fa-shuffle"></i></button>` : ''}
+                    <button type="button" class="sheet-btn tv-focusable" data-artist="${name}" onclick="crearRadioArtista(this.dataset.artist)"><i class="fa-solid fa-tower-broadcast"></i> Radio</button>
                 </div>
             </div>
         </div>
-
-        <!-- Botones Play All + Radio del Artista -->
-        <div class="absolute top-4 right-4 md:top-6 md:right-6 z-20 flex items-center gap-2">
-            <button type="button" data-artist="${escapeHtml(safeName)}"
-                    onclick="if(typeof crearRadioArtista === 'function') crearRadioArtista(this.dataset.artist)"
-                    title="Radio de este artista"
-                    class="h-10 px-3.5 rounded-full bg-black/50 hover:bg-purple-600/80 border border-white/15 text-zinc-100 text-xs font-bold flex items-center gap-1.5 backdrop-blur-md shadow-xl transition-all duration-300">
-                <i class="fa-solid fa-tower-broadcast text-purple-300"></i>
-                <span class="hidden sm:inline">Radio</span>
-            </button>
-            <button onclick="if(currentArtistTracks.length){playerQueue = currentArtistTracks.slice(); currentTrackIndex = 0; playTrack(playerQueue[0]);}" 
-                    class="w-12 h-12 bg-emerald-500 hover:bg-emerald-400 hover:scale-110 text-black rounded-full flex items-center justify-center shadow-xl transition-all duration-300">
-                <i class="fa-solid fa-play ml-0.5 text-lg"></i>
-            </button>
-        </div>
-    </div>
-
-    <!-- ====== CONTENIDO: 2 columnas (Canciones + Panel lateral) ====== -->
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        
-        <!-- COLUMNA IZQUIERDA: Discografía -->
-        <div class="lg:col-span-2 space-y-4">
-            <h2 class="text-xl font-bold text-white mb-4 flex items-center gap-2">
-                <i class="fa-solid fa-headphones text-purple-400"></i> Discografía local
-            </h2>
-            <div class="flex flex-col gap-4">
-                ${safeSongs.length > 0 ?
-                    albumNames.map((album) => {
-                        const coverPath = albums[album][0]?.path || '';
-                        const coverUrl = coverPath
-                            ? `/caratula/${coverPath.split('/').map(p => encodeURIComponent(p)).join('/')}`
-                            : '';
-                        return `
-                        <div class="bg-white/5 rounded-xl border border-white/10">
-                            <div class="px-4 py-3 flex items-center justify-between border-b border-white/5">
-                                <div class="flex items-center gap-3 min-w-0">
-                                    <div class="w-10 h-10 rounded-lg overflow-hidden border border-white/10 bg-zinc-900 shrink-0">
-                                        <img src="${coverUrl}" class="w-full h-full object-cover" onerror="this.style.display='none';">
-                                    </div>
-                                    <h3 class="text-sm font-bold text-white truncate">${escapeHtml(album)}</h3>
-                                </div>
-                                <span class="text-[10px] text-emerald-400 font-bold">${albums[album].length} pistas</span>
-                            </div>
-                        <div class="flex flex-col gap-1 p-2">
-                            ${albums[album].map((f, i) => createListRowSimple(f, i)).join('')}
-                        </div>
-                        </div>`;
-                    }).join('') :
-                    `<div class="p-8 text-center bg-white/5 rounded-xl border border-dashed border-white/10 flex flex-col items-center gap-3">
-                        <i class="fa-solid fa-folder-open text-4xl text-zinc-600"></i>
-                        <p class="text-zinc-500 text-sm">No tienes archivos locales de este artista.</p>
-                     </div>`
-                }
-            </div>
-        </div>
-
-        <!-- COLUMNA DERECHA: Bio + Similares -->
-        <div class="space-y-6">
-            <div class="bg-[#121212] p-6 rounded-2xl border border-white/5 shadow-lg">
-                <h3 class="text-sm font-bold text-white mb-3 border-b border-white/5 pb-2">Biografía</h3>
-                <p class="text-zinc-400 text-xs leading-relaxed max-h-72 overflow-y-auto pr-2 scrollbar-thin text-justify whitespace-pre-line">
-                    ${escapeHtml(bioTexto)}
-                </p>
-            </div>
-
-            ${safeSimilar.length > 0 ? `
-            <div class="bg-[#121212] p-6 rounded-2xl border border-white/5 shadow-lg">
-                <h3 class="text-sm font-bold text-white mb-3 border-b border-white/5 pb-2">Artistas Similares</h3>
-                <div class="flex flex-wrap gap-2">
-                    ${safeSimilar.map(sim => `
-                        <button onclick="verArtista(this.dataset.artist)" 
-                                data-artist="${escapeHtml(sim)}"
-                                class="px-3 py-1.5 bg-zinc-800 hover:bg-purple-900/50 hover:text-purple-300 hover:border-purple-500/30 border border-white/5 text-zinc-300 text-[10px] font-bold uppercase tracking-wide rounded-lg transition">
-                            ${escapeHtml(sim)}
-                        </button>
-                    `).join('')}
-                </div>
-            </div>` : ''}
-        </div>
+    </header>
+    <div class="ar-body ${about ? 'has-about' : ''}">
+        <div>${albumsHtml || '<p class="sheet-empty">No tienes canciones de este artista.</p>'}</div>
+        ${about ? `<aside>${about}</aside>` : ''}
     </div>
 </div>`;
 
             container.innerHTML = html;
+            const bio = container.querySelector('.ar-bio');
+            if (bio && bio.scrollHeight <= bio.clientHeight + 4) bio.nextElementSibling.remove();
             if (typeof window.scrollKrakenMainTo === 'function') window.scrollKrakenMainTo(0, 'smooth');
         }
 
@@ -3891,7 +3731,6 @@ async function verArtista(artistName) {
          */
         function createListRowSimple(f, i) {
             const safeTitle = escapeHtml(f.title);
-            const safeAlbum = escapeHtml(f.album || 'Sencillo');
             const safePath = escapeHtml(f.path);
             const duration = f.duration || (typeof formatTime === 'function' ? formatTime(f.duration_sec || 0) : '--:--');
             const qMeta = _getAudioQualityMeta(f);
@@ -3900,18 +3739,19 @@ async function verArtista(artistName) {
                 : '';
 
             return `
-<div class="group flex items-center p-3 rounded-lg hover:bg-white/5 transition cursor-pointer border border-transparent hover:border-white/5"
+<div class="group flex items-center py-2.5 px-2 rounded-lg hover:bg-white/5 transition cursor-pointer border border-transparent hover:border-white/5"
      data-path="${safePath}"
      onclick="playNow(this.dataset.path)">
     
-    <div class="w-8 text-center text-zinc-600 text-sm font-mono mr-4 group-hover:text-purple-400">${i + 1}</div>
+    <div class="w-8 text-center text-zinc-600 text-sm font-mono mr-4 group-hover:text-emerald-400">${i + 1}</div>
     
     <div class="flex-1 min-w-0">
-        <div class="text-white font-medium truncate group-hover:text-purple-300 transition">${safeTitle}</div>
-        <div class="text-xs text-zinc-500 truncate">${safeAlbum}</div>
+        <div class="text-white font-medium truncate group-hover:text-emerald-300 transition">${safeTitle}</div>
     </div>
 
     ${qHtml}
-    <div class="text-xs text-zinc-600 font-mono mr-4">${duration}</div>
+    <div class="text-xs text-zinc-600 font-mono mr-2">${duration}</div>
+    <button type="button" onclick="openContextMenu(event, this.dataset.path)" data-path="${safePath}" aria-label="Más opciones"
+        class="krk-row-more w-10 h-10 -my-2 shrink-0 flex items-center justify-center rounded-full text-zinc-400 hover:text-white hover:bg-white/10 transition"><i class="fa-solid fa-ellipsis-vertical"></i></button>
 </div>`;
         }

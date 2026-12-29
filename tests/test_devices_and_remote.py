@@ -107,6 +107,21 @@ class TestDevicesAndRemote(unittest.TestCase):
         devices.reset_cache()
         self.assertEqual(self.get('/api/devices', 'ana').get_json()['devices'], [])
 
+    def test_same_browser_is_listed_once(self):
+        def names():
+            return [d['id'] for d in self.get('/api/devices', 'ana').get_json()['devices']]
+        for sid in ('sess_a', 'sess_b', 'sess_c'):
+            self.ping('ana', sid, 'Mac Kraken', 'desktop')
+        self.assertEqual(set(names()), {'sess_a', 'sess_b', 'sess_c'})   # encendidos: se ven todos
+        for sid in ('sess_a', 'sess_b'):
+            self.turn_off(sid)
+        self.assertEqual(names(), ['sess_c'])
+        self.post('/api/devices/rename', 'ana', {'id': 'sess_a', 'name': 'Mac del estudio'})
+        self.assertEqual(set(names()), {'sess_c', 'sess_a'})             # con nombre propio no se esconde
+        self.turn_off('sess_c')
+        self.assertEqual(self.post('/api/devices/forget', 'ana', {'id': 'sess_c'}).status_code, 200)
+        self.assertEqual(names(), ['sess_a'])                            # no reaparece el escondido
+
     def test_receipt_and_offline(self):
         self.ping('ana', 'tv_1')
         sent = self.post('/control', 'ana', {'target': 'tv_1', 'action': 'pause'}).get_json()

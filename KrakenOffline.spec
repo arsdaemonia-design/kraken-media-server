@@ -128,8 +128,8 @@ if sys.platform == 'darwin':
         info_plist={
             'CFBundleDisplayName': 'Kraken Media Server',
             'CFBundleName': 'Kraken Media Server',
-            'CFBundleShortVersionString': '5.0.2.44.26',
-            'CFBundleVersion': '5.0.2.44.26',
+            'CFBundleShortVersionString': '5.0.2.44.29',
+            'CFBundleVersion': '5.0.2.44.29',
             'NSHighResolutionCapable': True,
             'LSMinimumSystemVersion': '11.0',
             'NSAppTransportSecurity': {'NSAllowsLocalNetworking': True},

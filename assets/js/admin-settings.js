@@ -196,165 +196,6 @@ function openUserSpotifyImporter() {
 }
 window.openUserSpotifyImporter = openUserSpotifyImporter;
 
-function closeKrakenAccountDrawer() {
-    document.getElementById('kraken-account-drawer')?.remove();
-}
-window.closeKrakenAccountDrawer = closeKrakenAccountDrawer;
-
-function openKrakenAccountDrawer() {
-    if (document.getElementById('kraken-account-drawer')) {
-        closeKrakenAccountDrawer();
-        return;
-    }
-    const isAdmin = typeof window.isCurrentUserSuperAdmin === 'function' && window.isCurrentUserSuperAdmin();
-    const userObj = (window.krakenAuth && typeof window.krakenAuth.getUser === 'function')
-        ? window.krakenAuth.getUser()
-        : {};
-    const displayName = window.MY_NAME || userObj.username || 'Usuario';
-    const displayEmail = window.MY_EMAIL || userObj.email || 'Sesión local';
-    const avatarUrl = userObj.avatar_url || '';
-    const initial = String(displayName || 'U').trim().charAt(0).toUpperCase() || 'U';
-    const roleLabel = isAdmin ? 'Administrador' : (userObj.role === 'beta' ? 'Invitado Beta' : 'Usuario');
-    const roleBadgeCls = isAdmin
-        ? 'bg-amber-500/20 text-amber-300 border-amber-500/35'
-        : (userObj.role === 'beta' ? 'bg-purple-500/20 text-purple-300 border-purple-500/35' : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30');
-
-    const onlineNames = new Set(
-        (window.LAST_USERS_DATA || [])
-            .filter(u => u && u.session_id && u.name)
-            .map(u => String(u.name).trim().toLowerCase())
-    );
-    const onlineCount = Math.max(1, onlineNames.size);
-
-    const drawer = document.createElement('div');
-    drawer.id = 'kraken-account-drawer';
-    drawer.className = 'fixed inset-0 z-[9990] flex justify-end bg-black/70 backdrop-blur-sm animate-fade-in';
-    drawer.onclick = (e) => { if (e.target === drawer) closeKrakenAccountDrawer(); };
-    drawer.innerHTML = `
-        <div class="w-80 max-w-[86vw] h-full bg-[#090a0e] border-l border-white/10 shadow-2xl flex flex-col overflow-y-auto custom-scroll">
-            <div class="p-6 pb-5 border-b border-white/10 flex flex-col items-center text-center relative">
-                <button type="button" onclick="closeKrakenAccountDrawer()"
-                    class="absolute top-3.5 right-3.5 w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center transition">
-                    <i class="fa-solid fa-xmark text-sm"></i>
-                </button>
-                <div class="w-20 h-20 rounded-2xl overflow-hidden bg-gradient-to-br from-emerald-500 to-cyan-600 border-2 ${isAdmin ? 'border-amber-400/70' : 'border-emerald-400/50'} flex items-center justify-center text-3xl font-black text-white shadow-xl mb-3">
-                    ${avatarUrl ? `<img src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(initial)}" class="w-full h-full object-cover" onerror="this.remove(); this.parentElement.textContent='${escapeHtml(initial)}';">` : escapeHtml(initial)}
-                </div>
-                <div class="text-base font-bold text-amber-300 truncate max-w-full">${escapeHtml(displayName)}</div>
-                <div class="text-xs text-zinc-500 truncate max-w-full mt-0.5">${escapeHtml(displayEmail)}</div>
-                <span class="mt-2 px-2.5 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-wider ${roleBadgeCls}">${roleLabel}</span>
-            </div>
-
-            <div class="p-3 space-y-1 flex-1">
-                <button type="button" onclick="closeKrakenAccountDrawer(); if(typeof showEditProfileModal==='function') showEditProfileModal();"
-                    class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl hover:bg-white/5 text-zinc-200 hover:text-white text-sm font-medium transition text-left">
-                    <i class="fa-regular fa-user w-5 text-center text-zinc-400"></i>
-                    <span>Perfil</span>
-                </button>
-
-                <button type="button" onclick="closeKrakenAccountDrawer(); if(typeof showRadarActivityPanel==='function') showRadarActivityPanel();"
-                    class="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl hover:bg-white/5 text-zinc-200 hover:text-white text-sm font-medium transition text-left">
-                    <span class="flex items-center gap-3.5">
-                        <i class="fa-solid fa-user-group w-5 text-center text-zinc-400"></i>
-                        <span>Amigos y Radar</span>
-                    </span>
-                    <span id="account-drawer-online-badge" class="min-w-[22px] h-[22px] px-1.5 rounded-full bg-amber-500 text-black text-[11px] font-black flex items-center justify-center">${onlineCount}</span>
-                </button>
-
-                <button type="button" onclick="closeKrakenAccountDrawer(); if(typeof renderFolderView==='function') renderFolderView('');"
-                    class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl hover:bg-white/5 text-zinc-200 hover:text-white text-sm font-medium transition text-left">
-                    <i class="fa-solid fa-folder-tree w-5 text-center text-amber-400"></i>
-                    <span>Explorador de carpetas</span>
-                </button>
-
-                <button type="button" onclick="closeKrakenAccountDrawer(); if(typeof ver==='function') ver('offline');"
-                    class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl hover:bg-white/5 text-zinc-200 hover:text-white text-sm font-medium transition text-left">
-                    <i class="fa-solid fa-circle-arrow-down w-5 text-center text-zinc-400"></i>
-                    <span>Descargas Offline</span>
-                </button>
-
-                <button type="button" onclick="closeKrakenAccountDrawer(); openUserSpotifyImporter();"
-                    class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl hover:bg-white/5 text-zinc-200 hover:text-white text-sm font-medium transition text-left">
-                    <i class="fa-brands fa-spotify w-5 text-center text-emerald-400"></i>
-                    <span>Importar Playlist Spotify</span>
-                </button>
-
-                <button type="button" onclick="closeKrakenAccountDrawer(); showSettingsPanel();"
-                    class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl hover:bg-white/5 text-zinc-200 hover:text-white text-sm font-medium transition text-left">
-                    <i class="fa-solid fa-gear w-5 text-center text-zinc-400"></i>
-                    <span>Configuración</span>
-                </button>
-
-                <div class="px-3.5 py-2.5 mt-1 rounded-xl bg-white/[0.03] border border-white/10">
-                    <div class="flex items-center justify-between gap-2 mb-1.5">
-                        <span class="text-xs font-bold text-zinc-200 flex items-center gap-2">
-                            <i class="fa-solid fa-snowflake text-cyan-400"></i>
-                            <span>Tema de Temporada</span>
-                        </span>
-                        <span class="text-[9px] uppercase tracking-wider text-zinc-500 font-bold">Auto</span>
-                    </div>
-                    <select id="account-seasonal-select"
-                        onchange="(function(v){ try{localStorage.setItem('kraken_seasonal', v);}catch(_){} if(typeof window.applyKrakenSeasonTheme==='function') window.applyKrakenSeasonTheme(v); if(typeof renderLib==='function') renderLib(); })(this.value)"
-                        class="w-full bg-[#121620] border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 focus:outline-none focus:border-emerald-500">
-                        <option value="auto">Automático (estación actual)</option>
-                        <option value="winter">❄️ Invierno & Navidad</option>
-                        <option value="halloween">🎃 Halloween</option>
-                        <option value="muertos">🌼 Día de Muertos</option>
-                        <option value="spring">🌸 Primavera</option>
-                        <option value="summer">☀️ Verano</option>
-                        <option value="autumn">🍁 Otoño</option>
-                        <option value="off">Desactivado (OLED puro)</option>
-                    </select>
-                </div>
-
-                ${isAdmin ? `
-                <div class="pt-3 mt-2 border-t border-white/10">
-                    <div class="px-3.5 pb-1.5 text-[10px] font-bold uppercase tracking-widest text-amber-400/80">Administración</div>
-                    <button type="button" onclick="closeKrakenAccountDrawer(); openAdminDashboard();"
-                        class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl hover:bg-amber-500/10 text-amber-300 hover:text-amber-200 text-sm font-semibold transition text-left">
-                        <i class="fa-solid fa-gauge-high w-5 text-center text-amber-400"></i>
-                        <span>Estado del servidor</span>
-                    </button>
-                    <button type="button" onclick="closeKrakenAccountDrawer(); if(typeof ver==='function') ver('downloader');"
-                        class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl hover:bg-white/5 text-zinc-200 hover:text-white text-sm font-medium transition text-left">
-                        <i class="fa-solid fa-cloud-arrow-down w-5 text-center text-cyan-400"></i>
-                        <span>Descargador (YT / Spotify)</span>
-                    </button>
-                    <button type="button" onclick="closeKrakenAccountDrawer(); openMaintenancePanel();"
-                        class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl hover:bg-white/5 text-zinc-200 hover:text-white text-sm font-medium transition text-left">
-                        <i class="fa-solid fa-wand-magic-sparkles w-5 text-center text-emerald-400"></i>
-                        <span>Poner la biblioteca al día</span>
-                    </button>
-                    <button type="button" onclick="closeKrakenAccountDrawer(); if(typeof showDuplicatesPanel==='function') showDuplicatesPanel();"
-                        class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl hover:bg-white/5 text-zinc-200 hover:text-white text-sm font-medium transition text-left">
-                        <i class="fa-solid fa-copy w-5 text-center text-amber-400"></i>
-                        <span>Duplicados</span>
-                    </button>
-                    <button type="button" onclick="closeKrakenAccountDrawer(); showSettingsPanel('general');"
-                        class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl hover:bg-white/5 text-zinc-200 hover:text-white text-sm font-medium transition text-left">
-                        <i class="fa-solid fa-server w-5 text-center text-zinc-400"></i>
-                        <span>Panel de Servidor</span>
-                    </button>
-                </div>` : ''}
-            </div>
-
-            <div class="p-3 border-t border-white/10">
-                <button type="button" onclick="closeKrakenAccountDrawer(); if(window.krakenAuth) window.krakenAuth.logout();"
-                    class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl hover:bg-red-500/10 text-zinc-300 hover:text-red-300 text-sm font-medium transition text-left">
-                    <i class="fa-solid fa-users-gear w-5 text-center text-zinc-400"></i>
-                    <span>Cambiar de perfil</span>
-                </button>
-            </div>
-        </div>
-    `;
-    document.body.appendChild(drawer);
-    try {
-        const sel = drawer.querySelector('#account-seasonal-select');
-        if (sel) sel.value = localStorage.getItem('kraken_seasonal') || 'auto';
-    } catch (_) {}
-}
-window.openKrakenAccountDrawer = openKrakenAccountDrawer;
-
 /**
  * `showFirstTimeSetup(d)`
  * Muestra el formulario de creación de la cuenta administradora principal en instalaciones nuevas.
@@ -664,7 +505,7 @@ function handleSettingsBack() {
         _stopAdminDashboardLoop();
         window._krkSettingsMobileDetailOpen = false;
         navPane.classList.remove('hidden');
-        detailPane.classList.add('hidden');
+        detailPane.classList.add('hidden', 'md:block');
         if (titleEl) titleEl.textContent = 'Configuraciones';
         return;
     }
@@ -1455,8 +1296,8 @@ function showUnifiedSettingsModal(d, initialTab = null) {
                                 <div id="console-content"
                                     class="h-52 sm:h-64 overflow-y-auto p-3 font-mono text-[11px] leading-relaxed text-emerald-400/95 break-words select-text custom-scroll">
                                     Cargando registros...
-                                </details>
-                            </div>
+                                </div>
+                            </details>
                         </div>
 
                         <!-- TAB (ADMIN): SERVIDOR -->
@@ -1888,7 +1729,7 @@ async function showSettingsTab(tab, opts = {}) {
 
     if (isMobile && !opts.keepMobileList && navPane && detailPane) {
         window._krkSettingsMobileDetailOpen = true;
-        navPane.classList.add('hidden');
+        navPane.classList.add('hidden', 'md:flex');
         detailPane.classList.remove('hidden');
         if (titleEl) titleEl.textContent = titlesMap[tab] || 'Configuraciones';
     } else if (titleEl) {

@@ -57,7 +57,11 @@ let renderTimeout = null;
 // Número de la vista actual: toda respuesta asíncrona lo captura al empezar y se descarta
 // si cambió, para que nunca se dibuje encima de otra búsqueda o sección.
 let _krkViewSeq = 0;
-window.krkBeginView = function () { _krkViewSeq += 1; return _krkViewSeq; };
+window.krkBeginView = function () {
+    document.body.classList.remove('krk-in-folders', 'krk-in-playlist', 'krk-in-artist');
+    _krkViewSeq += 1;
+    return _krkViewSeq;
+};
 window.krkCurrentView = function () { return _krkViewSeq; };
 
 /** Vacía el buscador al cambiar de sección, sin volver a renderizar. */

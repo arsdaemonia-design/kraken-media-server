@@ -150,6 +150,18 @@ class TestSeasonalModuleAndEndpoint(unittest.TestCase):
         self.assertEqual(row['items'][0]['title'], 'Jingle Bell Rock')
         self.assertEqual(len(row['items']), 2)
 
+    def test_season_words_are_whole_and_ignore_the_artist(self):
+        wrong = [
+            {'title': 'Doctor Marihuana', 'artist': 'Cartel De Santa', 'path': 'Audio/Cartel De Santa - Doctor.mp3'},
+            {'title': 'Vivir Sin Ella', 'artist': 'Gilberto Santa Rosa'},
+            {'title': 'Chasing Cars', 'artist': 'Snow Patrol'},
+        ]
+        right = [{'title': 'Feliz Navidad', 'artist': 'José Feliciano'}, {'title': 'Villancicos', 'artist': 'Coro'}]
+        row = build_seasonal_music_row(wrong + right, season_key='winter')
+        self.assertEqual({t['title'] for t in row['items']}, {'Feliz Navidad', 'Villancicos'})
+        self.assertIsNone(build_seasonal_music_row([{'title': 'Solo contigo'}, {'title': 'Sunday'}], season_key='spring'))
+        self.assertIsNone(build_seasonal_video_row([{'title': 'Himself', 'tmdb_overview': 'Un viaje en tren'}], season_key='winter'))
+
     def test_api_seasonal_rows_endpoint_and_svg_assets(self):
         res_off = self.client.get('/api/seasonal/rows?season=off', headers=self.viewer_headers)
         self.assertEqual(res_off.status_code, 200)

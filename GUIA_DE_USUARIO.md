@@ -1,4 +1,4 @@
-# Kraken Media Server: guía de usuario (`v5.0.2.44.26`)
+# Kraken Media Server: guía de usuario (`v5.0.2.44.29`)
 
 Esta guía explica cómo instalar Kraken, configurarlo y usar cada función. No necesitas saber programar.
 
@@ -18,13 +18,13 @@ Esta guía explica cómo instalar Kraken, configurarlo y usar cada función. No 
 - **Un disco con tus archivos:** interno, USB, SSD o de red.
 - **Espacio libre en el disco interno:** al menos 5 GB. Kraken lo usa de forma temporal cuando tiene que convertir un video.
 
-La versión `5.0.2.44.26` tiene instalador para Mac con Apple Silicon. En Windows se usa desde los scripts del proyecto o generando el `.exe` en ese equipo.
+La versión `5.0.2.44.29` tiene instalador para Mac con Apple Silicon. En Windows se usa desde los scripts del proyecto o generando el `.exe` en ese equipo.
 
 ## 1.2 Instalar el servidor
 
 ### En Mac
 1. Cierra Kraken si ya estaba abierto.
-2. Abre `Kraken_Media_Server_macOS_Apple-Silicon_v5.0.2.44.26.dmg` y arrastra **Kraken Media Server** a **Aplicaciones**. Si te pregunta, reemplaza la anterior: tus usuarios y ajustes no se borran.
+2. Abre `Kraken_Media_Server_macOS_Apple-Silicon_v5.0.2.44.29.dmg` y arrastra **Kraken Media Server** a **Aplicaciones**. Si te pregunta, reemplaza la anterior: tus usuarios y ajustes no se borran.
 3. Ábrela desde Aplicaciones, no desde el `.dmg`.
 4. Si macOS la bloquea la primera vez: **Ajustes del Sistema → Privacidad y seguridad → Abrir de todos modos**.
 
@@ -98,12 +98,19 @@ Abre tu avatar → **Poner la biblioteca al día**. Solo lo ve el administrador.
 | **Completar películas y series** | Póster, sinopsis, reparto, sagas y subtítulos que falten |
 | **Clasificar para niños** | Completa la edad recomendada que usa el Modo Niños |
 | **Corregir géneros de música** | Completa los que faltan y une los repetidos. Antes guarda una copia de la base de datos (conserva las 5 últimas) |
-| **Buscar portadas de música** | Pone portada a las canciones que no tienen. Viene sin marcar porque puede tardar mucho |
+| **Corregir portadas de música** | Abre una revisión aparte: busca la portada oficial y te enseña antes y después |
 
 - Las tareas van una tras otra en el servidor: puedes cerrar la ventana o detenerlas. Si las detienes, lo hecho se conserva.
 - Los videos y canciones bloqueados no se tocan.
 - Un género que escribiste tú se conserva, salvo que sea otra forma de escribir uno conocido: "Rock Alternativo" pasa a "Alternative Rock".
-- Si no quieres que Kraken modifique tus archivos de música, desmarca **Guardar géneros y portadas también dentro de cada canción**.
+- Si no quieres que Kraken modifique tus archivos de música, desmarca **Guardar los géneros también dentro de cada canción**.
+
+**Corregir portadas.** Sirve para las canciones sin portada, con la miniatura ancha de YouTube o con esa miniatura recortada:
+
+1. **Una canción:** abre su menú (tres puntos) → **Corregir portada**. **Varias:** selecciónalas y pulsa **Portadas**. **Todas:** avatar → **Poner la biblioteca al día** → **Corregir portadas de música**.
+2. Kraken busca en Deezer e iTunes y solo propone una portada si coinciden el artista y el título.
+3. Marca las que quieras y pulsa **Cambiar**. Hasta ese momento no se modifica nada.
+4. Para volver atrás, usa **Deshacer el último cambio de portadas** en la misma ventana. Se conservan los 3 últimos.
 
 ## 1.6 Usuarios y permisos
 
@@ -308,7 +315,9 @@ La primera carpeta contiene claves: no la subas a internet. Los registros de err
 
 ## 2.2 Música
 
-- **Secciones:** Todo, Tracks, Albums, Artists y Playlists. En el menú lateral están Mis Favoritos, el Explorador de carpetas y OST Nerd (bandas sonoras).
+- **Secciones:** Todo, Tracks, Albums, Artists y Playlists. En el menú lateral están Mis Favoritos y tus playlists.
+- **Carpetas:** abre tu avatar → **Carpetas** para ver la biblioteca tal como está en el disco. Puedes ordenar por nombre, fecha o tamaño, y reproducir o mezclar una carpeta completa.
+- **Ecualizador:** abre tu avatar → **Ecualizador**, o el botón de controles del reproductor. Elige un ajuste o mueve las bandas. Se guarda en cada dispositivo y solo cambia la música que suena en él.
 - **Mixes:** Para Ti Hoy, Top 50, Alta Energía & Ritmo, Chill & Noche, Joyas Olvidadas, Radar de Novedades y Radio Kraken. Duran todo el día y cambian a medianoche.
 - **Reproductor:** favoritos, playlist, cola, aleatorio, repetir, letra y compartir. En el celular, el resto está en el botón **⋮**.
 - **Letras:** siguen la canción verso por verso. Puedes corregir el desfase, buscar otra letra o pegar la tuya.
@@ -319,9 +328,13 @@ La primera carpeta contiene claves: no la subas a internet. Los registros de err
 
 ## 2.3 Playlists y Spotify
 
-- **Crear:** pulsa **Nueva** en el menú. Puede empezar vacía o con tus favoritas, lo más escuchado, un género o un artista.
-- **Añadir:** usa **Añadir a playlist** en cualquier canción. Ahí mismo puedes crear una nueva con ella.
-- **Importar de Spotify:** abre tu avatar → **Importar Playlist Spotify**, pega el enlace y pulsa **Comparar Playlist**. Kraken muestra qué canciones hay en la biblioteca y crea la lista con ellas. No descarga nada.
+- **Dónde están:** en la fila **Tus playlists** del inicio de Música y en el menú lateral.
+- **Crear:** pulsa **Nueva**. Puedes elegir las canciones una por una, o empezar con tus favoritas, lo más escuchado, un género o un artista.
+- **Añadir:** dentro de la playlist, pulsa **Añadir canciones**. Desde cualquier canción, abre **⋮** → **Playlist**.
+- **Cambiar nombre, compartir o borrar:** abre el botón **⋯** de la playlist. Borrarla no borra las canciones.
+- **Seleccionar varias:** mantén pulsada una canción en el celular, o pulsa **Seleccionar**. Con el ratón, Mayús + clic marca un rango. Abajo aparecen Reproducir, A la cola, Playlist y Favoritas; dentro de una playlist, también Quitar. Editar y Eliminar son solo del administrador.
+- **Menú de una canción o video:** botón **⋮**, o clic derecho con el ratón.
+- **Importar de Spotify:** abre tu avatar → **Importar de Spotify**, pega el enlace y pulsa **Comparar Playlist**. Kraken muestra qué canciones hay en la biblioteca y crea la lista con ellas. No descarga nada.
 - También puedes pegar una lista de texto con el formato `Artista - Canción`.
 
 ## 2.4 Podcasts
@@ -330,7 +343,7 @@ En **Descubrir Podcasts** busca por nombre, mira los más populares o pega la di
 
 ## 2.5 Música sin conexión
 
-1. Pulsa el botón de descarga offline en una canción o playlist.
+1. En una playlist, pulsa la **flecha hacia abajo**: el anillo muestra el avance y queda verde cuando todo está guardado. Si añades canciones, púlsala otra vez para guardar las que faltan. En una canción suelta, usa el botón de descarga del reproductor.
 2. Espera a que termine. Si no estás en Wi-Fi, Kraken pregunta antes de gastar datos.
 3. Activa **Modo Offline** en el menú lateral para usar solo lo descargado.
 
@@ -368,7 +381,7 @@ Abre el **Radar**: es el botón de arriba con los usuarios en línea. También s
 
 - **Tu lista:** cada cuenta conserva sus dispositivos aunque estén apagados. Puedes cambiarles el nombre o quitarlos.
 - **Controlar otro dispositivo:** tócalo en la lista. Con video se abre el control remoto: pausa, saltos, episodio, audio, subtítulos y volumen.
-- **Con música,** el reproductor de abajo muestra lo que suena en el otro equipo y lo maneja: adelantar, siguiente, aleatorio, repetir, cola y volumen. Arriba dice **Controlas** y el nombre del dispositivo.
+- **Con música,** el reproductor de abajo muestra lo que suena en el otro equipo y lo maneja: adelantar, siguiente, aleatorio, repetir, cola y volumen. Arriba dice **Controlas** y el nombre del dispositivo. Los mixes, radios y playlists que elijas también suenan allá, con toda su lista. Los podcasts no: se escuchan en el equipo donde los abres.
 - **Enviar algo:** manda un video o tu música con su cola a otra pantalla.
 - **Traer la reproducción aquí:** sigue en este equipo lo que sonaba en otro.
 - **Confirmación:** verás *Enviando*, *Recibido* o *No respondió*.

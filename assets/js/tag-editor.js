@@ -966,7 +966,6 @@ async function autoCompletarGeneros() {
         <option value="missing_and_junk">Completar los que faltan y unir repetidos (recomendado)</option>
         <option value="normalize_only">Solo unir géneros repetidos, sin internet</option>
         <option value="full_audit">Volver a etiquetar toda la biblioteca</option>
-        <option value="repair_covers">Buscar portadas que faltan (iTunes y Deezer)</option>
       </select>
       <label class="flex items-center gap-2 text-xs text-zinc-300 mb-4 cursor-pointer select-none">
         <input id="genre-write-files" type="checkbox" checked class="accent-emerald-500">

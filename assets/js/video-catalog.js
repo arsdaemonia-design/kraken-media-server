@@ -1118,16 +1118,19 @@ function _getShowNormSearchBlob(src, parent) {
     return blob;
 }
 
-function _pickCineMixArt(items) {
+/** Portada de un mix: la mejor valorada que no use ya otra tarjeta de la misma fila. */
+function _pickCineMixArt(items, used = new Set()) {
     const normFn = (typeof window.normalizeMediaImageUrl === 'function') ? window.normalizeMediaImageUrl : null;
-    for (let i = 0; i < items.length; i++) {
-        const s = items[i].sample || items[i];
-        const raw = s.tmdb_poster || s.tmdb_backdrop || '';
-        if (raw) {
-            return normFn ? normFn(raw, s.tmdb_poster ? 'w500' : 'w780') : raw;
-        }
-    }
-    return '';
+    const options = items.map(it => it.sample || it)
+        .filter(src => src.tmdb_poster || src.tmdb_backdrop)
+        .sort((a, b) => Number(b.tmdb_vote_average || 0) - Number(a.tmdb_vote_average || 0))
+        .map(src => {
+            const raw = src.tmdb_poster || src.tmdb_backdrop;
+            return normFn ? normFn(raw, src.tmdb_poster ? 'w500' : 'w780') : raw;
+        });
+    const pick = options.find(url => !used.has(url)) || options[0] || '';
+    used.add(pick);
+    return pick;
 }
 
 window.appendVideoSmartMixesRow = function (container, uniqueShows) {
@@ -1243,7 +1246,7 @@ window.appendVideoSmartMixesRow = function (container, uniqueShows) {
                 const normDir = normalizeText(dir);
                 creatorPool.push({
                     id: `dir:${normDir}`,
-                    label: `Cine de ${dir}`,
+                    label: dir,
                     icon: 'fa-clapperboard',
                     gradient: 'from-emerald-700/30 to-black',
                     border: 'border-emerald-500/35',
@@ -1259,7 +1262,7 @@ window.appendVideoSmartMixesRow = function (container, uniqueShows) {
                 const normSt = normalizeText(st);
                 creatorPool.push({
                     id: `studio:${normSt}`,
-                    label: `Sello ${st}`,
+                    label: st,
                     icon: 'fa-building',
                     gradient: 'from-amber-700/30 to-black',
                     border: 'border-amber-500/35',
@@ -1272,18 +1275,28 @@ window.appendVideoSmartMixesRow = function (container, uniqueShows) {
         const gemFn = (src) => Number(src.tmdb_vote_average || 0) >= 7.5 && Number(src.progress_seconds || 0) === 0 && !src.is_finished;
         const gemItems = uniqueShows.filter(sh => _matchShowOrCollection(sh, gemFn));
         if (gemItems.length >= minCount) {
-            curatedPool.push({ id: 'cur:gems', label: 'Joyas Sin Ver (7.5+)', icon: 'fa-gem', gradient: 'from-amber-600/35 to-black', border: 'border-amber-400/40', items: gemItems, matchFn: gemFn });
+            curatedPool.push({ id: 'cur:gems', label: 'Joyas sin ver', icon: 'fa-gem', gradient: 'from-amber-600/35 to-black', border: 'border-amber-400/40', items: gemItems, matchFn: gemFn });
         }
-        const shortFn = (src) => { const sec = Number(src.duration_sec || 0); return sec > 0 && sec < 5880; };
+        const shortFn = (src, parent) => { const sec = Number(src.duration_sec || 0); return parent?.type !== 'folder' && sec > 0 && sec <= 5400; };
         const shortItems = uniqueShows.filter(sh => _matchShowOrCollection(sh, shortFn));
         if (shortItems.length >= minCount) {
-            curatedPool.push({ id: 'cur:short', label: 'Cortas (< 98 min)', icon: 'fa-bolt', gradient: 'from-cyan-600/30 to-black', border: 'border-cyan-400/40', items: shortItems, matchFn: shortFn });
+            curatedPool.push({ id: 'cur:short', label: 'Menos de hora y media', icon: 'fa-bolt', gradient: 'from-cyan-600/30 to-black', border: 'border-cyan-400/40', items: shortItems, matchFn: shortFn });
         }
         const retroFn = (src) => { const y = parseInt(src.tmdb_year || 0, 10); return y >= 1980 && y <= 1999; };
         const retroItems = uniqueShows.filter(sh => _matchShowOrCollection(sh, retroFn));
         if (retroItems.length >= minCount) {
-            curatedPool.push({ id: 'cur:retro', label: 'Clásicos 80s–90s', icon: 'fa-film', gradient: 'from-purple-600/30 to-black', border: 'border-purple-400/40', items: retroItems, matchFn: retroFn });
+            curatedPool.push({ id: 'cur:retro', label: 'Clásicos de los 80 y 90', icon: 'fa-film', gradient: 'from-purple-600/30 to-black', border: 'border-purple-400/40', items: retroItems, matchFn: retroFn });
         }
+
+        const addCurated = (id, label, icon, test) => {
+            const items = uniqueShows.filter(sh => _matchShowOrCollection(sh, test));
+            if (items.length >= minCount) curatedPool.push({ id: `cur:${id}`, label, icon, items, matchFn: test });
+        };
+        const SPANISH = ['MX', 'ES', 'AR', 'CO', 'CL', 'PE', 'VE', 'UY', 'CU', 'DO', 'EC', 'BO', 'PY', 'CR', 'GT', 'PA', 'PR'];
+        addCurated('acclaimed', 'Aclamadas', 'fa-award', (src) => Number(src.tmdb_vote_average || 0) >= 8);
+        addCurated('epic', 'Para una tarde larga', 'fa-hourglass-half', (src) => Number(src.duration_sec || 0) >= 8400);
+        addCurated('spanish', 'Cine en español', 'fa-language', (src) => String(src.tmdb_country || '').toUpperCase().split(',').some(x => SPANISH.includes(x.trim())));
+        addCurated('again', 'Para volver a ver', 'fa-rotate-left', (src) => Boolean(src.is_finished));
 
         // 4. Mixes por Género (conservando variedad por género)
         const gMap = new Map();
@@ -1298,14 +1311,14 @@ window.appendVideoSmartMixesRow = function (container, uniqueShows) {
             return (sh.genre || s.genre || '').split(',').map(x => x.trim()).filter(Boolean);
         }
         Array.from(gMap.entries())
-            .filter(([, list]) => list.length >= minCount)
+            .filter(([g, list]) => g !== 'Otros' && list.length >= minCount)
             .sort((a, b) => b[1].length - a[1].length)
             .slice(0, 10)
             .forEach(([g, list]) => {
                 const normG = normalizeText(g);
                 genrePool.push({
                     id: `genre:${normG}`,
-                    label: `Mix ${g}`,
+                    label: g,
                     icon: 'fa-masks-theater',
                     gradient: 'from-indigo-700/30 to-black',
                     border: 'border-indigo-500/35',
@@ -1329,19 +1342,14 @@ window.appendVideoSmartMixesRow = function (container, uniqueShows) {
             return cp;
         };
 
-        selectedMixes = [
-            ...seededPick(themePool).slice(0, 4),
-            ...seededPick(creatorPool).slice(0, 2),
-            ...seededPick(curatedPool).slice(0, 1),
-            ...seededPick(genrePool).slice(0, 2),
-        ];
-
-        // Rellenar hasta 8 si algún pool quedó corto
-        const usedIds = new Set(selectedMixes.map(m => m.id));
-        const remainder = seededPick([...themePool, ...creatorPool, ...curatedPool, ...genrePool]).filter(m => !usedIds.has(m.id));
-        while (selectedMixes.length < 8 && remainder.length > 0) {
-            selectedMixes.push(remainder.shift());
+        // Los temas y directores ya tienen su propia fila más abajo: aquí solo completan si faltan mixes.
+        const own = [seededPick(curatedPool), seededPick(genrePool), seededPick(creatorPool.filter(m => m.id.startsWith('studio:')))];
+        for (let i = 0; selectedMixes.length < 12 && own.some(list => i < list.length); i++) {
+            own.forEach(list => { if (list[i] && selectedMixes.length < 12) selectedMixes.push(list[i]); });
         }
+        const usedIds = new Set(selectedMixes.map(m => m.id));
+        const remainder = seededPick([...themePool, ...creatorPool]).filter(m => !usedIds.has(m.id));
+        while (selectedMixes.length < 8 && remainder.length > 0) selectedMixes.push(remainder.shift());
         // Mantener el mix activo visible si el usuario lo seleccionó
         if (window.netflixActiveCineMix && !selectedMixes.some(m => m.id === window.netflixActiveCineMix.id)) {
             selectedMixes.unshift(window.netflixActiveCineMix);
@@ -1355,40 +1363,27 @@ window.appendVideoSmartMixesRow = function (container, uniqueShows) {
     const activeMixId = window.netflixActiveCineMix ? window.netflixActiveCineMix.id : '';
     const activeSubId = window.netflixActiveSubtheme && window.netflixActiveSubtheme !== 'Todos' ? `sub:${window.netflixActiveSubtheme}` : '';
 
+    const KINDS = { dir: 'Director', studio: 'Estudio', genre: 'Género', theme: 'Tema', cur: 'Para ti', sub: 'Subgénero' };
+    const usedArt = new Set();
     const cardsHtml = selectedMixes.map(mix => {
         const isActive = (mix.id === activeMixId) || (mix.id === activeSubId);
-        const artUrl = _pickCineMixArt(mix.items) || (normFn ? '' : '');
-        const subKind = mix.subthemeId ? 'Subgénero' : (String(mix.id || '').startsWith('dir:') ? 'Director' : (String(mix.id || '').startsWith('studio:') ? 'Estudio' : 'Cine Mix'));
+        const artUrl = _pickCineMixArt(mix.items, usedArt);
+        const kind = KINDS[String(mix.id).split(':')[0]] || 'Mix';
         return `
-            <div class="relative shrink-0 w-28 sm:w-40 md:w-44 h-40 sm:h-56 md:h-60 rounded-xl overflow-hidden border transition-all duration-200 group bg-zinc-950 ${isActive ? 'border-emerald-400 ring-2 ring-emerald-400/50 scale-[1.02]' : `${mix.border || 'border-white/15'} hover:border-white/40`}">
-                ${artUrl ? `<img src="${artUrl}" loading="lazy" class="absolute inset-0 w-full h-full object-cover opacity-80 group-hover:opacity-95 group-hover:scale-105 transition duration-500 pointer-events-none" onerror="this.style.display='none'">` : ''}
-                <div class="absolute inset-0 bg-gradient-to-br ${mix.gradient || 'from-zinc-900/40 to-black'} opacity-55"></div>
-                <div class="absolute inset-0 bg-gradient-to-t from-black via-black/45 to-black/15"></div>
-                <button type="button" onclick="selectCineMix(this.dataset.mixId)" data-mix-id="${escapeHtml(mix.id)}"
-                    class="relative z-10 w-full h-full p-2.5 sm:p-3 flex flex-col justify-between text-left tv-focusable">
-                    <div class="flex items-center justify-between gap-2 w-full">
-                        <span class="w-7 h-7 rounded-lg bg-black/65 backdrop-blur border border-white/15 flex items-center justify-center text-emerald-300 text-xs shadow">
-                            <i class="fa-solid ${mix.icon || 'fa-film'}"></i>
-                        </span>
-                        <span class="text-[10px] font-black px-2 py-0.5 rounded-md bg-black/75 text-zinc-200 border border-white/15">${mix.items.length}</span>
-                    </div>
-                    <div class="pr-9 md:pr-0 md:group-hover:pr-9 min-w-0">
-                        <div class="text-[9px] font-bold uppercase tracking-wider text-emerald-300/90 mb-0.5">${escapeHtml(subKind)}</div>
-                        <div class="text-xs sm:text-sm font-black text-white leading-tight line-clamp-3 break-words drop-shadow">${escapeHtml(mix.fullLabel || mix.label)}</div>
-                    </div>
+            <div class="mix-card ${isActive ? 'is-active' : ''}">
+                <button type="button" onclick="selectCineMix(this.dataset.mixId)" data-mix-id="${escapeHtml(mix.id)}" class="mix-open tv-focusable">
+                    ${artUrl ? `<img src="${escapeHtml(artUrl)}" alt="" loading="lazy" onerror="this.remove()">` : `<i class="fa-solid ${mix.icon || 'fa-film'} mix-icon"></i>`}
+                    <span class="mix-text"><small>${kind}</small><b>${escapeHtml(mix.fullLabel || mix.label)}</b><em>${mix.items.length} títulos</em></span>
                 </button>
-                <button type="button" onclick="event.stopPropagation(); playCineMixMarathon(this.dataset.mixId)" data-mix-id="${escapeHtml(mix.id)}"
-                    title="Maratón de este mix" aria-label="Reproducir maratón ${escapeHtml(mix.label)}"
-                    class="absolute right-2.5 bottom-2.5 z-20 w-8 h-8 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black flex items-center justify-center shadow-lg opacity-95 md:opacity-0 md:group-hover:opacity-100 transition tv-focusable">
-                    <i class="fa-solid fa-play text-[11px] ml-0.5"></i>
-                </button>
+                <button type="button" onclick="playCineMixMarathon(this.dataset.mixId)" data-mix-id="${escapeHtml(mix.id)}" class="mix-play tv-focusable"
+                    title="Reproducir en maratón" aria-label="Reproducir en maratón ${escapeHtml(mix.label)}"><i class="fa-solid fa-play"></i></button>
             </div>
         `;
     }).join('');
 
     const sectionTitle = activeGenre
         ? `<i class="fa-solid fa-sliders text-cyan-400"></i> Subgéneros en ${escapeHtml(activeGenre)}`
-        : `<i class="fa-solid fa-wand-magic-sparkles text-emerald-400"></i> Cine Mixes`;
+        : 'Mixes para hoy';
 
     const actionRightHtml = activeGenre
         ? ((activeSubId || activeMixId)
@@ -1397,21 +1392,22 @@ window.appendVideoSmartMixesRow = function (container, uniqueShows) {
         : `<div class="flex items-center gap-2">
                ${activeMixId ? `<button onclick="clearActiveCineMix()" class="text-[11px] font-bold px-3 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/30 transition tv-focusable">✕ Quitar mix</button>` : ''}
                <button onclick="rotateCineMixes()" class="text-[11px] font-bold px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-zinc-200 border border-white/15 transition flex items-center gap-1.5 tv-focusable">
-                   <i class="fa-solid fa-dice text-amber-300"></i><span>Otros Mixes</span>
-               </button>
-               <button onclick="if(typeof openVideoSynapseModal==='function') openVideoSynapseModal();" class="hidden sm:inline-flex text-[11px] font-bold px-3 py-1.5 rounded-lg bg-violet-600/30 hover:bg-violet-600/50 text-violet-200 border border-violet-400/40 transition items-center gap-1.5 tv-focusable">
-                   <i class="fa-solid fa-brain text-violet-300"></i><span>Sinapsis</span>
+                   <i class="fa-solid fa-shuffle"></i><span>Cambiar</span>
                </button>
            </div>`;
 
     container.innerHTML += `
-        <section id="krk-cine-mixes-section" class="w-full mb-0 md:mb-2">
-            <div class="flex items-center justify-between gap-2 mb-2 px-1 md:px-0">
-                <h2 class="text-white text-sm md:text-base font-black tracking-tight flex items-center gap-2">${sectionTitle}</h2>
+        <section id="krk-cine-mixes-section" class="w-full mb-1 md:mb-4 p-0 relative group/grow">
+            <div class="flex items-center justify-between gap-2 mb-2 md:mb-3">
+                <h2 class="text-white text-sm sm:text-base md:text-lg font-black tracking-tight flex items-center gap-2">${sectionTitle}</h2>
                 ${actionRightHtml}
             </div>
-            <div class="flex gap-2 md:gap-3 overflow-x-auto no-scrollbar pb-1 px-1 md:px-0">
-                ${cardsHtml}
+            <div class="relative">
+                <button type="button" aria-label="Anterior" onclick="scrollRowLeft('krk-cine-mixes-track')" class="shelf-arrow is-left"><i class="fa-solid fa-chevron-left"></i></button>
+                <div id="krk-cine-mixes-track" class="flex gap-2.5 md:gap-3.5 overflow-x-auto no-scrollbar pb-1 scroll-smooth">
+                    ${cardsHtml}
+                </div>
+                <button type="button" aria-label="Siguiente" onclick="scrollRowRight('krk-cine-mixes-track')" class="shelf-arrow is-right"><i class="fa-solid fa-chevron-right"></i></button>
             </div>
         </section>
     `;
@@ -1927,10 +1923,7 @@ function buildNetflixPillsHtml(categoryDropdownHtml, genreDropdownHtml, _recomme
     const advFiltersDropdownHtml = `
         <div class="relative shrink-0" data-advfilters-root>
             <button onclick="toggleCustomFilterDropdown(event, 'advfilters')" title="Filtros, Orden y Vista" aria-label="Filtros, Orden y Vista"
-                class="w-9 h-9 rounded-lg flex items-center justify-center border transition relative shrink-0 tv-focusable
-                ${activeAdvCount > 0
-                    ? 'bg-amber-500/20 border-amber-400 text-amber-300 shadow-[0_0_10px_rgba(245,158,11,0.25)]'
-                    : 'bg-[#18181b] border-emerald-700 hover:border-emerald-500 text-emerald-400 hover:text-white'}">
+                class="krk-chip krk-chip-icon tv-focusable ${activeAdvCount > 0 ? 'is-on' : ''}">
                 <i class="fa-solid fa-filter text-xs"></i>
                 ${activeAdvCount > 0 ? `<span class="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-md bg-amber-500 text-black text-[9px] font-black flex items-center justify-center shadow">${activeAdvCount}</span>` : ''}
             </button>
@@ -2003,9 +1996,8 @@ function buildNetflixPillsHtml(categoryDropdownHtml, genreDropdownHtml, _recomme
     const discoverDropdownHtml = `
         <div class="relative shrink-0" data-discover-root>
             <button onclick="toggleCustomFilterDropdown(event, 'discover')"
-                class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs md:text-sm font-bold whitespace-nowrap
-                bg-violet-600/25 hover:bg-violet-600/40 border border-violet-400/45 hover:border-violet-300 text-violet-200 hover:text-white shadow-[0_0_10px_rgba(0,0,0,0.45)] transition tv-focusable ${videoUIState.recommendationsOpen ? 'ring-2 ring-emerald-400/50' : ''}">
-                <i class="fa-solid fa-wand-magic-sparkles text-amber-300 text-xs"></i>
+                class="krk-chip tv-focusable">
+                <i class="fa-solid fa-wand-magic-sparkles"></i>
                 <span>¿Qué veo?</span>
                 <i class="fa-solid fa-chevron-down text-[10px] ml-0.5 transition-transform" data-discover-chevron></i>
             </button>
@@ -2061,13 +2053,10 @@ function buildNetflixPillsHtml(categoryDropdownHtml, genreDropdownHtml, _recomme
     const countryDropdownHtml = sortedCountries.length > 0 ? `
         <div class="relative shrink-0" data-country-root>
             <button onclick="toggleCustomFilterDropdown(event, 'country')" title="Filtrar por país" aria-label="Filtrar por país"
-                class="flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg text-xs md:text-sm font-bold whitespace-nowrap transition tv-focusable
-                ${hasCountry
-                    ? 'bg-sky-500/30 hover:bg-sky-500/40 border border-sky-400 text-white shadow-[0_0_10px_rgba(14,165,233,0.3)]'
-                    : 'bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/40 hover:border-sky-400 text-sky-300 hover:text-white shadow-[0_0_10px_rgba(0,0,0,0.45)]'}">
+                class="krk-chip tv-focusable ${hasCountry ? 'is-on' : ''}">
                 ${hasCountry
                     ? `<span>${activeCountryMeta.flag}</span><span class="hidden sm:inline">${escapeHtml(activeCountryMeta.code)}</span>`
-                    : '<i class="fa-solid fa-earth-americas text-xs"></i>'}
+                    : '<i class="fa-solid fa-earth-americas"></i><span>Países</span>'}
                 <i class="fa-solid fa-chevron-down text-[9px] transition-transform" data-country-chevron></i>
             </button>
             <div data-country-menu onclick="event.stopPropagation()"
@@ -2131,15 +2120,6 @@ function buildNetflixPillsHtml(categoryDropdownHtml, genreDropdownHtml, _recomme
         ? `<div class="flex flex-wrap items-center gap-1.5">${activeFilterChips.join('')}</div>`
         : '';
 
-    const iptvSoonPillHtml = `
-        <button type="button" onclick="openIptvComingSoonModal()" title="TV en Vivo (IPTV) · Próximamente Fase 3"
-            class="shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 text-sky-300 transition tv-focusable">
-            <i class="fa-solid fa-tv text-[11px]"></i>
-            <span>TV en Vivo</span>
-            <span class="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.2 rounded bg-sky-500/20 text-sky-200">Próx.</span>
-        </button>
-    `;
-
     return {
         funnel: advFiltersDropdownHtml,
         desktop: `
@@ -2149,7 +2129,6 @@ function buildNetflixPillsHtml(categoryDropdownHtml, genreDropdownHtml, _recomme
                     ${genreDropdownHtml}
                     ${discoverDropdownHtml}
                     ${countryDropdownHtml}
-                    ${iptvSoonPillHtml}
                     ${activeChipsRowHtml}
                     <div class="flex items-center gap-2 ml-auto">
                         <div id="video-selection-anchor" class="flex items-center gap-2"></div>
@@ -2164,7 +2143,6 @@ function buildNetflixPillsHtml(categoryDropdownHtml, genreDropdownHtml, _recomme
                     ${genreDropdownHtml}
                     ${discoverDropdownHtml}
                     ${countryDropdownHtml}
-                    ${iptvSoonPillHtml}
                 </div>
                 ${activeChipsRowHtml}
             </div>
@@ -2680,12 +2658,7 @@ function renderVideoDetailHeroAndSeasonControls(container, filtered) {
                 ${seasonSelect}
             </div>
             <div class="flex gap-2 shrink-0">
-                <button onclick="toggleSelectionMode()" class="px-3 py-1.5 rounded-full text-xs font-bold bg-white/10 text-white/70 hover:bg-white/20 border border-white/10 transition" title="Seleccionar varios">
-                    <i class="fa-regular fa-square-check"></i>
-                </button>
-                <button onclick="selectAllVisible()" class="px-3 py-1.5 rounded-full text-xs font-bold bg-white/10 text-white/70 hover:bg-white/20 border border-white/10 transition" title="Seleccionar todos">
-                    <i class="fa-solid fa-check-double"></i>
-                </button>
+                <button onclick="toggleSelectionMode()" class="krk-chip"><i class="fa-regular fa-square-check"></i><span>Seleccionar</span></button>
             </div>
         </div>
     `;
@@ -3113,9 +3086,9 @@ window.appendSeasonalVideoRow = async function (container, uniqueShows) {
         const rowId = 'krk-seasonal-video-track';
         const section = document.createElement('section');
         section.id = 'krk-seasonal-video-row';
-        section.className = 'w-full mb-1 md:mb-4 p-0 md:p-4 rounded-none md:rounded-2xl krk-seasonal-row relative group/srow';
+        section.className = 'w-full mb-1 md:mb-4 krk-seasonal-row relative group/srow';
         section.innerHTML = `
-            <div class="flex items-center justify-between gap-2 mb-2 md:mb-3 px-0.5">
+            <div class="flex items-center justify-between gap-2 mb-2 md:mb-3">
                 <div>
                     <div class="text-[9px] md:text-[10px] font-black uppercase tracking-[0.2em] text-emerald-400">${escapeHtml(row.eyebrow || 'TEMPORADA')}</div>
                     <h2 class="text-white text-sm sm:text-base md:text-lg font-black tracking-tight leading-tight">${escapeHtml(row.title || 'Selección de Temporada')}</h2>
@@ -3229,7 +3202,7 @@ window.appendVideoGenreRows = function (container, uniqueShows, opts = {}) {
         const cards = row.items.map(item => `<div class="flex-none w-[112px] sm:w-[140px] md:w-[175px] lg:w-[190px]">${createCard(item)}</div>`).join('');
         return `
             <section class="w-full mb-1 md:mb-4 p-0 md:p-4 rounded-none md:rounded-2xl krk-dynamic-shelf relative group/grow">
-                <div class="flex items-center justify-between gap-2 mb-2 md:mb-3 px-0.5">
+                <div class="flex items-center justify-between gap-2 mb-2 md:mb-3">
                     <div class="flex items-center gap-2 min-w-0">
                         <h2 class="text-white text-sm sm:text-base md:text-lg font-black tracking-tight truncate">${escapeHtml(row.genre)}</h2>
                         <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-white/5 border border-white/10 text-zinc-400 shrink-0">${row.items.length}</span>

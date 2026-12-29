@@ -78,14 +78,7 @@ window._handleAudioPlaybackFailure = function (seq, file, retry, errInfo) {
  * Genera una cola de radio inteligente basada en similitud musical con la pista actual o selección aleatoria.
  */
 async function activarModoRadio() {
-    const remoteTarget = _getActiveRemoteTarget();
-    if (remoteTarget) {
-        if (typeof sendCommand === 'function') {
-            sendCommand(remoteTarget.session_id, 'start_radio', { silent: true });
-            showToast(`📻 Radio iniciada en ${typeof getDeviceDisplayName === 'function' ? getDeviceDisplayName(remoteTarget) : 'equipo remoto'}`, 'success');
-        }
-        return;
-    }
+    // La lista se arma aquí aunque suene en otro aparato: las TVs no saben crear una radio.
     console.log("🎧 Iniciando Radio Inteligente...");
 
     // 1. Verificamos biblioteca
@@ -164,7 +157,7 @@ async function activarModoRadio() {
         playerQueue = playlistRadio;
         currentTrackIndex = 0;
         updateQueueUI();
-        playTrack(playerQueue[0]);
+        playMediaItem(playerQueue[0]);
         console.log(`✅ Cola lista con ${playlistRadio.length} canciones`);
     } else {
         showToast("❌ No se pudo generar la radio", "error");
@@ -217,7 +210,7 @@ function initVisualizer() {
         gainNode1.connect(analyser);
         gainNode2.connect(analyser);
 
-        analyser.connect(audioCtx.destination);
+        window.krkConnectEqualizer(audioCtx, analyser);
         analyser.fftSize = 256; // ← Más barras = más detalle
 
         canvas = document.getElementById("visualizer");
@@ -363,8 +356,11 @@ function playContext() {
         else {
             tracksToPlay = getFilteredTracks();
         }
+        window.krkPlayTracks(tracksToPlay);
+    }
 
-        // Ejecutar
+    /** Pone una lista en la cola y empieza por la primera; las muy largas se completan en segundo plano. */
+    window.krkPlayTracks = function (tracksToPlay) {
         if (tracksToPlay.length > 0) {
 
             // 1. SI SON POCAS (MENOS DE 50): Carga normal rápida
@@ -408,7 +404,7 @@ function playContext() {
         } else {
             showToast("No hay nada para reproducir aquí", "warning");
         }
-    }
+    };
     /** Convierte rutas en canciones con una sola pasada por la biblioteca. */
     function _tracksByPath(paths) {
         const wanted = new Set(paths || []);
@@ -506,20 +502,12 @@ function playContext() {
             // Si la primera canción no tiene portada se prueban otras del mismo mix
             const urls = Array.from(new Set([mix.cover].concat(mix.files.slice(0, 6)).filter(Boolean)))
                 .map(p => `/caratula/${p.split('/').map(s => encodeURIComponent(s)).join('/')}`);
-            const coverUrl = urls[0] || '';
-            const safeName = escapeHtml(mix.name);
-            return `
-<div onclick="playCustomMix('${mix.id}')" class="min-w-[180px] max-w-[200px] cursor-pointer transition hover:scale-[1.02]">
-    <div class="relative aspect-square rounded-xl overflow-hidden bg-[#121212] border border-white/10 hover:border-emerald-500/40 shadow-lg">
-        <div class="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-emerald-700/40 to-[#121212] text-white/25 text-4xl"><i class="fa-solid fa-music"></i></div>
-        <img ${coverUrl ? `data-src="${coverUrl}"` : ''} data-fallbacks="${urls.slice(1).join('|')}" alt="" decoding="async" class="lazy-img absolute inset-0 w-full h-full object-cover ${coverUrl ? '' : 'hidden'}" onerror="krkNextMixCover(this)">
-        <div class="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent z-10 pointer-events-none"></div>
-        <div class="absolute bottom-0 left-0 right-0 p-3 z-10">
-            <h4 class="text-sm font-bold text-white leading-tight drop-shadow-sm line-clamp-2">${safeName}</h4>
-            <p class="text-[10px] text-emerald-400 font-bold mt-1">${mix.count} canciones</p>
-        </div>
-    </div>
-</div>`;
+            const act = `data-mix="${escapeHtml(mix.id)}" onclick="playCustomMix(this.dataset.mix)"`;
+            return window.krkHomeCardHtml({
+                name: mix.name, sub: `${mix.count} canciones`, open: act,
+                play: `${act} title="Reproducir" aria-label="Reproducir ${escapeHtml(mix.name)}"`,
+                img: urls.length ? `<img data-src="${urls[0]}" data-fallbacks="${urls.slice(1).join('|')}" alt="" decoding="async" class="lazy-img" onerror="krkNextMixCover(this)">` : '',
+            });
         }).join('');
         if (typeof observeLazyImages === 'function') observeLazyImages(rowEl);
     }
@@ -1977,7 +1965,7 @@ function toggleShuffle() {
             coverUrl = `/caratula/${encodeURIComponent(track.tmdb_poster)}`;
         } else if (track.path) {
             const safePath = track.path.split('/').map(p => encodeURIComponent(p)).join('/');
-            coverUrl = `/caratula/${safePath}`;
+            coverUrl = `/caratula/${safePath}?size=hd`;
         }
 
         console.log("🖼️ Cargando carátula:", coverUrl);
@@ -1995,6 +1983,10 @@ function toggleShuffle() {
             }
 
             cover.onerror = () => {
+                if (cover.src.endsWith('?size=hd')) {
+                    cover.src = cover.src.replace('?size=hd', '');
+                    return;
+                }
                 console.warn("❌ No se pudo cargar la carátula");
                 if (!cover.src.endsWith('/assets/kraken-512.png')) cover.src = '/assets/kraken-512.png';
                 else cover.style.display = 'none';
@@ -2264,7 +2256,7 @@ function toggleShuffle() {
             workingUrl = track.cover || '/assets/kraken-512.png';
         } else if (track && track.path) {
             const safePath = track.path.split('/').map(p => encodeURIComponent(p)).join('/');
-            workingUrl = `/caratula/${safePath}?size=lg`;
+            workingUrl = `/caratula/${safePath}?size=hd`;
         } else if (playerCover && playerCover.src && !playerCover.src.includes('data:')) {
             workingUrl = playerCover.src;
         } else {
@@ -2278,8 +2270,8 @@ function toggleShuffle() {
         }
 
         cover.onerror = () => {
-            if (cover.src.endsWith('?size=lg')) {
-                cover.src = cover.src.replace('?size=lg', ''); // sin red puede existir solo la normal
+            if (cover.src.endsWith('?size=hd')) {
+                cover.src = cover.src.replace('?size=hd', ''); // sin red puede existir solo la normal
                 return;
             }
             console.warn("❌ Error cargando carátula:", workingUrl);
@@ -2629,6 +2621,8 @@ function toggleShuffle() {
         }
         const cur = playerQueue[currentTrackIndex];
         if (cur) _shufflePlayed.add(cur);
+        const upNext = (window._krkUpNext || []).find(t => t !== cur && !_shufflePlayed.has(t) && playerQueue.includes(t));
+        if (upNext) return playerQueue.indexOf(upNext);
         const pending = () => playerQueue.reduce((acc, t, i) => {
             if (t && i !== currentTrackIndex && !_shufflePlayed.has(t)) acc.push(i);
             return acc;

@@ -96,6 +96,11 @@ function _krkFollowingTracks(file) {
         .map(t => ({ id: t.id || -1, path: t.path, title: t.title || '', artist: t.artist || '' }));
 }
 
+function _krkFollowingVideos() {
+    return playerQueue.slice(currentTrackIndex + 1, currentTrackIndex + 31).filter(t => t && t.type === 'video' && t.path)
+        .map(t => ({ id: t.id || -1, path: t.path, title: t.title || '' }));
+}
+
 /** El minuto viaja dentro de la orden; si el aparato tiene una versión vieja que lo ignora, se le manda el salto. */
 function _krkEnsureStartedAt(sid, path, seconds) {
     if (!(seconds > 20)) return;

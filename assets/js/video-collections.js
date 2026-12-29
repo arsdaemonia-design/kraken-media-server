@@ -106,8 +106,8 @@
     function shelf(id, title, cards) {
         if (cards.length < 2) return '';
         return `
-            <section class="w-full mb-1 md:mb-4 p-0 md:px-4 relative group/grow">
-                <h2 class="text-white text-sm sm:text-base md:text-lg font-black tracking-tight mb-2 md:mb-3 px-0.5">${title}</h2>
+            <section class="w-full mb-1 md:mb-4 p-0 relative group/grow">
+                <h2 class="text-white text-sm sm:text-base md:text-lg font-black tracking-tight mb-2 md:mb-3">${title}</h2>
                 <div class="relative">
                     <button type="button" aria-label="Anterior" onclick="scrollRowLeft('${id}')" class="hidden md:flex absolute left-0 top-1/2 -translate-y-1/2 z-20 w-9 h-16 items-center justify-center bg-black/75 hover:bg-black/95 text-white rounded-r-xl opacity-0 group-hover/grow:opacity-100 transition"><i class="fa-solid fa-chevron-left"></i></button>
                     <div id="${id}" class="flex gap-2.5 md:gap-3.5 overflow-x-auto no-scrollbar pb-1 scroll-smooth">${cards.join('')}</div>
@@ -128,8 +128,8 @@
             return { theme, items: list.filter(i => match(_getShowNormSearchBlob(i.sample || i, i))) };
         }).filter(t => t.items.length >= 2).sort((a, b) => b.items.length - a.items.length)
             .map(({ theme, items }) => artCard('Tema', theme.label, theme.id, items.length, themeArt(items)));
-        container.innerHTML += shelf('krk-col-countries', 'Cine del mundo', countries)
+        container.innerHTML += shelf('krk-col-themes', 'Para ver según el tema', themes)
             + shelf('krk-col-directors', 'Directores', directors)
-            + shelf('krk-col-themes', 'Para ver según el tema', themes);
+            + shelf('krk-col-countries', 'Cine del mundo', countries);
     };
 })();

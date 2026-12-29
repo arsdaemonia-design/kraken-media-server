@@ -955,6 +955,43 @@ class TestBetaSocialAndRealtimeRemote(unittest.TestCase):
             with state.HLS_LOCK:
                 state.HLS_SESSIONS.pop(sid, None)
 
+    def test_large_audio_cover_matches_the_one_already_shown(self):
+        import hashlib
+        import io
+        from mutagen.id3 import APIC, ID3
+        from PIL import Image
+
+        def picture(size, color):
+            img = Image.new('RGB', size, color)
+            img.paste((255, 255, 255), (0, 0, size[0] // 2, size[1] // 3))
+            buf = io.BytesIO()
+            img.save(buf, format='JPEG')
+            return buf.getvalue()
+
+        def song(name, embedded, shown):
+            path = os.path.join(config.DOWNLOAD_FOLDER, name)
+            tags = ID3()
+            tags.add(APIC(encoding=3, mime='image/jpeg', type=3, desc='Cover', data=embedded))
+            tags.save(path)
+            h = hashlib.md5(name.lower().encode()).hexdigest()
+            with open(os.path.join(cache, f'{h}.jpg'), 'wb') as f:
+                f.write(shown)
+
+        saved_api_thumbs = api_mod.THUMBNAILS_FOLDER
+        api_mod.THUMBNAILS_FOLDER = config.THUMBNAILS_FOLDER
+        cache = os.path.join(config.THUMBNAILS_FOLDER, 'audio_cache')
+        os.makedirs(cache, exist_ok=True)
+        try:
+            song('ancha.mp3', picture((1280, 720), (200, 200, 200)), picture((360, 360), (180, 30, 30)))
+            song('otra.mp3', picture((900, 900), (10, 10, 60)), picture((360, 360), (240, 200, 40)))
+            song('igual.mp3', picture((900, 900), (180, 30, 30)), picture((360, 360), (180, 30, 30)))
+            for name, width in (('ancha.mp3', 360), ('otra.mp3', 360), ('igual.mp3', 900)):
+                res = self.client.get(f'/caratula/{name}?size=hd')
+                self.assertEqual(res.status_code, 200)
+                self.assertEqual(Image.open(io.BytesIO(res.get_data())).size, (width, width), name)
+        finally:
+            api_mod.THUMBNAILS_FOLDER = saved_api_thumbs
+
     def test_caratula_video_frames_collision_free_and_descargas_access(self):
         import hashlib
 

@@ -149,7 +149,12 @@ def main(open_browser: bool = True):
             min_size=(800, 600),
             maximized=True
         )
-        webview.start()
+        # Sin esto pywebview borra los datos de la ventana en cada arranque: se perdían los ajustes
+        # y el equipo aparecía como un dispositivo nuevo cada vez.
+        keep = {'private_mode': False}
+        if sys.platform == 'win32':
+            keep['storage_path'] = os.path.join(config.app_data_dir, 'ventana')
+        webview.start(**keep)
     else:
         # Fallback: abrir en navegador externo
         if open_browser:

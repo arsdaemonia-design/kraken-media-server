@@ -458,7 +458,7 @@
                 source: file.source || '',
                 yt_id: file.yt_id || '',
                 start: Math.max(0, Math.floor(Number(startSec) || 0)),
-                queue: file.type === 'video' ? [] : _krkFollowingTracks(file)
+                queue: file.type === 'video' ? (file.queue || []) : _krkFollowingTracks(file)
             });
 
             window._krkLastSentPath = file.path;
@@ -789,6 +789,11 @@
                             cover: payload.cover || ''
                         };
                         if (typeof playVideoMode === 'function') {
+                            // Lo que sigue es lo que mandaron o, si no, la temporada: nunca la cola que hubiera antes
+                            const next = (payload.queue || []).map(t => _krkRemoteFile(t.path)).filter(Boolean);
+                            const episodes = next.length ? [] : _krkRemoteEpisodes(videoObj.path);
+                            playerQueue = episodes.length ? episodes : [videoObj, ...next];
+                            currentTrackIndex = Math.max(0, playerQueue.findIndex(f => f.path === videoObj.path));
                             // Sin minuto en la orden manda el principio, no el avance guardado de otra vez.
                             window.krakenPendingResumeSeconds = Number(payload.start) || 0;
                             playVideoMode(payload.start === 0 ? { ...videoObj, progress_seconds: 0 } : videoObj);
@@ -1464,16 +1469,6 @@
                         </button>
                     </div>
                 </div>
-
-                <button onclick="renderFolderView()"
-                    class="pointer-events-auto group bg-zinc-900 border border-white/10 text-zinc-400 hover:text-white hover:border-yellow-500/50 shadow-2xl rounded-full h-10 w-10 hover:w-48 transition-all duration-300 ease-out flex items-center overflow-hidden relative">
-                    <div class="absolute left-0 w-10 h-10 flex items-center justify-center shrink-0">
-                        <i class="fa-solid fa-folder-tree text-yellow-600 group-hover:text-yellow-400 transition"></i>
-                    </div>
-                    <span class="pl-10 pr-4 whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity duration-300 font-medium text-sm">
-                        Explorador de Archivos
-                    </span>
-                </button>
             </div>`;
             syncRadarPanelPosition();
         }
@@ -1766,6 +1761,7 @@
                     });
                 }
             }
+            _paintFpRanges();
 
             // 6. Silenciar audio local si esta sonando
             if (audioElement && !audioElement.paused && audioElement.src) {
@@ -1801,6 +1797,7 @@
                     const el = document.getElementById(id);
                     if (el && dur > 0) el.value = cur;
                 });
+                _paintFpRanges();
 
                 ['time-current', 'time-current-desktop', 'fp-time-current'].forEach(id => {
                     const el = document.getElementById(id);

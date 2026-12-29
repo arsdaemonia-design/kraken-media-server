@@ -535,6 +535,107 @@ def audio_saver_stream():
     resp.headers['X-Kraken-Audio-Quality'] = f'{quality}-{target_kbps}k'
     return resp
 
+# Fragmentos cortos y sin sonido para la vista previa. Se crean de uno en uno para no quitarle fuerza a la reproducción.
+_CLIP_SEM = threading.BoundedSemaphore(1)
+_CLIP_FAILED = {}
+_CLIP_SECONDS = 10
+_CLIP_MAX_BYTES = 500 * 1024 * 1024
+_CLIP_MIN_FREE_BYTES = 2 * 1024 ** 3
+
+
+def _build_video_clip(source, target, duration):
+    """Guarda en `target` unos segundos de `source` a 640 px de ancho. Devuelve True si quedó listo."""
+    import subprocess
+    import state
+    start = int(duration * 0.22) if duration > 90 else 0
+    tmp = target.with_suffix(f'.tmp.{os.getpid()}.mp4')
+    cmd = [
+        config.FFMPEG_PATH, '-y', '-nostdin', '-hide_banner', '-loglevel', 'error', '-ss', str(start), '-i', str(source),
+        '-t', str(_CLIP_SECONDS), '-map', '0:v:0', '-an', '-sn', '-dn', '-vf', 'fps=24,scale=640:-2',
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '28', '-maxrate', '900k', '-bufsize', '1800k',
+        '-pix_fmt', 'yuv420p', '-threads', '2', '-movflags', '+faststart', str(tmp),
+    ]
+    kwargs = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {}
+    try:
+        proc = subprocess.run(cmd, capture_output=True, timeout=60, **kwargs)
+        if proc.returncode == 0 and tmp.is_file() and tmp.stat().st_size > 1024:
+            os.replace(tmp, target)
+            state.cleanup_audio_saver_cache(cache_dir=str(target.parent), max_bytes=_CLIP_MAX_BYTES, ext='.mp4')
+            return True
+    except Exception as exc:
+        print(f"[Vista previa] No se pudo crear el fragmento: {exc}")
+    finally:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+    return False
+
+
+@media_bp.route('/api/video/clip/<int:media_id>')
+def video_clip(media_id):
+    """Fragmento de la vista previa. Responde 202 mientras se prepara."""
+    import hashlib
+    import shutil
+    import time
+    from services.database import get_db
+
+    conn = get_db()
+    try:
+        row = conn.execute("SELECT rel_path, size_bytes, duration_sec FROM media WHERE id = ? AND media_type = 'video'", (media_id,)).fetchone()
+    finally:
+        conn.close()
+    if not row:
+        return "No encontrado", 404
+    rel = canonical_rel_path(row['rel_path'])
+    allowed, err_resp = _authorize_media_access(rel)
+    if not allowed:
+        return err_resp
+
+    # La clave sale de la base de datos: si el fragmento ya existe no hace falta despertar el disco
+    key = hashlib.sha256(f"{rel}|{row['size_bytes']}|v1".encode('utf-8', errors='ignore')).hexdigest()
+    folder = Path(config.THUMBNAILS_FOLDER) / 'clips'
+    clip = folder / f'{key}.mp4'
+    if clip.is_file():
+        try:
+            os.utime(clip, None)
+        except OSError:
+            pass
+        resp = send_file(str(clip), mimetype='video/mp4', conditional=True)
+        resp.headers['Cache-Control'] = 'private, max-age=86400'
+        return resp
+
+    if time.time() - _CLIP_FAILED.get(key, 0) < 900:
+        return "Sin vista previa", 404
+    waiting = Response('', status=202, headers={'Cache-Control': 'no-store'})
+    if not _CLIP_SEM.acquire(blocking=False):
+        return waiting
+    started = False
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        base_dir = Path(config.DOWNLOAD_FOLDER).resolve()
+        source = (base_dir / rel).resolve()
+        source.relative_to(base_dir)
+        if not source.is_file() or shutil.disk_usage(folder).free < _CLIP_MIN_FREE_BYTES:
+            return "Sin vista previa", 404
+
+        def work():
+            try:
+                if not _build_video_clip(source, clip, float(row['duration_sec'] or 0)):
+                    _CLIP_FAILED[key] = time.time()
+            finally:
+                _CLIP_SEM.release()
+
+        threading.Thread(target=work, daemon=True, name='video-clip').start()
+        started = True
+        return waiting
+    except (OSError, ValueError):
+        return "Sin vista previa", 404
+    finally:
+        if not started:
+            _CLIP_SEM.release()
+
+
 @media_bp.route('/avatars/<path:filename>')
 def serve_avatar(filename):
     try:

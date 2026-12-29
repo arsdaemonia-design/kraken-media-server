@@ -18,6 +18,7 @@ from routes.api import api_bp
 from routes.media import media_bp
 from routes.hls import hls_bp
 from routes.tv_api import tv_bp
+from routes.covers import covers_bp
 from services import library, database
 from utils import serve_waitress, check_ffmpeg, resolve_port
 from state import cleanup_inactive_users, cleanup_old_hls_sessions
@@ -31,6 +32,7 @@ app.register_blueprint(api_bp)
 app.register_blueprint(media_bp)
 app.register_blueprint(hls_bp)
 app.register_blueprint(tv_bp)
+app.register_blueprint(covers_bp)
 
 # Register Alexa Handlers
 alexa_handlers.setup_alexa(app)

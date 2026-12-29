@@ -1095,6 +1095,7 @@ function scheduleOfflineIndicators() {
     requestAnimationFrame(() => {
         offlineIndicatorPending = false;
         updateOfflineIndicators();
+        window.krkSyncPlaylistDownload?.();
     });
 }
 
@@ -1589,6 +1590,7 @@ function _collectBgItems() {
 
 function renderBgDownloadStrip() {
     const items = _collectBgItems();
+    window.krkSyncPlaylistDownload?.();
     const el = items.length ? _ensureBgStrip() : document.getElementById('dl-bg-strip');
     if (!el) return;
     if (!items.length) {

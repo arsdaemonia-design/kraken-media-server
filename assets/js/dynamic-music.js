@@ -286,7 +286,7 @@
             if (!t) continue;
             const rawName = String(t.artist || '').trim();
             const key = rawName.toLowerCase();
-            if (_IGNORED_ARTISTS.has(key)) continue;
+            if (_IGNORED_ARTISTS.has(key) || key.includes(';')) continue; // varios juntos no son un artista
             let entry = artistMap.get(key);
             if (!entry) {
                 entry = { name: rawName, count: 0, plays: 0, liked: false, coverTrack: t };
@@ -315,35 +315,23 @@
     function renderArtistCirclesHtml(artists, renderCardCoverFn) {
         if (!Array.isArray(artists) || artists.length < 2) return '';
         const circles = artists.map(a => {
-            const cover = renderCardCoverFn ? renderCardCoverFn(a.coverTrack) : '/static/default_cover.jpg';
-            const escName = _esc(a.name);
-            return `
-                <div class="flex-none w-[78px] sm:w-28 flex flex-col items-center text-center group cursor-pointer"
-                     data-artist="${escName}"
-                     onclick="if(typeof verArtista==='function') verArtista(this.dataset.artist)">
-                    <div class="relative w-[72px] h-[72px] sm:w-24 sm:h-24 rounded-full overflow-hidden mb-1.5 border-2 border-white/10 group-hover:border-emerald-400/70 shadow-lg bg-zinc-900 transition">
-                        <img src="${_esc(cover)}" loading="lazy" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" alt="" onerror="this.src='/static/default_cover.jpg'" />
-                        <button type="button" data-artist="${escName}"
-                            onclick="event.stopPropagation(); if(typeof crearRadioArtista==='function') crearRadioArtista(this.dataset.artist);"
-                            title="Radio de ${escName}"
-                            class="absolute right-1 bottom-1 w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-emerald-500 text-black flex items-center justify-center shadow-lg opacity-0 group-hover:opacity-100 transition">
-                            <i class="fa-solid fa-radio text-[9px] sm:text-[10px]"></i>
-                        </button>
-                    </div>
-                    <div class="text-[11px] sm:text-xs font-bold text-white truncate w-full">${escName}</div>
-                    <div class="text-[10px] text-zinc-500 truncate w-full">${a.count} canciones</div>
-                </div>`;
+            const name = _esc(a.name);
+            return window.krkHomeCardHtml({
+                name: a.name, sub: `${a.count} canciones`,
+                cover: renderCardCoverFn ? renderCardCoverFn(a.coverTrack) : '',
+                open: `data-artist="${name}" onclick="verArtista(this.dataset.artist)"`,
+                play: `data-artist="${name}" onclick="crearRadioArtista(this.dataset.artist)" title="Radio de ${name}" aria-label="Radio de ${name}"`,
+            });
         }).join('');
 
         return `
-            <section class="col-span-full my-0 md:my-2 p-0 md:p-4 rounded-none md:rounded-2xl krk-dynamic-shelf" data-dynamic-shelf="artist_circles">
-                <div class="flex items-center justify-between gap-2 mb-2 md:mb-3 px-0.5 md:px-0">
+            <section class="col-span-full my-0 md:my-2 krk-dynamic-shelf" data-dynamic-shelf="artist_circles">
+                <div class="flex items-center justify-between gap-2 mb-2 md:mb-3">
                     <div>
-                        <div class="text-[9px] md:text-[10px] font-black uppercase tracking-[0.2em] text-emerald-400">ARTISTAS EN TU BÓVEDA</div>
-                        <h3 class="text-sm sm:text-base md:text-lg font-extrabold text-white leading-tight">Tus artistas del día</h3>
+                        <h3 class="home-title">Tus artistas del día</h3>
                     </div>
                 </div>
-                <div class="flex gap-2.5 md:gap-4 overflow-x-auto no-scrollbar pb-1">${circles}</div>
+                <div class="pl-strip no-scrollbar">${circles}</div>
             </section>`;
     }
 
@@ -356,7 +344,7 @@
             if (!t) continue;
             const rawName = String(t.artist || '').trim();
             const key = rawName.toLowerCase();
-            if (_IGNORED_ARTISTS.has(key)) continue;
+            if (_IGNORED_ARTISTS.has(key) || key.includes(';')) continue; // varios juntos no son un artista
             let entry = artistMap.get(key);
             if (!entry) {
                 entry = {
@@ -375,47 +363,24 @@
 
     function renderDailyArtistRadiosHtml(radios, renderCardCoverFn) {
         if (!Array.isArray(radios) || radios.length < 2) return '';
-        const palettes = [
-            'from-emerald-600/25 border-emerald-500/35',
-            'from-cyan-600/25 border-cyan-500/35',
-            'from-violet-600/25 border-violet-500/35',
-            'from-amber-600/25 border-amber-500/35',
-            'from-rose-600/25 border-rose-500/35',
-        ];
-        const cards = radios.map((r, idx) => {
-            const cover = renderCardCoverFn ? renderCardCoverFn(r.coverTrack) : '/static/default_cover.jpg';
-            const escName = _esc(r.name);
-            const pal = palettes[idx % palettes.length];
-            const genreBadge = r.genre ? _esc(r.genre.split(',')[0].trim()) : 'Mix inteligente';
-            return `
-                <div class="flex-none w-40 sm:w-48 p-2.5 md:p-3 rounded-xl md:rounded-2xl bg-gradient-to-br ${pal} to-black/70 border hover:scale-[1.02] transition cursor-pointer group"
-                     data-artist="${escName}"
-                     onclick="if(typeof crearRadioArtista==='function') crearRadioArtista(this.dataset.artist)">
-                    <div class="flex items-center gap-2.5 mb-1.5 md:mb-2">
-                        <img src="${_esc(cover)}" loading="lazy" class="w-10 h-10 md:w-12 md:h-12 rounded-lg md:rounded-xl object-cover border border-white/15 shrink-0 bg-zinc-900" alt="" onerror="this.src='/static/default_cover.jpg'" />
-                        <div class="min-w-0 flex-1">
-                            <div class="text-[9px] font-black uppercase tracking-wider text-emerald-300">Radio diaria</div>
-                            <div class="text-xs font-extrabold text-white truncate">${escName}</div>
-                        </div>
-                    </div>
-                    <div class="flex items-center justify-between text-[10px] text-zinc-400">
-                        <span class="truncate">${genreBadge}</span>
-                        <span class="w-6 h-6 md:w-7 md:h-7 rounded-full bg-emerald-500 text-black flex items-center justify-center shrink-0 shadow">
-                            <i class="fa-solid fa-play text-[9px] md:text-[10px] ml-0.5"></i>
-                        </span>
-                    </div>
-                </div>`;
+        const tints = ['#047857', '#0e7490', '#6d28d9', '#b45309', '#be123c'];
+        const cards = radios.map((r, i) => {
+            const act = `data-artist="${_esc(r.name)}" onclick="crearRadioArtista(this.dataset.artist)"`;
+            return window.krkHomeCardHtml({
+                name: r.name, label: 'Radio diaria', tint: tints[i % tints.length], sub: r.genre ? r.genre.split(',')[0].trim() : 'Mix inteligente',
+                cover: renderCardCoverFn ? renderCardCoverFn(r.coverTrack) : '',
+                open: act, play: `${act} title="Reproducir" aria-label="Reproducir radio de ${_esc(r.name)}"`,
+            });
         }).join('');
 
         return `
-            <section class="col-span-full my-0 md:my-2 p-0 md:p-4 rounded-none md:rounded-2xl krk-dynamic-shelf" data-dynamic-shelf="daily_radios">
-                <div class="flex items-center justify-between gap-2 mb-2 md:mb-3 px-0.5 md:px-0">
+            <section class="col-span-full my-0 md:my-2 krk-dynamic-shelf" data-dynamic-shelf="daily_radios">
+                <div class="flex items-center justify-between gap-2 mb-2 md:mb-3">
                     <div>
-                        <div class="text-[9px] md:text-[10px] font-black uppercase tracking-[0.2em] text-cyan-400">MEZCLAS INFINITAS DE HOY</div>
-                        <h3 class="text-sm sm:text-base md:text-lg font-extrabold text-white leading-tight">Estaciones de Radio por Artista</h3>
+                        <h3 class="home-title">Radios por artista</h3>
                     </div>
                 </div>
-                <div class="flex gap-2 md:gap-3 overflow-x-auto no-scrollbar pb-1">${cards}</div>
+                <div class="pl-strip no-scrollbar">${cards}</div>
             </section>`;
     }
 
@@ -428,6 +393,7 @@
 
         return `
             <div id="krk-home-podcasts-slot" class="col-span-full hidden"></div>
+            ${window.krkPlaylistsRowHtml()}
             ${firstShelf}
             ${circlesHtml}
             ${radiosHtml}
@@ -470,11 +436,10 @@
                             </div>`)).join('');
 
                         podSlot.innerHTML = `
-                            <section class="my-0 md:my-2 p-0 md:p-4 rounded-none md:rounded-2xl krk-dynamic-shelf">
-                                <div class="flex items-center justify-between gap-2 mb-2 md:mb-3 px-0.5 md:px-0">
+                            <section class="my-0 md:my-2 krk-dynamic-shelf">
+                                <div class="flex items-center justify-between gap-2 mb-2 md:mb-3">
                                     <div>
-                                        <div class="text-[9px] md:text-[10px] font-black uppercase tracking-[0.2em] text-cyan-400">PODCASTS</div>
-                                        <h3 class="text-sm sm:text-base md:text-lg font-extrabold text-white leading-tight">Tus Podcasts</h3>
+                                        <h3 class="home-title">Tus Podcasts</h3>
                                     </div>
                                     <button type="button" onclick="if(typeof selectAudioVaultPill==='function') selectAudioVaultPill('podcasts')"
                                         class="text-xs font-bold text-cyan-300 hover:text-white transition">Ver todo →</button>
@@ -534,14 +499,16 @@
             const title = _esc(t.title || 'Sin título');
             const artist = _esc(t.artist || 'Desconocido');
             return `
-                <div class="flex-none w-[110px] sm:w-36 md:w-40 p-1.5 sm:p-2 rounded-xl md:rounded-2xl bg-white/[0.035] hover:bg-white/[0.08] border border-white/10 hover:border-emerald-500/40 transition cursor-pointer group"
-                     data-shelf-id="${shelfId}" data-track-idx="${idx}"
+                <div class="flex-none w-[110px] sm:w-36 md:w-40 cursor-pointer group"
+                     data-shelf-id="${shelfId}" data-track-idx="${idx}" data-path="${_esc(t.path || '')}"
                      onclick="window.playDynamicMusicShelf && window.playDynamicMusicShelf(this.dataset.shelfId, Number(this.dataset.trackIdx || 0))">
                     <div class="relative w-full aspect-square rounded-lg md:rounded-xl overflow-hidden mb-1.5 bg-black/50">
                         <img src="${_esc(cover)}" loading="lazy" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" alt="" onerror="this.src='/static/default_cover.jpg'" />
                         <div class="absolute right-1.5 bottom-1.5 w-7 h-7 md:w-8 md:h-8 rounded-full bg-emerald-500 text-black flex items-center justify-center shadow-lg opacity-0 group-hover:opacity-100 transition">
                             <i class="fa-solid fa-play text-[10px] md:text-[11px] ml-0.5"></i>
                         </div>
+                        <button type="button" onclick="openContextMenu(event, this.dataset.path)" data-path="${_esc(t.path || '')}" aria-label="Más opciones"
+                            class="krk-card-more absolute top-1.5 right-1.5 w-8 h-8 rounded-full bg-black/75 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition"><i class="fa-solid fa-ellipsis-vertical text-xs"></i></button>
                     </div>
                     <div class="text-[11px] sm:text-xs font-bold text-white truncate">${title}</div>
                     <div class="text-[10px] sm:text-[11px] text-zinc-400 truncate">${artist}</div>
@@ -549,11 +516,10 @@
         }).join('');
 
         return `
-            <section class="col-span-full my-0 md:my-2 p-0 md:p-4 rounded-none md:rounded-2xl krk-dynamic-shelf" data-dynamic-shelf="${shelfId}">
-                <div class="flex items-center justify-between gap-2 mb-2 md:mb-3 px-0.5 md:px-0">
+            <section class="col-span-full my-0 md:my-2 krk-dynamic-shelf" data-dynamic-shelf="${shelfId}">
+                <div class="flex items-center justify-between gap-2 mb-2 md:mb-3">
                     <div class="min-w-0">
-                        <div class="text-[9px] md:text-[10px] font-black uppercase tracking-[0.2em]" style="color:${_esc(shelf.accent || '#10b981')}">${_esc(shelf.eyebrow || 'RECOMENDADO')}</div>
-                        <h3 class="text-sm sm:text-base md:text-lg font-extrabold text-white truncate leading-tight">${_esc(shelf.title || 'Smart Mix')}</h3>
+                        <h3 class="home-title truncate">${_esc(shelf.title || 'Smart Mix')}</h3>
                     </div>
                     <button type="button" data-play-shelf="${shelfId}"
                         onclick="window.playDynamicMusicShelf && window.playDynamicMusicShelf(this.dataset.playShelf, 0)"

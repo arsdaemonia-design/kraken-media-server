@@ -52,21 +52,15 @@
                 topBtn.title = `${displayName}${isAdmin ? ' (Admin)' : ''}`;
             }
 
-            // 2. Sidebar adaptado por rol (solo Admin ve Descargar / Sincronizar / Duplicados)
+            // 2. Sidebar adaptado por rol (solo Admin ve Descargar / Sincronizar)
             const navDl = document.getElementById('nav-downloader');
             const btnRescan = document.getElementById('btn-rescan');
-            const btnDup = document.getElementById('btn-duplicates');
             const btnSettings = document.getElementById('btn-settings');
 
             if (navDl) navDl.classList.toggle('hidden', !isAdmin);
             if (btnRescan) btnRescan.classList.toggle('hidden', !isAdmin);
-            if (btnDup) btnDup.classList.toggle('hidden', !isAdmin);
-            const batchEditBtn = document.getElementById('batch-btn-edit');
-            const batchDelBtn = document.getElementById('batch-btn-delete');
-            if (batchEditBtn) batchEditBtn.classList.toggle('hidden', !isAdmin);
-            if (batchDelBtn) batchDelBtn.classList.toggle('hidden', !isAdmin);
             if (btnSettings) {
-                btnSettings.classList.toggle('col-span-3', !isAdmin);
+                btnSettings.classList.toggle('col-span-2', !isAdmin);
                 btnSettings.classList.toggle('flex-row', !isAdmin);
                 btnSettings.classList.toggle('py-2.5', !isAdmin);
             }

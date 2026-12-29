@@ -68,7 +68,9 @@
                             artist: file.artist || file.folder || '',
                             id: file.id,
                             type: 'video',
-                            cover: file.cover || ''
+                            cover: file.cover || '',
+                            // En un maratón viajan también los títulos que siguen
+                            queue: playerQueue[currentTrackIndex]?.path === file.path ? _krkFollowingVideos() : []
                         }, window.KRAKEN_PLAYBACK_TARGET, resumeAt);
                     }
                     if (typeof window.showCineRemoteModal === 'function') {

@@ -587,9 +587,12 @@ ${(tmdbData?.studios || []).length ? `<div class="mt-1 text-xs text-zinc-400">Es
 
         const inlineHost = document.getElementById(_inlineInfoHostId);
         if (inlineHost) {
+            // La ficha ocupa la vista entera (el CSS oculta lo que tiene debajo); al cerrarla se vuelve al mismo punto
+            if (inlineHost.classList.contains('hidden')) inlineHost._krkReturnTo = document.getElementById('main-scroll')?.scrollTop || 0;
+            window.hideVideoCardPreview?.();
             inlineHost.innerHTML = contentHtml;
             inlineHost.classList.remove('hidden');
-            if (typeof window.scrollKrakenMainTo === 'function') window.scrollKrakenMainTo(inlineHost, 'smooth');
+            if (typeof window.scrollKrakenMainTo === 'function') window.scrollKrakenMainTo(0, 'instant');
             return;
         }
 
@@ -612,9 +615,10 @@ ${(tmdbData?.studios || []).length ? `<div class="mt-1 text-xs text-zinc-400">Es
     // PUBLIC: close inline info panel and restore base video view
     window.closeInlineVideoInfo = function () {
         const inlineHost = document.getElementById(_inlineInfoHostId);
-        if (!inlineHost) return;
+        if (!inlineHost || inlineHost.classList.contains('hidden')) return;
         inlineHost.classList.add('hidden');
         inlineHost.innerHTML = '';
+        window.scrollKrakenMainTo?.(inlineHost._krkReturnTo || 0, 'instant');
     };
 
     // PUBLIC: open modal directly from a hero item (for series-detail view auto-open)

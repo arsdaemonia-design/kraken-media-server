@@ -22,6 +22,7 @@ import state
 from state import *
 import utils
 from utils import *
+from services import cover_match
 from services import devices
 from services import two_factor
 from services import ytdlp_support
@@ -1582,6 +1583,7 @@ def list_devices():
     # En el teléfono, `tv_…` es su reproductor nativo: solo existe mientras hay un video abierto.
     mine = [d for d in mine if d['online'] or d['type'] != 'mobile' or not d['id'].startswith('tv_')]
     mine.sort(key=lambda d: (not d['is_this'], not d['online'], -d['last_seen']))
+    mine = devices.merge_repeated(mine)
     payload = {'ok': True, 'devices': mine, 'now': now, 'is_admin': False}
 
     if _is_request_superadmin():
@@ -1620,8 +1622,14 @@ def forget_device():
         data = ACTIVE_USERS.get(device_id) or {}
     if (data.get('email') or '').strip().lower() == email and time.time() - data.get('last_ping', 0) <= 25:
         return jsonify({'ok': False, 'error': 'Está encendido: ciérralo o cierra sesión en él antes de quitarlo'}), 409
+    repeated = devices.repeated_ids(email, device_id)
     if not devices.forget(email, device_id):
         return jsonify({'ok': False, 'error': 'Ese dispositivo no está en tu cuenta'}), 404
+    with USERS_LOCK:
+        live = {sid for sid, d in ACTIVE_USERS.items() if time.time() - d.get('last_ping', 0) <= 25}
+    for other in repeated:
+        if other not in live:
+            devices.forget(email, other)
     return jsonify({'ok': True})
 
 
@@ -2840,11 +2848,17 @@ def caratula(filename):
 
     decoded = unquote(filename).lstrip('/\\')
     want_frame = request.args.get('frame') == '1'
-    want_large = request.args.get('size') == 'lg'  # portada de audio a 1080 px (tarjetas y pantalla completa)
+    want_large = request.args.get('size') in ('hd', 'lg')  # portada de audio a 1080 px (tarjetas y pantalla completa)
     decoded_slash = decoded.replace('\\', '/')
     norm_rel = decoded_slash.lstrip('/').lower()
     basename = os.path.basename(decoded_slash)
     name_no_ext = os.path.splitext(basename)[0]
+
+    def _serve_audio_cover(fpath):
+        # Puede cambiarse por la correcta: a la hora se comprueba, enseñando mientras la que ya se tiene
+        resp = _serve_cached_img(fpath, max_age=3600)
+        resp.headers['Cache-Control'] = 'public, max-age=3600, stale-while-revalidate=604800'
+        return resp
 
     def _serve_cached_img(fpath, max_age=86400, immutable=False):
         ext = os.path.splitext(fpath)[1].lower()
@@ -2868,11 +2882,11 @@ def caratula(filename):
         audio_cache_dir = os.path.join(THUMBNAILS_FOLDER, 'audio_cache')
         path_hash = hashlib.md5(norm_rel.encode('utf-8', errors='ignore')).hexdigest()
         cached_audio_thumb = os.path.join(audio_cache_dir, f"{path_hash}.jpg")
-        cached_audio_large = os.path.join(audio_cache_dir, f"{path_hash}_lg.jpg")
+        cached_audio_large = os.path.join(audio_cache_dir, f"{path_hash}_hd.jpg")
         if want_large and os.path.isfile(cached_audio_large):
-            return _serve_cached_img(cached_audio_large)
+            return _serve_audio_cover(cached_audio_large)
         if not want_large and os.path.isfile(cached_audio_thumb):
-            return _serve_cached_img(cached_audio_thumb)
+            return _serve_audio_cover(cached_audio_thumb)
 
         # Fallback: intentar con variaciones del nombre ((tmdb-ID) / [tmdb-ID] / {tmdb-ID} vs _ID)
         tmdb_match = re.search(r'[\(\[\{]tmdb[-_]?(\d+)[\)\]\}]', name_no_ext, re.IGNORECASE)
@@ -2918,7 +2932,7 @@ def caratula(filename):
         audio_cache_dir = os.path.join(THUMBNAILS_FOLDER, 'audio_cache')
         path_hash = hashlib.md5(norm_rel.encode('utf-8', errors='ignore')).hexdigest()
         cached_audio_thumb = os.path.join(audio_cache_dir, f"{path_hash}.jpg")
-        cached_audio_large = os.path.join(audio_cache_dir, f"{path_hash}_lg.jpg")
+        cached_audio_large = os.path.join(audio_cache_dir, f"{path_hash}_hd.jpg")
 
     try:
         path = validar_path(decoded)
@@ -2946,9 +2960,12 @@ def caratula(filename):
             target, side = (cached_audio_large, 1080) if want_large else (cached_audio_thumb, 360)
             with Image.open(io.BytesIO(raw_bytes)) as img:
                 img = img.convert('RGB')
+                # La imagen del archivo puede ser otra (miniatura ancha de YouTube): manda la que ya se ve en Kraken
+                if want_large and os.path.isfile(cached_audio_thumb) and not _same_picture(img, cached_audio_thumb):
+                    return _serve_audio_cover(cached_audio_thumb)
                 img.thumbnail((side, side), Image.Resampling.LANCZOS)
                 img.save(target, format='JPEG', quality=85 if want_large else 82, optimize=True)
-            return _serve_cached_img(target)
+            return _serve_audio_cover(target)
         except Exception:
             resp = Response(raw_bytes, mimetype=mime_fallback)
             resp.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
@@ -2995,7 +3012,7 @@ def caratula(filename):
 
         # Portada puesta a mano que no cabe en el archivo (WAV, solo lectura): solo existe la de 360
         if want_large and os.path.isfile(cached_audio_thumb):
-            return _serve_cached_img(cached_audio_thumb)
+            return _serve_audio_cover(cached_audio_thumb)
 
         # No envenenar _NO_COVER_CACHE cuando hubo error de E/S o disco dormido
         if not disk_io_failed and len(_NO_COVER_CACHE) < 25000:
@@ -3160,58 +3177,17 @@ def _download_square_cover_from_url(url: str, max_size: int = 500):
 
 
 def _fetch_official_square_cover_jpeg(artist: str = '', title: str = '', preferred_url: str = ''):
-    """Obtiene carátula oficial cuadrada 1:1 en JPEG: Spotify -> iTunes 600x600 -> Deezer 1000x1000."""
+    """Carátula oficial cuadrada en JPEG: la de Spotify si se conoce, o la de Deezer o iTunes si coinciden artista y título."""
     if preferred_url:
-        raw = _download_square_cover_from_url(preferred_url)
+        raw = _download_square_cover_from_url(preferred_url, max_size=1080)
         if raw:
             return raw, 'Spotify'
-
-    clean_artist = str(artist or '').strip()
-    clean_title = str(title or '').strip()
-    clean_title = re.sub(r'\s*[\(\[](?:official\s*(?:video|audio|lyric)|lyrics?|hd|4k|remastered)[\)\]]', '', clean_title, flags=re.IGNORECASE).strip()
-    query = f"{clean_artist} {clean_title}".strip() if clean_artist else clean_title
-    if not query or len(query) < 2:
-        return None, ''
-
-    # 1. iTunes / Apple Music Search API (600x600 oficial cuadrada)
     try:
-        r = requests.get(
-            'https://itunes.apple.com/search',
-            params={'media': 'music', 'entity': 'song', 'limit': 3, 'term': query},
-            timeout=6,
-        )
-        if r.status_code == 200:
-            for item in (r.json() or {}).get('results') or []:
-                art = str(item.get('artworkUrl100') or '').strip()
-                if not art:
-                    continue
-                art_hd = re.sub(r'/\d+x\d+bb\.', '/600x600bb.', art)
-                raw = _download_square_cover_from_url(art_hd)
-                if raw:
-                    return raw, 'iTunes'
-    except Exception:
-        pass
-
-    # 2. Deezer Public API (cover_xl 1000x1000 / cover_big 500x500)
-    try:
-        r = requests.get(
-            'https://api.deezer.com/search',
-            params={'q': query, 'limit': 3},
-            timeout=6,
-        )
-        if r.status_code == 200:
-            for item in (r.json() or {}).get('data') or []:
-                alb = item.get('album') or {}
-                art = str(alb.get('cover_xl') or alb.get('cover_big') or '').strip()
-                if not art:
-                    continue
-                raw = _download_square_cover_from_url(art)
-                if raw:
-                    return raw, 'Deezer'
-    except Exception:
-        pass
-
-    return None, ''
+        hit = cover_match.find_official(artist, title)
+    except cover_match.SourceUnavailable:
+        hit = None
+    raw = _download_square_cover_from_url(hit['url'], max_size=1080) if hit else None
+    return (raw, hit['source']) if raw else (None, '')
 
 
 def _embed_cover_jpeg_into_audio(audio_path: str, jpeg_bytes: bytes) -> bool:
@@ -3276,6 +3252,18 @@ def _get_audio_embedded_cover_bytes(audio_path: str):
     return None
 
 
+def _same_picture(img, other_path) -> bool:
+    """Indica si dos imágenes son la misma portada a distinto tamaño."""
+    try:
+        with Image.open(other_path) as other:
+            if abs(img.width / img.height - other.width / other.height) > 0.06:
+                return False
+            a, b = (i.convert('L').resize((16, 16), Image.Resampling.BOX).tobytes() for i in (img, other))
+        return sum(abs(x - y) for x, y in zip(a, b)) / len(a) < 14
+    except Exception:
+        return True
+
+
 def _audio_has_embedded_cover(audio_path: str) -> bool:
     """Indica rápidamente si el archivo de audio ya contiene una portada embebida."""
     return bool(_get_audio_embedded_cover_bytes(audio_path))
@@ -3320,7 +3308,7 @@ def _write_cached_audio_cover(rel_path: str, jpeg_bytes: bytes):
     with open(dst, 'wb') as f:
         f.write(out_bytes)
     try:
-        os.remove(os.path.join(audio_cache_dir, f"{path_hash}_lg.jpg"))  # la grande se rehace con la nueva
+        os.remove(os.path.join(audio_cache_dir, f"{path_hash}_hd.jpg"))  # la grande se rehace con la nueva
     except OSError:
         pass
     base = os.path.splitext(os.path.basename(rel_path.replace('\\', '/')))[0]
@@ -5699,6 +5687,8 @@ def _library_task_running():
         return 'mantenimiento'
     if state.RESCAN_STATUS.get('active'):
         return state.RESCAN_STATUS.get('stage') or 'scanning'
+    if state.COVER_JOB.get('active'):
+        return 'covers'
     return 'genres' if state.GENRE_TAG_STATUS.get('active') else ''
 
 

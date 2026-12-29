@@ -6,7 +6,7 @@
  * ============================================================================
  */
 const _SW_PARAMS = new URL(self.location.href).searchParams;
-const VERSION = _SW_PARAMS.get('v') || '5.0.2.44.26';
+const VERSION = _SW_PARAMS.get('v') || '5.0.2.44.29';
 const OFFLINE_MEDIA_CACHE = 'kraken-offline-media-v1';
 const APP_CACHE = `kraken-app-${VERSION}`;
 const THUMBS_CACHE = 'kraken-thumbs-v2';
@@ -81,9 +81,14 @@ const APP_SHELL = [
   '/assets/js/video-catalog.js',
   '/assets/js/video-collections.js',
   '/assets/js/admin-settings.js',
+  '/assets/js/account-menu.js',
   '/assets/js/playlists-batch.js',
+  '/assets/js/song-actions.js',
+  '/assets/js/folders.js',
   '/assets/js/maintenance.js',
+  '/assets/js/cover-fixer.js',
   '/assets/js/tag-editor.js',
+  '/assets/js/equalizer.js',
   '/assets/js/audio-player.js',
   '/assets/js/podcasts.js',
   '/assets/js/video-player.js',
@@ -300,7 +305,8 @@ self.addEventListener('fetch', event => {
   if (url.origin !== self.location.origin) return;
 
   // Nunca interceptar /api/status para permitir verificación directa de sesión
-  if (url.pathname.startsWith('/api/status')) {
+  // ni los fragmentos de vista previa, que no deben ocupar sitio en la caché de la app
+  if (url.pathname.startsWith('/api/status') || url.pathname.startsWith('/api/video/clip/')) {
     return;
   }
 
@@ -360,6 +366,12 @@ self.addEventListener('fetch', event => {
   if (APP_SHELL.includes(url.pathname)) {
     if (url.pathname !== '/') {
       event.respondWith((async () => {
+        const wanted = url.searchParams.get('v');
+        if (wanted && wanted !== VERSION && !(await getOfflineMode())) {
+          // La página ya es de otra versión: sus archivos se piden al servidor, no a la copia de la anterior
+          const fresh = await fetch(event.request).catch(() => null);
+          if (fresh && fresh.ok) return fresh;
+        }
         const cache = await caches.open(APP_CACHE);
         const cached = await cache.match(url.pathname, { ignoreSearch: true })
           || await cache.match(event.request, { ignoreSearch: true });

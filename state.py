@@ -37,6 +37,9 @@ RESCAN_STATUS = {
 }
 # Puesta al día de la biblioteca: pasos encadenados (ver /api/maintenance/run)
 MAINTENANCE = {"active": False, "cancel_requested": False, "tasks": [], "index": 0, "task": "", "results": {}}
+# Revisión de portadas de música (ver routes/covers.py)
+COVER_JOB = {"active": False, "cancel_requested": False, "kind": "", "total": 0, "done": 0, "changed": 0, "failed": 0,
+             "missing": [], "current": "", "message": ""}
 GENRE_TAG_STATUS = {
     "active": False, "cancel_requested": False, "mode": None, "dry_run": False,
     "total_artists": 0, "processed_artists": 0, "total_files": 0,
@@ -401,8 +404,8 @@ def cleanup_inactive_users():
         time_module.sleep(10)
 
 
-def cleanup_audio_saver_cache(cache_dir=None, max_bytes=500 * 1024 * 1024):
-    """Limpia por LRU (más antiguos primero) los .m4a cacheados de ahorro de datos en audio."""
+def cleanup_audio_saver_cache(cache_dir=None, max_bytes=500 * 1024 * 1024, ext='.m4a'):
+    """Limpia por LRU (más antiguos primero) los archivos `ext` cacheados (audio con ahorro de datos, fragmentos de video)."""
     try:
         if not cache_dir:
             import config as _cfg
@@ -412,7 +415,7 @@ def cleanup_audio_saver_cache(cache_dir=None, max_bytes=500 * 1024 * 1024):
         entries = []
         total_size = 0
         for name in os.listdir(cache_dir):
-            if not name.endswith('.m4a'):
+            if not name.endswith(ext) or '.tmp.' in name:
                 continue
             full = os.path.join(cache_dir, name)
             try:

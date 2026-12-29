@@ -129,7 +129,7 @@
                 <h3 class="krk-season-modal-title">${cfg.title}</h3>
                 <p class="krk-season-modal-sub">${cfg.subtitle}</p>
                 <p class="krk-season-modal-tip">
-                    Si prefieres el diseño clásico sin efectos, puedes desactivarlo ahora o cuando quieras desde tu <strong>Panel de Usuario</strong> (tu avatar arriba a la derecha) → <strong>Tema de Temporada</strong>.
+                    Si prefieres el diseño clásico sin efectos, puedes desactivarlo ahora o cuando quieras desde el menú de tu avatar (arriba a la derecha) → <strong>Temporada</strong>.
                 </p>
                 <div class="krk-season-modal-actions">
                     <button type="button" class="krk-season-btn-primary" data-action="keep">¡Genial, disfrutar!</button>
@@ -254,7 +254,7 @@
                 const logoHost = topbar?.querySelector('img[alt="Logo"]')?.parentElement || topbar?.querySelector('.krk-logo-wrap');
                 if (logoHost) {
                     logoHost.style.position = 'relative';
-                    logoHost.insertAdjacentHTML('beforeend', `<img class="krk-season-hat" src="${BASE_PATH}kraken_winter_hat.svg" width="22" height="17" alt="" />`);
+                    logoHost.insertAdjacentHTML('beforeend', `<img class="krk-season-hat" src="${BASE_PATH}kraken_winter_hat.svg" width="17" height="13" alt="" />`);
                 }
                 const mbNav = document.getElementById('mobile-bottom-nav');
                 mountSnowCap(mbNav, 'krk-snow-cap--top');

@@ -10,6 +10,8 @@ COUNTRY_NAMES = {
     'LU': 'Luxemburgo', 'AT': 'Austria', 'CH': 'Suiza', 'IE': 'Irlanda', 'TH': 'Tailandia', 'ID': 'Indonesia', 'TR': 'Turquía',
     'GR': 'Grecia', 'CZ': 'Rep. Checa', 'HU': 'Hungría', 'RO': 'Rumanía', 'UA': 'Ucrania', 'PT': 'Portugal', 'ZA': 'Sudáfrica',
     'IL': 'Israel', 'PH': 'Filipinas', 'VN': 'Vietnam', 'EG': 'Egipto', 'NG': 'Nigeria',
+    'DO': 'República Dominicana', 'EC': 'Ecuador', 'BO': 'Bolivia', 'PY': 'Paraguay', 'CR': 'Costa Rica', 'GT': 'Guatemala',
+    'BG': 'Bulgaria', 'EE': 'Estonia', 'LT': 'Lituania', 'LV': 'Letonia',
 }
 
 DECADES = (

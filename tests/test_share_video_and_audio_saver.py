@@ -215,6 +215,41 @@ class TestShareVideoAndAudioSaver(unittest.TestCase):
         self.assertTrue(r.data.startswith(b'ID3FAKEAUDIO_'))
         r.close()
 
+    def test_video_clip_is_built_once_and_respects_adult_lock(self):
+        built = []
+
+        def fake_build(source, target, duration):
+            built.append(str(source))
+            target.write_bytes(b'CLIP' * 600)
+            return True
+
+        with patch('routes.media._build_video_clip', side_effect=fake_build), \
+                patch('routes.media._CLIP_MIN_FREE_BYTES', 0):
+            url = f'/api/video/clip/{self.movie_id}'
+            self.assertEqual(self.client.get(url, headers=self.headers).status_code, 202)
+            for _ in range(50):
+                r = self.client.get(url, headers=self.headers)
+                if r.status_code == 200:
+                    break
+                time.sleep(0.02)
+            self.assertEqual((r.status_code, r.mimetype), (200, 'video/mp4'))
+            r.close()
+            self.client.get(url, headers=self.headers).close()
+            self.assertEqual(len(built), 1)
+
+            remote = {'X-Forwarded-For': '8.8.8.8'}
+            self.assertEqual(self.client.get(url, headers=remote).status_code, 401)
+            conn = db_mod.get_db()
+            conn.execute("INSERT INTO users (email, sid, username, avatar_url, is_superadmin, pin_hash, created_at, role) "
+                         "VALUES ('ana@kraken.local', 'sid_ana', 'Ana', '/avatars/a.png', 0, ?, ?, 'user')", (hash_password('pass12345'), time.time()))
+            conn.commit()
+            conn.close()
+            user = {'Authorization': f"Bearer {create_token('ana@kraken.local', 'Ana', False, role='user')}"}
+            self.assertEqual(self.client.get(url, headers=user).status_code, 200)
+            self.assertEqual(self.client.get(f'/api/video/clip/{self.adult_id}', headers=user).status_code, 403)
+            self.assertEqual(self.client.get(f'/api/video/clip/{self.audio_id}', headers=self.headers).status_code, 404)
+            self.assertEqual(len(built), 1)
+
     def test_audio_saver_stream_range_206(self):
         # Original quality -> 206 Partial Content
         r_orig = self.client.get(

@@ -1072,8 +1072,8 @@ function _loadImageWithFallback(url) {
             img.crossOrigin = 'anonymous';
             img.onload = () => resolve(img);
             img.onerror = () => {
-                if (src.endsWith('?size=lg')) {
-                    tryUrl(src.replace('?size=lg', ''), false);
+                if (src.endsWith('?size=hd')) {
+                    tryUrl(src.replace('?size=hd', ''), false);
                 } else if (!isFallback && src !== '/static/default_cover.jpg') {
                     tryUrl('/static/default_cover.jpg', true);
                 } else {
@@ -1572,7 +1572,7 @@ async function openStoryCardModal(opts = {}) {
 
     // Portada grande: la normal (360 px) se veía borrosa al ampliarla en la tarjeta
     let coverUrl = opts.cover || _resolveTrackCoverUrl(track);
-    if (coverUrl.startsWith('/caratula/') && !coverUrl.includes('?')) coverUrl += '?size=lg';
+    if (coverUrl.startsWith('/caratula/') && !coverUrl.includes('?')) coverUrl += '?size=hd';
     const seq = ++_storyState.openSeq;
     _storyState.track = track;
     _storyState.coverUrl = coverUrl;

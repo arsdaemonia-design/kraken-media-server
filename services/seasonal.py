@@ -5,8 +5,11 @@ Respeta el filtro de Modo Niños (is_kid_safe_video) existente en Kraken.
 """
 
 from datetime import datetime
+from functools import lru_cache
 import hashlib
 import random
+import re
+import unicodedata
 
 
 # Ventanas cortas 86/14 alineadas con assets/js/seasonal.js
@@ -25,7 +28,7 @@ SEASON_RULES = {
         "video_title": "Especial de Invierno y Navidad",
         "video_eyebrow": "TEMPORADA INVERNAL",
         "video_keywords": [
-            "christmas", "navidad", "santa", "noel", "winter", "invierno",
+            "christmas", "navidad", "santa claus", "santa clause", "noel", "winter", "invierno",
             "snow", "nieve", "grinch", "elf", "polar", "holiday", "año nuevo",
             "new year", "home alone", "mi pobre angelito", "klaus", "krampus",
         ],
@@ -33,8 +36,8 @@ SEASON_RULES = {
         "music_title": "Banda Sonora de Invierno & Navidad",
         "music_keywords": [
             "christmas", "navidad", "xmas", "winter", "invierno", "jingle",
-            "silent night", "noche de paz", "santa", "snow", "villancico",
-            "holiday", "noel", "feliz navidad",
+            "silent night", "noche de paz", "santa claus", "santa baby", "santa tell me",
+            "snow", "let it snow", "villancico", "holidays", "noel",
         ],
         "music_genres_fallback": ["jazz", "acoustic", "lo-fi", "classical", "ambient", "chill"],
     },
@@ -148,6 +151,17 @@ def get_active_season(now=None, override=None):
     return "autumn"
 
 
+def _plain(text):
+    text = unicodedata.normalize("NFD", str(text or "").lower())
+    return "".join(ch for ch in text if not unicodedata.combining(ch))
+
+
+@lru_cache(maxsize=None)
+def _word_patterns(keywords):
+    """Palabras completas (con plural): "sol" no debe encontrar "solo" ni "rain" encontrar "train"."""
+    return tuple(re.compile(rf"(?<![a-z0-9]){re.escape(_plain(kw))}(?:e?s)?(?![a-z0-9])") for kw in keywords)
+
+
 def _daily_rng(salt=""):
     day_key = datetime.now().strftime("%Y-%m-%d") + ":" + salt
     seed = int(hashlib.sha256(day_key.encode("utf-8")).hexdigest()[:12], 16)
@@ -171,12 +185,13 @@ def build_seasonal_video_row(videos, season_key=None, limit=18, kid_safe_fn=None
             str(v.get("tmdb_keywords") or ""),
             str(v.get("tmdb_overview") or ""),
             str(v.get("path") or v.get("rel_path") or ""),
-        ]).lower()
+        ])
+        haystack = _plain(haystack)
         genres = str(v.get("tmdb_genres") or v.get("genre") or "").lower()
 
         score = 0
-        for kw in rule["video_keywords"]:
-            if kw in haystack:
+        for word in _word_patterns(tuple(rule["video_keywords"])):
+            if word.search(haystack):
                 score += 5
         if score > 0:
             for g in rule["video_genres_boost"]:
@@ -209,15 +224,11 @@ def build_seasonal_music_row(tracks, season_key=None, limit=24, now=None):
     fallback_matches = []
 
     for t in tracks:
-        haystack = " ".join([
-            str(t.get("title") or ""),
-            str(t.get("album") or ""),
-            str(t.get("artist") or ""),
-            str(t.get("path") or t.get("rel_path") or ""),
-        ]).lower()
+        # Sin artista ni ruta: "Cartel de Santa" o "Snow Patrol" no son música de temporada
+        haystack = _plain(" ".join(str(t.get(k) or "") for k in ("title", "album", "genre")))
         genre = str(t.get("genre") or "").lower()
 
-        if any(kw in haystack for kw in rule["music_keywords"]):
+        if any(word.search(haystack) for word in _word_patterns(tuple(rule["music_keywords"]))):
             direct_matches.append(t)
         elif any(g in genre for g in rule["music_genres_fallback"]):
             fallback_matches.append(t)

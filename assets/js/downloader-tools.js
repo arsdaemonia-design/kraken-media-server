@@ -2487,7 +2487,7 @@ await loadDuplicateCandidates();
                 // 3. UI: Cambiar título DESKTOP Y MÓVIL
                 const titleDesktop = document.getElementById('lib-title-desktop');
                 const titleMobile = document.getElementById('lib-title-mobile');
-                const playlistTitle = "📋 " + nombre;
+                const playlistTitle = nombre;
 
                 if (titleDesktop) titleDesktop.innerText = playlistTitle;
                 if (titleMobile) titleMobile.innerText = playlistTitle;

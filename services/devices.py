@@ -143,6 +143,35 @@ def list_for(email):
     return sorted(out, key=lambda d: -d['last_seen'])
 
 
+def _is_browser(dev):
+    return dev['id'].startswith('sess_') and not dev['custom_name']
+
+
+def merge_repeated(items):
+    """Quita los navegadores apagados y sin nombre propio que repiten a otro más reciente del mismo tipo.
+
+    `items` viene ordenado: primero este aparato, luego los encendidos y después los apagados por fecha.
+    """
+    seen, out = set(), []
+    for dev in items:
+        same = (dev['default_name'], dev['type'])
+        if not dev.get('online') and not dev.get('is_this') and _is_browser(dev) and same in seen:
+            continue
+        seen.add(same)
+        out.append(dev)
+    return out
+
+
+def repeated_ids(email, device_id):
+    """Los navegadores sin nombre propio que `merge_repeated` puede haber escondido detrás de este."""
+    mine = list_for(email)
+    dev = next((d for d in mine if d['id'] == device_id), None)
+    if not dev or not device_id.startswith('sess_'):
+        return []
+    return [d['id'] for d in mine if d['id'] != device_id and _is_browser(d)
+            and (d['default_name'], d['type']) == (dev['default_name'], dev['type'])]
+
+
 def rename(email, device_id, name):
     """Nombre vacío = volver al de fábrica. Devuelve False si no es de esta cuenta."""
     key = (_norm(email), device_id)

@@ -11,8 +11,7 @@
         { key: 'sync', icon: 'fa-rotate', name: 'Buscar archivos nuevos', text: 'Añade lo nuevo y quita lo que ya no está en el disco.' },
         { key: 'video', icon: 'fa-film', name: 'Completar películas y series', text: 'Póster, sinopsis, reparto, sagas y subtítulos que falten.' },
         { key: 'kids', icon: 'fa-child-reaching', name: 'Clasificar para niños', text: 'Completa la edad recomendada que usa el Modo Niños.' },
-        { key: 'music', icon: 'fa-music', name: 'Corregir géneros de música', text: 'Completa los que faltan y une los repetidos.' },
-        { key: 'covers', icon: 'fa-image', name: 'Buscar portadas de música', text: 'Pone portada a las canciones que no tienen. Puede tardar mucho.', off: true }
+        { key: 'music', icon: 'fa-music', name: 'Corregir géneros de música', text: 'Completa los que faltan y une los repetidos.' }
     ];
     let timer = null, dlg = null, wasActive = false;
 
@@ -108,9 +107,14 @@
                     <input type="checkbox" value="${t.key}" ${t.off ? '' : 'checked'} class="w-5 h-5 mt-0.5 accent-emerald-500">
                 </label>`).join('')}
             </div>
+            <button type="button" data-covers class="w-full mt-2 flex items-center gap-3 p-3 rounded-xl bg-white/5 hover:bg-white/10 text-left transition">
+                <i class="fa-solid fa-image w-5 text-center text-emerald-400"></i>
+                <span class="flex-1"><span class="block text-sm font-bold text-white">Corregir portadas de música</span><span class="block text-xs text-zinc-400 mt-0.5">Te muestra antes y después, y se puede deshacer.</span></span>
+                <i class="fa-solid fa-chevron-right text-xs text-zinc-500"></i>
+            </button>
             <label class="flex items-center gap-3 mt-3 p-3 rounded-xl bg-white/[0.04] text-xs text-zinc-300 cursor-pointer">
                 <input type="checkbox" data-files checked class="w-4 h-4 accent-emerald-500">
-                <span>Guardar géneros y portadas también dentro de cada canción</span>
+                <span>Guardar los géneros también dentro de cada canción</span>
             </label>
             <p data-msg role="status" class="text-xs text-zinc-400 mt-3 min-h-[1rem]"></p>
             <div class="sticky -bottom-5 -mx-5 -mb-5 px-5 py-3 mt-2 bg-[#0c0e13] border-t border-white/10 flex items-center justify-between gap-2">
@@ -135,6 +139,7 @@
         box.querySelector('[data-stop]').addEventListener('click', async () => {
             try { await call('/api/maintenance/stop', {}); await refresh(); } catch (e) { box.querySelector('[data-msg]').textContent = e.message; }
         });
+        box.querySelector('[data-covers]').addEventListener('click', () => { dlg.close(); window.krkFixCovers(); });
         box.querySelector('[data-advanced]').addEventListener('click', () => { dlg.close(); autoCompletarGeneros(); });
         refresh(true);
         stopWatching();
