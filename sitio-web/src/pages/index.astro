@@ -19,12 +19,13 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, ''); const desc = 'Tu bibli
     <link rel="icon" href={`${base}/icono-64.png`} /><link rel="apple-touch-icon" href={`${base}/icono-180.png`} />
     <meta property="og:type" content="website" /><meta property="og:locale" content="es_MX" /><meta property="og:title" content="Kraken Media Server" /><meta property="og:description" content={desc} />
     <meta property="og:image" content={new URL(`${base}/compartir.jpg`, Astro.site)} /><meta name="twitter:card" content="summary_large_image" />
+    <style is:inline>.hero .acciones{column-gap:16px}.descargas{display:inline-flex;align-items:center;gap:.4rem;margin:0;padding:.3em .75em;font-size:.88em;white-space:nowrap;border:2px solid var(--verde);border-radius:99px;font-weight:650}.descargas::before{content:"↓";color:var(--luz)}.floatingchat-container-wrap,.floatingchat-container-wrap-mobi,.floating-chat-kofi-popup-iframe,.floating-chat-kofi-popup-iframe-mobi{left:var(--lado)!important}.floatingchat-container-wrap,.floatingchat-container-wrap-mobi{bottom:0!important}</style>
   </head>
   <body data-base={base}>
     <a class="saltar" href="#contenido">Saltar al contenido</a>
     <header class="barra"><a href="#inicio" class="marca" aria-label="Kraken, inicio"><Image src={logo} alt="" width={44} height={44} loading="eager" /><b>KRAKEN</b></a>
       <button class="menu" type="button" aria-expanded="false" aria-controls="nav">Menú</button>
-      <nav id="nav" aria-label="Principal"><a href="#musica">Música</a><a href="#video">Video</a><a href="#acceso">Acceso</a><a href="#pantallas">Pantallas</a><a href="#instalar">Instalar</a><a href="#preguntas">Preguntas</a><a href={sitio.repo}>GitHub</a>{sitio.kofi && <a href={`https://ko-fi.com/${sitio.kofi}`}>Donar</a>}<a class="boton" href={sitio.descargas ?? '#instalar'}>Descargar</a></nav></header>
+      <nav id="nav" aria-label="Principal"><a href="#musica">Música</a><a href="#video">Video</a><a href="#acceso">Acceso</a><a href="#pantallas">Pantallas</a><a href="#instalar">Instalar</a><a href="#preguntas">Preguntas</a><a href={sitio.repo}>GitHub</a><a class="boton" href={sitio.descargas ?? '#instalar'}>Descargar</a></nav></header>
     <Brazo />
     <main id="contenido"><Viaje /><Musica /><Video /><Visual /><Mas /><Acceso /><Pantallas /><Instalar /><Preguntas /><Aviso /></main>
     <Final />
@@ -38,5 +39,19 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, ''); const desc = 'Tu bibli
         'floating-chat.donateButton.text-color': '#02120c'
       });
     </script></>}
+<script is:inline>
+// Real download count, straight from GitHub Releases. The number in the page stays if GitHub does not answer.
+(async () => {
+  const pon = (n) => { if (n > 0) document.querySelectorAll("[data-descargas]").forEach((e) => e.textContent = n.toLocaleString("en-US")); };
+  try {
+    const guardado = JSON.parse(sessionStorage.getItem("descargas-kraken-media-server"));
+    if (guardado) return pon(guardado);
+    const r = await fetch("https://api.github.com/repos/arsdaemonia-design/kraken-media-server/releases?per_page=100");
+    if (!r.ok) return;
+    const n = (await r.json()).flatMap((v) => v.assets).filter((a) => !a.name.startsWith("SHA256")).reduce((t, a) => t + a.download_count, 0);
+    pon(n); sessionStorage.setItem("descargas-kraken-media-server", n);
+  } catch {}
+})();
+</script>
   </body>
 </html>

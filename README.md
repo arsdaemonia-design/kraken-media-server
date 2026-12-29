@@ -1,5 +1,7 @@
 # 🐙 Kraken Media Server (`v5.0.2.44.26`)
 
+[![Descargas](https://img.shields.io/github/downloads/arsdaemonia-design/kraken-media-server/total?label=descargas&color=d847ee&labelColor=0b0f17)](https://github.com/arsdaemonia-design/kraken-media-server/releases)
+
 Kraken es un servidor de medios para tu casa. Organiza tu **música, películas, series y anime**, y los reproduce en la computadora, el celular, Android TV y Roku. Tus archivos se quedan en tu disco.
 
 > 📘 **¿Quieres aprender a usarlo?** Lee la **[Guía de usuario](GUIA_DE_USUARIO.md)**: instalación, túnel, usuarios, contraseñas, APIs y todas las funciones paso a paso.
