@@ -330,11 +330,11 @@ async function executeImport() {
 
 /**
  * `confirmarBorrarCarpeta(folderPath)`
- * Solicita confirmación para eliminar una carpeta completa del disco.
+ * Pide confirmación y envía una carpeta completa a la Papelera.
  */
 function confirmarBorrarCarpeta(folderPath) {
     if (!ensureAdmin()) return;
-    if (confirm(`⚠️ ¿ESTÁS SEGURO?\n\nVas a eliminar la carpeta "${folderPath}" y TODAS las canciones que contiene.\n\nEsta acción no se puede deshacer.`)) {
+    if (confirm(`¿Enviar a la Papelera la carpeta "${folderPath}" y TODO lo que contiene?`)) {
         // Llamada al Backend (Asegúrate de tener esta ruta en Python)
         fetch('/api/delete_folder_batch', {
             method: 'POST',
@@ -344,7 +344,7 @@ function confirmarBorrarCarpeta(folderPath) {
             .then(r => r.json())
             .then(data => {
                 if (data.status === 'ok') {
-                    showToast('Carpeta eliminada', 'success');
+                    showToast('Carpeta en la Papelera', 'success');
                     // Recargamos la librería para que desaparezca
                     location.reload();
                 } else {

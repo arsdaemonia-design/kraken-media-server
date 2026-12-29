@@ -860,7 +860,7 @@ function abrirEditorMasivo(pathOverride) {
             if (typeof showToast === 'function') showToast('Solo el administrador puede eliminar archivos', 'warning');
             return;
         }
-        if (!confirm(`⚠️ PELIGRO ⚠️\n\n¿Estás seguro de que quieres BORRAR FÍSICAMENTE ${selectedFiles.size} archivos?\n\nEsta acción NO se puede deshacer.`)) return;
+        if (!confirm(`¿Enviar ${selectedFiles.size} archivo(s) a la Papelera?\n\nTambién se quitan de tus playlists.`)) return;
         if (!ensureAdmin()) return;
         const res = await fetch('/borrar_masivo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paths: Array.from(selectedFiles) }) });
         const d = await res.json();
@@ -868,7 +868,13 @@ function abrirEditorMasivo(pathOverride) {
             clearPinIfInvalid(d.error);
             alert(d.error);
         }
-        else { showToast(`Se eliminaron ${d.count} archivos correctamente.`); toggleSelectionMode(); cargarLib(); }
+        else {
+            const failed = d.failed || [];
+            if (failed.length) alert(`${d.count} en la Papelera · ${failed.length} sin borrar\n\n${failed.slice(0, 10).map(f => `${f.path}: ${f.error}`).join('\n')}${failed.length > 10 ? `\n…y ${failed.length - 10} más` : ''}`);
+            else showToast(`${d.count} archivo(s) en la Papelera`, 'success');
+            toggleSelectionMode();
+            cargarLib();
+        }
     }
     /**
      * `abrirMover(path)`
@@ -924,7 +930,7 @@ function abrirEditorMasivo(pathOverride) {
             return;
         }
         const safePath = typeof safeDecodePath === 'function' ? safeDecodePath(path) : path;
-        if (!opts.confirmed && !confirm(`¿Eliminar definitivamente este archivo del disco?\n\n${safePath}\n\nNo se puede deshacer.`)) return;
+        if (!opts.confirmed && !confirm(`¿Enviar este archivo a la Papelera?\n\n${safePath}\n\nTambién se quita de tus playlists.`)) return;
         if (ensureAdmin()) {
             await fetch('/borrar', {
                 method: 'POST',

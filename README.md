@@ -1,4 +1,4 @@
-# 🐙 Kraken Media Server (`v5.0.2.44.29`)
+# 🐙 Kraken Media Server (`v5.0.2.44.30`)
 
 [![Descargas](https://img.shields.io/github/downloads/arsdaemonia-design/kraken-media-server/total?label=descargas&color=d847ee&labelColor=0b0f17)](https://github.com/arsdaemonia-design/kraken-media-server/releases)
 
@@ -12,7 +12,7 @@ Kraken es un servidor de medios para tu casa. Organiza tu **música, películas,
 
 | Parte | Versión | Archivo |
 | :--- | :--- | :--- |
-| Servidor, web y app de Mac (Apple Silicon) | `5.0.2.44.29` | `Kraken_Media_Server_macOS_Apple-Silicon_v5.0.2.44.29.dmg` |
+| Servidor, web y app de Mac (Apple Silicon) | `5.0.2.44.30` | `Kraken_Media_Server_macOS_Apple-Silicon_v5.0.2.44.30.dmg` |
 | Android TV y Google TV | `5.0.2.44.24` | `KrakenTV.apk` |
 | Teléfono Android | `5.0.2.44.24` | `KrakenMobile.apk` |
 | Roku | `5.0.50` | `KrakenRoku.zip` |
@@ -265,7 +265,7 @@ En iPhone se usa la web, con **Agregar a pantalla de inicio**.
 
 | Qué | Cómo |
 | :--- | :--- |
-| App de Mac (`.dmg`) | `bash generar_dmg_mac.command 5.0.2.44.29` |
+| App de Mac (`.dmg`) | `bash generar_dmg_mac.command 5.0.2.44.30` |
 | App de Windows (`.exe`) | `generar_exe_windows.bat`, en Windows |
 | Android TV y teléfono | `bash generar_apk_android.command` |
 | Roku | `KrakenRoku.zip` contiene la carpeta `KrakenRoku/` empaquetada |
@@ -292,11 +292,11 @@ En iPhone se usa la web, con **Agregar a pantalla de inicio**.
 Al subir una etiqueta, GitHub Actions compila Mac (Apple Silicon e Intel), Windows, Android y Roku, y publica todo en [Releases](https://github.com/arsdaemonia-design/kraken-media-server/releases). La etiqueta debe coincidir con `OFFLINE_VERSION`:
 
 ```bash
-git tag v5.0.2.44.29
+git tag v5.0.2.44.30
 ```
 
 ```bash
-git push origin v5.0.2.44.29
+git push origin v5.0.2.44.30
 ```
 
 Los APK solo se adjuntan si el repositorio tiene el secreto `ANDROID_KEYSTORE_BASE64`: la firma de los APK anteriores, en base64. Con otra firma, Android no deja actualizar encima.

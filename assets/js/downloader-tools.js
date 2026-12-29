@@ -1721,7 +1721,7 @@ function toggleSidebar() {
  */
 async function borrarArchivo(path) {
     const safePath = typeof safeDecodePath === 'function' ? safeDecodePath(path) : path;
-    if (!confirm("¿Estás seguro de eliminar este archivo permanentemente?")) return;
+    if (!confirm("¿Enviar este archivo a la Papelera?")) return;
     if (!ensureAdmin()) return;
 
     const res = await fetch('/borrar', {
@@ -1868,7 +1868,7 @@ function showDuplicatesPanel() {
                         <div class="flex items-center justify-between gap-4 p-5 border-b border-white/10">
                             <div>
                                 <h2 class="text-white text-lg font-bold flex items-center gap-2"><i class="fa-solid fa-copy text-amber-400"></i> Posibles duplicados</h2>
-                                <p class="text-zinc-400 text-xs mt-1">Solo son sugerencias. No se elimina nada sin que tú lo decidas.</p>
+                                <p class="text-zinc-400 text-xs mt-1">Solo analiza música, no video. Son sugerencias: nada se borra sin que tú lo decidas, y lo borrado va a la Papelera.</p>
                             </div>
                             <div class="flex items-center gap-2">
                                 <button onclick="startDuplicateScan()" class="px-3 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500 text-amber-300 hover:text-black border border-amber-500/30 text-xs font-bold transition"><i class="fa-solid fa-magnifying-glass mr-1"></i> Analizar biblioteca</button>
@@ -1876,6 +1876,7 @@ function showDuplicatesPanel() {
                             </div>
                         </div>
                         <div id="duplicates-panel-status" class="hidden px-5 py-3 text-xs text-amber-300 bg-amber-500/5 border-b border-amber-500/10"></div>
+                        <div id="duplicates-panel-result" class="hidden px-5 py-3 text-xs border-b border-white/10" style="flex:0 0 auto;max-height:9rem;overflow-y:auto;color:#d4d4d8;"></div>
                         <div id="duplicates-panel-content" style="min-height:0;flex:1;overflow:hidden;padding:1.25rem;display:flex;flex-direction:column;gap:1rem;"><div style="text-align:center;padding:3rem 0;color:#71717a;"><i class="fa-solid fa-spinner fa-spin" style="margin-right:0.5rem;"></i>Cargando...</div></div>
                     </div>`;
                 overlay.addEventListener('click', e => { if (e.target === overlay) closeDuplicatesPanel(); });
@@ -1883,9 +1884,162 @@ function showDuplicatesPanel() {
                 loadDuplicateCandidates();
             }
 
+            const duplicateGroups = [];
+            const duplicateKeepers = new Map(); // grupo -> copia que eligió el usuario
+
+            /**
+             * `duplicateCategory(group)`
+             * Solo lo idéntico byte a byte puede seleccionarse en lote; con álbumes distintos se revisa a mano.
+             */
+            function duplicateCategory(group) {
+                const albums = new Set(group.items.map(item => String(item.album || '').trim().toLowerCase()).filter(Boolean));
+                return group.kind === 'exact' && albums.size <= 1 ? 'exact' : 'review';
+            }
+
+            function duplicateItemInfo(item) {
+                const secs = Math.round(Number(item.duration_sec || 0));
+                const length = secs ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}` : 'Duración desconocida';
+                const quality = [item.format, item.bitrate_kbps ? `${item.bitrate_kbps} kbps` : '', item.lossless ? 'Sin pérdida' : ''].filter(Boolean).join(' · ');
+                return `
+                    <div style="display:flex;align-items:flex-start;gap:0.6rem;min-width:0;">
+                        <img src="/caratula/${encodeURIComponent(item.path)}" onerror="this.onerror=null; this.src='/static/default_cover.jpg'" style="width:2.5rem;height:2.5rem;border-radius:0.4rem;object-fit:cover;background:#000;flex-shrink:0;">
+                        <div style="min-width:0;flex:1;">
+                            <div style="font-size:0.75rem;color:#fff;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(item.title || item.filename || 'Sin título')}</div>
+                            <div style="font-size:0.6875rem;color:#34d399;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(item.artist || 'Artista desconocido')}</div>
+                            <div style="font-size:0.65rem;color:#d4d4d8;font-weight:700;">${escapeHtml(quality)}${item.is_hidden ? ' · Oculta' : ''}${item.exists ? '' : ' · <span style="color:#fca5a5;">No está en el disco</span>'}</div>
+                            <div style="font-size:0.6rem;color:#71717a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(item.album || 'Sin álbum')} · ${length} · ${duplicateSize(item.size_bytes)}</div>
+                            <div style="font-size:0.58rem;color:#52525b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${escapeHtml(item.path || '')}">${escapeHtml(item.path || '')}</div>
+                        </div>
+                    </div>`;
+            }
+
+            /**
+             * `duplicateGroupHtml(index)`
+             * Dibuja un grupo: la copia que se conserva a la izquierda y las demás a la derecha.
+             */
+            function duplicateGroupHtml(index) {
+                const group = duplicateGroups[index];
+                const isExact = group.kind === 'exact';
+                const origin = group.items.find(item => item.id === group.keep_id) || group.items[0];
+                const duplicates = group.items.filter(item => item !== origin);
+                group.items.forEach(item => duplicateSelectedItems.set(String(item.id), { item, index }));
+                const small = 'padding:0.3rem 0.45rem;border-radius:0.4rem;font-size:0.6rem;font-weight:700;cursor:pointer;';
+                return `
+                    <section class="duplicate-group" id="duplicate-group-${index}" data-duplicate-category="${duplicateCategory(group)}" style="flex:0 0 auto;min-height:8rem;border:1px solid rgba(255,255,255,0.1);border-radius:0.75rem;background:rgba(255,255,255,0.025);overflow:hidden;">
+                        <div style="padding:0.65rem 0.8rem;background:rgba(245,158,11,0.08);border-bottom:1px solid rgba(255,255,255,0.08);display:flex;align-items:center;gap:0.6rem;flex-wrap:wrap;">
+                            <span style="color:${isExact ? '#fca5a5' : '#fcd34d'};font-size:0.7rem;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;"><i class="fa-solid ${isExact ? 'fa-clone' : 'fa-copy'}" style="margin-right:0.4rem;"></i>${isExact ? 'Mismo contenido' : 'Posible duplicado'}</span>
+                            <span style="color:#71717a;font-size:0.65rem;">${escapeHtml(group.reason || '')}</span>
+                            <button onclick="duplicateDismiss(${index})" title="No volver a sugerir este grupo mientras los archivos no cambien" style="${small}margin-left:auto;background:rgba(255,255,255,0.06);color:#d4d4d8;border:1px solid rgba(255,255,255,0.1);">Descartar sugerencia</button>
+                        </div>
+                        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:0.75rem;padding:0.75rem;align-items:start;">
+                            <div style="border:1px solid rgba(52,211,153,0.25);border-radius:0.65rem;padding:0.75rem;background:rgba(16,185,129,0.06);min-width:0;">
+                                <div style="font-size:0.6rem;color:#34d399;font-weight:800;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:0.55rem;"><i class="fa-solid fa-star" style="margin-right:0.3rem;"></i>Se conserva</div>
+                                ${duplicateItemInfo(origin)}
+                            </div>
+                            <div style="min-width:0;">
+                                <div style="font-size:0.6rem;color:#a1a1aa;font-weight:800;text-transform:uppercase;letter-spacing:0.08em;margin:0.15rem 0 0.45rem;">${duplicates.length} ${isExact ? 'copia' : 'archivo'}${duplicates.length === 1 ? '' : 's'} para revisar</div>
+                                <div style="display:flex;flex-direction:column;gap:0.4rem;">
+                                    ${duplicates.map(item => {
+                                        const deletable = item.exists && origin.exists && !item.kept;
+                                        return `
+                                        <div class="duplicate-item-row" style="display:grid;grid-template-columns:${isExact ? '2rem ' : ''}minmax(0,1fr);gap:0.5rem;align-items:center;padding:0.5rem;border:1px solid rgba(255,255,255,0.08);border-radius:0.55rem;background:rgba(0,0,0,0.16);${item.is_hidden ? 'opacity:0.55;' : ''}">
+                                            ${isExact ? `<input type="checkbox" class="dup-check" data-id="${item.id}" ${deletable ? '' : 'disabled'} ${duplicateSelectedIds.has(String(item.id)) ? 'checked' : ''} onchange="duplicateUpdateCounter()" aria-label="Seleccionar para borrar" style="accent-color:#fbbf24;width:1rem;height:1rem;justify-self:center;">` : ''}
+                                            <div style="min-width:0;">
+                                                ${duplicateItemInfo(item)}
+                                                <div style="display:flex;align-items:center;gap:0.25rem;flex-wrap:wrap;margin-top:0.4rem;">
+                                                    ${item.exists ? `<button onclick="duplicateKeep(${index}, ${item.id})" title="Conservar esta copia en lugar de la otra" style="${small}background:rgba(16,185,129,0.1);color:#6ee7b7;border:1px solid rgba(52,211,153,0.25);"><i class="fa-solid fa-star" style="margin-right:0.3rem;"></i>Conservar esta</button>` : ''}
+                                                    <button onclick="duplicateAction('${item.is_hidden ? 'restore' : 'hide'}', ${item.id})" title="${item.is_hidden ? 'Restaurar' : 'Ocultar'}" style="${small}background:rgba(255,255,255,0.06);color:#d4d4d8;border:1px solid rgba(255,255,255,0.1);"><i class="fa-solid ${item.is_hidden ? 'fa-eye' : 'fa-eye-slash'}"></i></button>
+                                                    ${deletable ? `<button onclick="duplicateAction('delete', ${item.id})" title="Enviar a la Papelera" style="${small}background:rgba(239,68,68,0.1);color:#fca5a5;border:1px solid rgba(239,68,68,0.25);"><i class="fa-solid fa-trash"></i></button>` : ''}
+                                                </div>
+                                            </div>
+                                        </div>`;
+                                    }).join('')}
+                                </div>
+                            </div>
+                        </div>
+                    </section>`;
+            }
+
+            /**
+             * `duplicateKeep(index, mediaId)`
+             * Cambia qué copia se conserva. Quita la selección del grupo para no borrar algo por error.
+             */
+            function duplicateKeep(index, mediaId) {
+                const group = duplicateGroups[index];
+                if (!group) return;
+                group.keep_id = mediaId;
+                duplicateKeepers.set(group.key, mediaId);
+                group.items.forEach(item => duplicateSelectedIds.delete(String(item.id)));
+                const section = document.getElementById(`duplicate-group-${index}`);
+                if (section) section.outerHTML = duplicateGroupHtml(index);
+                duplicateUpdateCounter();
+            }
+
+            /**
+             * `duplicateDismiss(index)`
+             * Guarda que el grupo no interesa; no se vuelve a sugerir mientras sus archivos no cambien.
+             */
+            async function duplicateDismiss(index) {
+                const group = duplicateGroups[index];
+                if (!group || !ensureAdmin()) return;
+                for (const item of group.items) {
+                    const res = await fetch('/api/duplicates/decision', {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ media_id: item.id, group_key: group.key, decision: 'dismiss' })
+                    });
+                    const d = await res.json().catch(() => ({}));
+                    if (!d.ok) { showToast(d.error || 'No se pudo guardar', 'error'); break; }
+                }
+                await loadDuplicateCandidates();
+            }
+
+            /**
+             * `duplicateDelete(groups, allowDifferent)`
+             * Pide al servidor que mande copias a la Papelera, grupo por grupo, y enseña qué pasó con cada archivo.
+             */
+            async function duplicateDelete(groups, allowDifferent = false) {
+                const status = document.getElementById('duplicates-panel-status');
+                const nameOf = id => duplicateSelectedItems.get(String(id))?.item?.path || `Archivo ${id}`;
+                const results = [];
+                let stopped = '';
+                for (let i = 0; i < groups.length; i++) {
+                    if (stopped) {
+                        groups[i].delete_ids.forEach(id => results.push({ path: nameOf(id), ok: false, message: `No se procesó: ${stopped}` }));
+                        continue;
+                    }
+                    if (status) status.textContent = `Comprobando y borrando... grupo ${i + 1} de ${groups.length}`;
+                    try {
+                        const res = await fetch('/api/duplicates/delete', {
+                            method: 'POST', headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ groups: [groups[i]], allow_different: allowDifferent })
+                        });
+                        const d = await res.json().catch(() => ({}));
+                        if (!d.ok) {
+                            clearPinIfInvalid(d.error);
+                            if (res.status === 401 || res.status === 403) stopped = d.error || 'sin permiso';
+                            throw new Error(d.error || 'El servidor no respondió bien; vuelve a analizar para ver el estado');
+                        }
+                        results.push(...d.results);
+                    } catch (error) {
+                        groups[i].delete_ids.forEach(id => results.push({ path: nameOf(id), ok: false, message: error.message }));
+                    }
+                }
+                duplicateSelectedIds.clear();
+                const deleted = results.filter(r => r.ok).length;
+                const box = document.getElementById('duplicates-panel-result');
+                if (box) {
+                    box.classList.remove('hidden');
+                    box.innerHTML = `<div style="font-weight:800;margin-bottom:0.35rem;">${deleted} en la Papelera · ${results.length - deleted} sin borrar</div>`
+                        + results.slice().sort((a, b) => Number(a.ok) - Number(b.ok)).map(r =>
+                            `<div style="color:${r.ok ? '#6ee7b7' : '#fca5a5'};overflow-wrap:anywhere;"><i class="fa-solid ${r.ok ? 'fa-check' : 'fa-triangle-exclamation'}" style="margin-right:0.35rem;"></i>${escapeHtml(r.path || 'Archivo')}: ${escapeHtml(r.message || '')}</div>`).join('');
+                }
+                await loadDuplicateCandidates();
+                if (deleted) cargarLib();
+            }
+
             /**
              * `loadDuplicateCandidates(offset = 0)`
-             * Consulta `/api/duplicates/status` y renderiza los grupos de duplicados exactos y posibles variantes.
+             * Consulta `/api/duplicates` y renderiza los grupos de duplicados exactos y posibles variantes.
              */
             async function loadDuplicateCandidates(offset = 0) {
                 const content = document.getElementById('duplicates-panel-content');
@@ -1908,58 +2062,13 @@ function showDuplicatesPanel() {
                     if (offset === 0) {
                         duplicateSelectedIds.clear();
                         duplicateSelectedItems.clear();
+                        duplicateGroups.length = 0;
                     }
                     const renderedGroups = data.groups.map(group => {
-                        const origin = group.items[0];
-                        const duplicates = group.items.slice(1);
-                        const normalizeDuplicateText = value => String(value || '').trim().toLowerCase();
-                        const albumNames = new Set(group.items.map(item => normalizeDuplicateText(item.album)).filter(Boolean));
-                        const hasDifferentAlbum = albumNames.size > 1;
-                        const sameAlbum = origin && origin.album && duplicates.length > 0 && duplicates.every(item => normalizeDuplicateText(item.album) === normalizeDuplicateText(origin.album));
-                        const sameTechnicalFingerprint = origin && duplicates.length > 0 && duplicates.every(item => Number(item.size_bytes || 0) === Number(origin.size_bytes || 0) && Math.abs(Number(item.duration_sec || 0) - Number(origin.duration_sec || 0)) <= 2);
-                        const strongMatch = (group.kind === 'exact' && !hasDifferentAlbum) || (sameAlbum && sameTechnicalFingerprint);
-                        const category = strongMatch ? 'exact' : 'review';
-                        const matchLabel = group.kind === 'exact' ? 'Byte a byte' : (strongMatch ? 'Mismo tamaño + álbum + duración' : 'Duración ±2 s');
-                        const compactInfo = item => `
-                            <div style="display:flex;align-items:flex-start;gap:0.6rem;min-width:0;">
-                                <img src="/caratula/${encodeURIComponent(item.path)}" onerror="this.onerror=null; this.src='/static/default_cover.jpg'" style="width:2.5rem;height:2.5rem;border-radius:0.4rem;object-fit:cover;background:#000;flex-shrink:0;">
-                                <div style="min-width:0;flex:1;">
-                                    <div style="font-size:0.75rem;color:#fff;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(item.title || item.filename || 'Sin título')}</div>
-                                    <div style="font-size:0.6875rem;color:#34d399;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(item.artist || 'Artista desconocido')}</div>
-                                    <div style="font-size:0.6rem;color:#71717a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(item.album || 'Sin álbum')} · ${formatDuration(item.duration_sec || 0)} · ${duplicateSize(item.size_bytes)}</div>
-                                    <div style="font-size:0.58rem;color:#52525b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${escapeHtml(item.path || '')}">${escapeHtml(item.path || '')}</div>
-                                </div>
-                            </div>`;
-                        duplicates.forEach(item => duplicateSelectedItems.set(String(item.id), item));
-                        if (origin) duplicateSelectedItems.set(String(origin.id), origin);
-                        return { category, html: `
-                            <section class="duplicate-group" data-duplicate-category="${category}" style="flex:0 0 auto;min-height:8rem;border:1px solid rgba(255,255,255,0.1);border-radius:0.75rem;background:rgba(255,255,255,0.025);overflow:hidden;">
-                                <div style="padding:0.65rem 0.8rem;background:rgba(245,158,11,0.08);border-bottom:1px solid rgba(255,255,255,0.08);">
-                                    <span style="color:${strongMatch ? '#fca5a5' : '#fcd34d'};font-size:0.7rem;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;"><i class="fa-solid ${strongMatch ? 'fa-clone' : 'fa-copy'}" style="margin-right:0.4rem;"></i>${group.kind === 'exact' ? 'Mismo contenido' : (strongMatch ? 'Coincidencia fuerte' : 'Posible duplicado')}</span>
-                                    <span style="color:#71717a;font-size:0.65rem;margin-left:0.6rem;">${escapeHtml(group.reason || '')}</span>
-                                </div>
-                                <div style="display:grid;grid-template-columns:minmax(220px,0.75fr) minmax(420px,1.8fr);gap:0.75rem;padding:0.75rem;align-items:start;">
-                                    <div style="border:1px solid rgba(52,211,153,0.25);border-radius:0.65rem;padding:0.75rem;background:rgba(16,185,129,0.06);min-width:0;">
-                                        <div style="font-size:0.6rem;color:#34d399;font-weight:800;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:0.55rem;"><i class="fa-solid fa-star" style="margin-right:0.3rem;"></i>Original conservado</div>
-                                        ${origin ? compactInfo(origin) : '<span style="color:#71717a;font-size:0.7rem;">Sin original identificado</span>'}
-                                    </div>
-                                    <div style="min-width:0;">
-                                        <div style="font-size:0.6rem;color:#a1a1aa;font-weight:800;text-transform:uppercase;letter-spacing:0.08em;margin:0.15rem 0 0.45rem;">${duplicates.length} duplicado${duplicates.length === 1 ? '' : 's'} para revisar</div>
-                                        <div style="display:flex;flex-direction:column;gap:0.4rem;">
-                                            ${duplicates.map(item => `
-                                                <div class="duplicate-item-row" style="display:grid;grid-template-columns:2rem minmax(0,1fr) auto;gap:0.5rem;align-items:center;padding:0.5rem;border:1px solid rgba(255,255,255,0.08);border-radius:0.55rem;background:rgba(0,0,0,0.16);${item.is_hidden ? 'opacity:0.55;' : ''}">
-                                                    <input type="checkbox" class="dup-check" data-id="${item.id}" data-path="${escapeHtml(item.path || '')}" onchange="duplicateUpdateCounter()" style="accent-color:#fbbf24;width:1rem;height:1rem;justify-self:center;">
-                                                    <div style="min-width:0;">${compactInfo(item)}</div>
-                                                    <div style="display:flex;align-items:center;gap:0.25rem;white-space:nowrap;">
-                                                        <span style="color:#a1a1aa;font-size:0.58rem;margin-right:0.25rem;">${matchLabel}</span>
-                                                        <button onclick="duplicateAction('${item.is_hidden ? 'restore' : 'hide'}', ${item.id}, this)" data-path="${escapeHtml(item.path || '')}" title="${item.is_hidden ? 'Restaurar' : 'Ocultar'}" style="padding:0.3rem 0.45rem;border-radius:0.4rem;font-size:0.6rem;font-weight:700;background:rgba(255,255,255,0.06);color:#d4d4d8;border:1px solid rgba(255,255,255,0.1);cursor:pointer;"><i class="fa-solid ${item.is_hidden ? 'fa-eye' : 'fa-eye-slash'}"></i></button>
-                                                        <button onclick="duplicateAction('delete', ${item.id}, this)" data-path="${escapeHtml(item.path || '')}" title="Eliminar" style="padding:0.3rem 0.45rem;border-radius:0.4rem;font-size:0.6rem;font-weight:700;background:rgba(239,68,68,0.1);color:#fca5a5;border:1px solid rgba(239,68,68,0.25);cursor:pointer;"><i class="fa-solid fa-trash"></i></button>
-                                                    </div>
-                                                </div>`).join('')}
-                                        </div>
-                                    </div>
-                                </div>
-                            </section>` };
+                        const chosen = duplicateKeepers.get(group.key);
+                        if (group.items.some(item => item.id === chosen && item.exists)) group.keep_id = chosen;
+                        const index = duplicateGroups.push(group) - 1;
+                        return { category: duplicateCategory(group), html: duplicateGroupHtml(index) };
                     });
                     const exactGroupsHtml = renderedGroups.filter(group => group.category === 'exact').map(group => group.html).join('');
                     const reviewGroupsHtml = renderedGroups.filter(group => group.category === 'review').map(group => group.html).join('');
@@ -1967,11 +2076,11 @@ function showDuplicatesPanel() {
                         <div class="duplicate-section-stack" style="flex:0 0 auto;display:flex;flex-direction:column;gap:0.75rem;">
                             ${exactGroupsHtml}
                         </div>
-                        ${reviewGroupsHtml ? `<details style="flex:0 0 auto;border:1px solid rgba(251,191,36,0.18);border-radius:0.75rem;background:rgba(251,191,36,0.03);overflow:hidden;"><summary style="cursor:pointer;padding:0.75rem 0.9rem;color:#fcd34d;font-size:0.7rem;font-weight:800;list-style:none;"><i class="fa-solid fa-chevron-right" style="margin-right:0.45rem;"></i>Revisar álbum distinto o posible duplicado (${renderedGroups.filter(group => group.category === 'review').length} grupos)</summary><div class="duplicate-section-stack" style="flex:0 0 auto;display:flex;flex-direction:column;gap:0.75rem;padding:0.75rem;border-top:1px solid rgba(251,191,36,0.12);">${reviewGroupsHtml}</div></details>` : ''}`;
+                        ${reviewGroupsHtml ? `<details style="flex:0 0 auto;border:1px solid rgba(251,191,36,0.18);border-radius:0.75rem;background:rgba(251,191,36,0.03);overflow:hidden;"><summary style="cursor:pointer;padding:0.75rem 0.9rem;color:#fcd34d;font-size:0.7rem;font-weight:800;list-style:none;"><i class="fa-solid fa-chevron-right" style="margin-right:0.45rem;"></i>Revisar a mano: álbum distinto o posible duplicado (${renderedGroups.filter(group => group.category === 'review').length} grupos)</summary><div class="duplicate-section-stack" style="flex:0 0 auto;display:flex;flex-direction:column;gap:0.75rem;padding:0.75rem;border-top:1px solid rgba(251,191,36,0.12);">${reviewGroupsHtml}</div></details>` : ''}`;
                     const oldMore = document.getElementById('duplicates-load-more');
                     if (oldMore) oldMore.remove();
                     if (offset === 0) {
-                        content.innerHTML = `<div id="duplicates-scroll-area" style="flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;gap:0.75rem;">${groupsHtml}</div><div id="duplicate-global-actions" style="flex:0 0 auto;display:flex;justify-content:flex-end;align-items:center;gap:0.75rem;padding:0.75rem 0;border-top:1px solid rgba(255,255,255,0.08);color:#a1a1aa;font-size:0.7rem;"><span id="duplicate-selected-count">0 seleccionados</span><button onclick="duplicateToggleVisible(true)" style="padding:0.5rem 0.75rem;border-radius:0.5rem;font-size:0.6875rem;font-weight:700;background:rgba(251,191,36,0.1);color:#fcd34d;border:1px solid rgba(251,191,36,0.25);cursor:pointer;"><i class="fa-solid fa-check-double" style="margin-right:0.35rem;"></i>Seleccionar coincidencias fuertes</button><button onclick="duplicateToggleVisible(false)" style="padding:0.5rem 0.75rem;border-radius:0.5rem;font-size:0.6875rem;font-weight:700;background:rgba(255,255,255,0.05);color:#d4d4d8;border:1px solid rgba(255,255,255,0.1);cursor:pointer;">Limpiar selección</button><button onclick="duplicateBulkDelete()" style="padding:0.5rem 0.875rem;border-radius:0.5rem;font-size:0.6875rem;font-weight:700;background:rgba(239,68,68,0.12);color:#fca5a5;border:1px solid rgba(239,68,68,0.3);cursor:pointer;"><i class="fa-solid fa-trash-can" style="margin-right:0.35rem;"></i>Borrar seleccionados</button></div>`;
+                        content.innerHTML = `<div id="duplicates-scroll-area" style="flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;gap:0.75rem;">${groupsHtml}</div><div id="duplicate-global-actions" style="flex:0 0 auto;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:0.75rem;padding:0.75rem 0;border-top:1px solid rgba(255,255,255,0.08);color:#a1a1aa;font-size:0.7rem;"><span id="duplicate-selected-count">0 seleccionados</span><button onclick="duplicateToggleVisible(true)" style="padding:0.5rem 0.75rem;border-radius:0.5rem;font-size:0.6875rem;font-weight:700;background:rgba(251,191,36,0.1);color:#fcd34d;border:1px solid rgba(251,191,36,0.25);cursor:pointer;"><i class="fa-solid fa-check-double" style="margin-right:0.35rem;"></i>Seleccionar copias idénticas</button><button onclick="duplicateToggleVisible(false)" style="padding:0.5rem 0.75rem;border-radius:0.5rem;font-size:0.6875rem;font-weight:700;background:rgba(255,255,255,0.05);color:#d4d4d8;border:1px solid rgba(255,255,255,0.1);cursor:pointer;">Limpiar selección</button><button onclick="duplicateBulkDelete()" style="padding:0.5rem 0.875rem;border-radius:0.5rem;font-size:0.6875rem;font-weight:700;background:rgba(239,68,68,0.12);color:#fca5a5;border:1px solid rgba(239,68,68,0.3);cursor:pointer;"><i class="fa-solid fa-trash-can" style="margin-right:0.35rem;"></i>Enviar a la Papelera</button></div>`;
                     } else {
                         document.getElementById('duplicates-scroll-area')?.insertAdjacentHTML('beforeend', groupsHtml);
                     }
@@ -2002,7 +2111,20 @@ function showDuplicatesPanel() {
                         const scan = result.status || {};
                         if (status) status.textContent = scan.active ? `Analizando biblioteca... ${scan.percent || 0}%` : (scan.error ? `Error: ${scan.error}` : 'Análisis terminado.');
                         if (scan.active) setTimeout(poll, 1200);
-                        else { await loadDuplicateCandidates(); if (!scan.error) cargarLib(); }
+                        else {
+                            await loadDuplicateCandidates();
+                            const box = document.getElementById('duplicates-panel-result');
+                            if (box) {
+                                const lines = [];
+                                if (scan.error) lines.push(`No se terminó el análisis: ${scan.error}`);
+                                if (scan.unreadable) lines.push(`${scan.unreadable} archivo(s) no se pudieron leer y no se compararon.`);
+                                if (scan.missing) lines.push(`${scan.missing} archivo(s) de la biblioteca ya no están en el disco.`);
+                                box.classList.toggle('hidden', !lines.length);
+                                box.innerHTML = lines.concat(scan.problems || []).map((line, i) =>
+                                    `<div style="overflow-wrap:anywhere;color:${i < lines.length ? '#fcd34d' : '#a1a1aa'};">${escapeHtml(line)}</div>`).join('');
+                            }
+                            if (!scan.error) cargarLib();
+                        }
                     };
                     poll();
                 } catch (error) {
@@ -2011,29 +2133,30 @@ function showDuplicatesPanel() {
             }
 
             /**
-             * `duplicateAction(action, mediaId, button)`
-             * Ejecuta una acción (eliminar o conservar) sobre un archivo duplicado individual.
+             * `duplicateAction(action, mediaId)`
+             * Envía a la Papelera, oculta o restaura un archivo del panel.
              */
-            async function duplicateAction(action, mediaId, button) {
-                const path = button?.dataset?.path || '';
+            async function duplicateAction(action, mediaId) {
                 if (action === 'delete') {
-                    if (!confirm('¿Eliminar definitivamente este archivo? Esta acción no se puede deshacer.')) return;
-                    await borrar(path, { confirmed: true });
-                    setTimeout(loadDuplicateCandidates, 350);
+                    const entry = duplicateSelectedItems.get(String(mediaId));
+                    const group = entry && duplicateGroups[entry.index];
+                    const keeper = group?.items.find(item => item.id === group.keep_id);
+                    if (!keeper) return;
+                    const isExact = group.kind === 'exact';
+                    const warning = isExact ? '' : 'Estos dos archivos NO son idénticos. Escúchalos antes si tienes dudas.\n\n';
+                    if (!confirm(`${warning}Se enviará a la Papelera:\n${entry.item.path}\n\nSe conserva:\n${keeper.path}`)) return;
+                    if (!ensureAdmin()) return;
+                    await duplicateDelete([{ keep_id: keeper.id, delete_ids: [mediaId] }], !isExact);
                     return;
                 }
-                if (action === 'keep') {
-                    await fetch('/api/duplicates/decision', {
-                        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ media_id: mediaId, decision: 'keep' })
-                    });
-                } else {
-                    if (!ensureAdmin()) return;
-                    await fetch('/api/duplicates/hide', {
-                        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ media_id: mediaId, hidden: action === 'hide' })
-                    });
-                }
-await loadDuplicateCandidates();
-                if (action !== 'keep') cargarLib();
+                if (!ensureAdmin()) return;
+                const res = await fetch('/api/duplicates/hide', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ media_id: mediaId, hidden: action === 'hide' })
+                });
+                const d = await res.json().catch(() => ({}));
+                if (!d.ok) { clearPinIfInvalid(d.error); showToast(d.error || 'No se pudo cambiar', 'error'); return; }
+                await loadDuplicateCandidates();
+                cargarLib();
             }
 
             /**
@@ -2042,7 +2165,7 @@ await loadDuplicateCandidates();
              */
             function duplicateToggleVisible(checked) {
                 const selector = checked
-                    ? '.duplicate-group[data-duplicate-category="exact"] .dup-check'
+                    ? '.duplicate-group[data-duplicate-category="exact"] .dup-check:not(:disabled)'
                     : '.duplicate-group .dup-check';
                 document.querySelectorAll(selector).forEach(cb => {
                     cb.checked = checked;
@@ -2069,29 +2192,24 @@ await loadDuplicateCandidates();
 
             /**
              * `duplicateBulkDelete()`
-             * Elimina en lote todos los archivos duplicados marcados por el usuario.
+             * Envía a la Papelera las copias idénticas marcadas por el usuario.
              */
             async function duplicateBulkDelete() {
                 if (!duplicateSelectedIds.size) { showToast('Selecciona al menos un duplicado', 'error'); return; }
-                if (!confirm(`¿Eliminar definitivamente ${duplicateSelectedIds.size} archivo(s)? Esta acción no se puede deshacer.`)) return;
+                const byGroup = new Map();
+                for (const id of duplicateSelectedIds) {
+                    const entry = duplicateSelectedItems.get(id);
+                    const group = entry && duplicateGroups[entry.index];
+                    if (!group || group.kind !== 'exact' || entry.item.id === group.keep_id) continue;
+                    if (!byGroup.has(entry.index)) byGroup.set(entry.index, { keep_id: group.keep_id, delete_ids: [] });
+                    byGroup.get(entry.index).delete_ids.push(entry.item.id);
+                }
+                const groups = Array.from(byGroup.values());
+                const total = groups.reduce((sum, group) => sum + group.delete_ids.length, 0);
+                if (!total) { showToast('No hay copias idénticas seleccionadas', 'error'); return; }
+                if (!confirm(`¿Enviar ${total} archivo(s) a la Papelera? Antes de borrar cada uno, Kraken comprueba que la copia que se conserva es idéntica.`)) return;
                 if (!ensureAdmin()) return;
-                let failed = false;
-                for (const id of Array.from(duplicateSelectedIds)) {
-                    const item = duplicateSelectedItems.get(String(id));
-                    if (!item) continue;
-                    const res = await fetch('/borrar', {
-                        method: 'POST', headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ file: item.path })
-                    });
-                    const d = await res.json().catch(() => ({}));
-                    if (d.error) { clearPinIfInvalid(d.error); showToast(d.error, 'error'); failed = true; break; }
-                }
-                if (!failed) {
-                    duplicateSelectedIds.clear();
-                    duplicateSelectedItems.clear();
-                    cargarLib();
-                    await loadDuplicateCandidates();
-                }
+                await duplicateDelete(groups);
             }
 
             window._rescanPollState = window._rescanPollState || {

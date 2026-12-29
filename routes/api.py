@@ -41,7 +41,9 @@ from services.database import (
     delete_user_from_vault, clear_invites_in_vault, _load_users_vault,
     record_user_activity
 )
+from services import duplicates as duplicates_mod
 from services.duplicates import get_scan_status, start_scan
+from services.trash import TrashError, move_to_trash
 from services.subtitles import normalize_srt
 import traceback
 
@@ -1142,10 +1144,14 @@ def delete_folder_batch():
     except ValueError:
         return jsonify({'error': 'Ruta invÃ¡lida'}), 400
     
+    if Path(folder_abs_path) == Path(config.DOWNLOAD_FOLDER).resolve():
+        return jsonify({'error': 'No se puede borrar la biblioteca completa'}), 400
+
     if os.path.exists(folder_abs_path) and os.path.isdir(folder_abs_path):
         try:
-            # ðŸ—‘ï¸ ELIMINACIÃ“N RECURSIVA (Borra carpeta y todo lo de adentro)
-            shutil.rmtree(folder_abs_path)
+            # A la Papelera, con todo lo de adentro; si falla no se toca la biblioteca
+            with duplicates_mod.DELETE_LOCK:
+                move_to_trash(folder_abs_path)
             norm_folder = str(folder_rel_path).strip().replace('\\', '/').strip('/')
             try:
                 conn = get_db()
@@ -2177,6 +2183,7 @@ def borrar_masivo():
         return admin_err
     deleted_count = 0
     deleted_paths = []
+    failed = []
 
     conn = None
     try:
@@ -2190,10 +2197,19 @@ def borrar_masivo():
             try:
                 full_path = str(validar_path(norm_rel, base=base_root))
             except ValueError:
+                failed.append({'path': norm_rel, 'error': 'Ruta inválida'})
                 continue
             base = os.path.splitext(os.path.basename(norm_rel))[0]
-            if os.path.exists(full_path):
-                os.remove(full_path); deleted_count += 1
+            if not os.path.isfile(full_path):
+                failed.append({'path': norm_rel, 'error': 'Ya no está en el disco'})
+            else:
+                try:
+                    with duplicates_mod.DELETE_LOCK:
+                        move_to_trash(full_path)
+                except TrashError as exc:
+                    failed.append({'path': norm_rel, 'error': str(exc)})
+                    continue
+                deleted_count += 1
                 deleted_paths.append(norm_rel)
                 if _flat_thumb_belongs_to(norm_rel, conn):
                     for ext in ['.jpg', '.webp', '.png']:
@@ -2218,8 +2234,8 @@ def borrar_masivo():
                     c.execute("DELETE FROM user_favorites WHERE media_path = ?", (norm_rel,))
                 except Exception:
                     pass
+                conn.commit()  # uno a uno: si algo se corta, la biblioteca coincide con el disco
 
-        conn.commit()
     finally:
         if conn:
             conn.close()
@@ -2232,7 +2248,7 @@ def borrar_masivo():
     except Exception:
         pass
 
-    return jsonify({"ok": True, "count": deleted_count})
+    return jsonify({"ok": True, "count": deleted_count, "failed": failed})
 
 @api_bp.route('/mover_archivo', methods=['POST'])
 def mover_archivo():
@@ -2779,6 +2795,20 @@ def _flat_thumb_belongs_to(rel_path, conn=None):
     finally:
         if own and conn:
             conn.close()
+
+
+def _remove_flat_thumbs(rel_path, conn=None):
+    """Borra la miniatura suelta <nombre>.jpg de un archivo, salvo que la use otro con el mismo nombre."""
+    if not _flat_thumb_belongs_to(rel_path, conn):
+        return
+    base = os.path.splitext(os.path.basename(str(rel_path or '').replace('\\', '/')))[0]
+    for ext in ('.jpg', '.webp', '.png'):
+        try:
+            thumb = validar_path(base + ext, Path(THUMBNAILS_FOLDER).resolve())
+            if thumb.is_file():
+                thumb.unlink()
+        except (OSError, ValueError) as exc:
+            print('No se pudo quitar la miniatura:', exc)
 
 
 def _poster_for_folder_name(folder_name):
@@ -4607,43 +4637,105 @@ def duplicates_api():
     conn = get_db()
     rows = conn.execute('''
         SELECT d.group_key, d.kind, d.confidence, d.reason, d.decision,
-               m.id, m.rel_path, m.filename, m.title, m.artist, m.album,
-               m.duration_sec, m.size_bytes, m.media_type, m.is_hidden
+               m.id, m.rel_path, m.filename, m.title, m.artist, m.album, m.genre,
+               m.duration_sec, m.size_bytes, m.media_type, m.is_hidden,
+               m.audio_codec, m.bit_rate
         FROM duplicate_candidates d
         JOIN media m ON m.id = d.media_id
-        WHERE d.decision IS NULL
+        WHERE d.decision IS NULL OR d.decision != 'dismiss'
         ORDER BY d.kind, d.group_key, m.artist, m.title
     ''').fetchall()
     conn.close()
 
     groups = {}
     for row in rows:
-        group = groups.setdefault(row['group_key'], {
-            'key': row['group_key'],
-            'kind': row['kind'],
-            'confidence': row['confidence'],
-            'reason': row['reason'],
-            'items': []
+        groups.setdefault(row['group_key'], []).append(row)
+    # Un grupo con una sola copia, o ya decidido entero, no tiene nada que revisar
+    all_groups = [g for g in groups.values() if len(g) > 1 and any(row['decision'] is None for row in g)]
+    result = []
+    for rows in all_groups[offset:offset + limit]:
+        ranked = []
+        for row in rows:
+            info = duplicates_mod.quality_info(row)
+            ranked.append((duplicates_mod.keeper_rank(row, info, row['decision'] == 'keep'), row, info))
+        ranked.sort(key=lambda entry: entry[0])
+        result.append({
+            'key': rows[0]['group_key'],
+            'kind': rows[0]['kind'],
+            'confidence': rows[0]['confidence'],
+            'reason': rows[0]['reason'],
+            'keep_id': ranked[0][1]['id'],
+            'items': [{
+                'id': row['id'],
+                'path': row['rel_path'],
+                'filename': row['filename'],
+                'title': row['title'],
+                'artist': row['artist'],
+                'album': row['album'],
+                'duration_sec': row['duration_sec'],
+                'size_bytes': info['real_size'] if info['exists'] else row['size_bytes'],
+                'type': row['media_type'],
+                'is_hidden': bool(row['is_hidden']),
+                'kept': row['decision'] == 'keep',
+                'exists': info['exists'],
+                'format': info['format'],
+                'lossless': info['lossless'],
+                'bitrate_kbps': info['bitrate_kbps'],
+            } for _, row, info in ranked],
         })
-        group['items'].append({
-            'id': row['id'],
-            'path': row['rel_path'],
-            'filename': row['filename'],
-            'title': row['title'],
-            'artist': row['artist'],
-            'album': row['album'],
-            'duration_sec': row['duration_sec'],
-            'size_bytes': row['size_bytes'],
-            'type': row['media_type'],
-            'is_hidden': bool(row['is_hidden']),
-        })
-    all_groups = list(groups.values())
-    result = all_groups[offset:offset + limit]
     return jsonify({'ok': True, 'groups': result,
                     'group_count': len(all_groups),
-                    'item_count': sum(len(group['items']) for group in all_groups),
+                    'item_count': sum(len(group) for group in all_groups),
                     'offset': offset,
                     'has_more': offset + len(result) < len(all_groups)})
+
+
+def _after_duplicate_deleted(conn, old, new):
+    """Lo que no vive en la base: carátula suelta, calificaciones y registro de descargas pasan a la copia conservada."""
+    old_rel = str(old['rel_path']).replace('\\', '/').strip('/')
+    new_rel = str(new['rel_path']).replace('\\', '/').strip('/')
+    _remove_flat_thumbs(old_rel, conn)
+    ratings = load_json(RATINGS_FILE)
+    if old_rel in ratings:
+        value = ratings.pop(old_rel)
+        ratings.setdefault(new_rel, value)
+        save_json(RATINGS_FILE, ratings)
+    old_name, new_name = os.path.basename(old_rel), os.path.basename(new_rel)
+    with _HISTORY_LOCK:
+        history = load_json(HISTORY_FILE)
+        changed = False
+        for entry in history.values():
+            if not isinstance(entry, dict) or 'folder' not in entry:
+                continue
+            folder = str(entry.get('folder') or '').replace('\\', '/').strip('/')
+            if (f"{folder}/{entry.get('filename')}" if folder else entry.get('filename')) == old_rel:
+                entry['filename'], entry['folder'] = new_name, os.path.dirname(new_rel)
+                changed = True
+        if changed:
+            save_json(HISTORY_FILE, history)
+
+
+@api_bp.route('/api/duplicates/delete', methods=['POST'])
+def duplicates_delete_api():
+    """Envía copias a la Papelera; el servidor comprueba cada una justo antes (ver services/duplicates.py)."""
+    data = request.get_json(silent=True) or {}
+    admin_err = _admin_error(data)
+    if admin_err:
+        return admin_err
+    try:
+        groups = data.get('groups')
+        if not isinstance(groups, list) or not groups:
+            raise ValueError('No hay archivos seleccionados')
+        results = duplicates_mod.delete_duplicates(
+            groups, allow_different=data.get('allow_different') is True, on_deleted=_after_duplicate_deleted)
+    except (ValueError, TypeError, KeyError, AttributeError) as exc:
+        return jsonify({'ok': False, 'error': str(exc) or 'Selección inválida'}), 400
+    deleted = sum(1 for item in results if item['ok'])
+    if deleted:
+        import services.library
+        services.library.BIB_CACHE = None
+        _clear_library_caches()
+    return jsonify({'ok': True, 'deleted': deleted, 'results': results})
 
 
 @api_bp.route('/api/duplicates/decision', methods=['POST'])
@@ -4657,8 +4749,9 @@ def duplicate_decision_api():
     if not media_id or decision not in ('keep', 'dismiss'):
         return jsonify({'error': 'Decision invalida'}), 400
     conn = get_db()
-    conn.execute("UPDATE duplicate_candidates SET decision = ? WHERE media_id = ?",
-                 (decision, media_id))
+    group_key = data.get('group_key')
+    conn.execute("UPDATE duplicate_candidates SET decision = ? WHERE media_id = ? AND (? IS NULL OR group_key = ?)",
+                 (decision, media_id, group_key, group_key))
     conn.commit()
     conn.close()
     return jsonify({'ok': True})
@@ -5776,21 +5869,16 @@ def borrar():
         # ðŸ” Ruta segura del archivo principal
         path = validar_path(rel_path)
 
-        base = os.path.splitext(os.path.basename(rel_path))[0]
-        
-        # 1. Borrar archivo fÃ­sico (MP3/Video)
-        if path.exists():
-            path.unlink()
-        
-        # 2. Borrar miniaturas (tambiÃ©n protegidas)
-        for ext in ['.jpg', '.webp', '.png']:
-            thumb_rel = os.path.join(os.path.dirname(rel_path), base + ext)
-            try:
-                thumb = validar_path(thumb_rel, Path(THUMBNAILS_FOLDER).resolve())
-                if thumb.exists():
-                    thumb.unlink()
-            except Exception as e:
-             print("Error en Borrar", e)
+        # 1. Enviar a la Papelera (MP3/Video). Si falla no se toca nada más: ni la biblioteca ni las playlists
+        with duplicates_mod.DELETE_LOCK:
+            if path.exists():
+                try:
+                    move_to_trash(path)
+                except TrashError as exc:
+                    return jsonify({'ok': False, 'error': str(exc)}), 500
+
+        # 2. Borrar la miniatura, si no la usa otro archivo con el mismo nombre
+        _remove_flat_thumbs(rel_path)
 
         # 3. Borrar de Ratings y Historial
         r = load_json(RATINGS_FILE)

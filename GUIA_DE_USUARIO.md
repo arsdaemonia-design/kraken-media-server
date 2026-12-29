@@ -1,4 +1,4 @@
-# Kraken Media Server: guía de usuario (`v5.0.2.44.29`)
+# Kraken Media Server: guía de usuario (`v5.0.2.44.30`)
 
 Esta guía explica cómo instalar Kraken, configurarlo y usar cada función. No necesitas saber programar.
 
@@ -18,13 +18,13 @@ Esta guía explica cómo instalar Kraken, configurarlo y usar cada función. No 
 - **Un disco con tus archivos:** interno, USB, SSD o de red.
 - **Espacio libre en el disco interno:** al menos 5 GB. Kraken lo usa de forma temporal cuando tiene que convertir un video.
 
-La versión `5.0.2.44.29` tiene instalador para Mac con Apple Silicon. En Windows se usa desde los scripts del proyecto o generando el `.exe` en ese equipo.
+La versión `5.0.2.44.30` tiene instalador para Mac con Apple Silicon. En Windows se usa desde los scripts del proyecto o generando el `.exe` en ese equipo.
 
 ## 1.2 Instalar el servidor
 
 ### En Mac
 1. Cierra Kraken si ya estaba abierto.
-2. Abre `Kraken_Media_Server_macOS_Apple-Silicon_v5.0.2.44.29.dmg` y arrastra **Kraken Media Server** a **Aplicaciones**. Si te pregunta, reemplaza la anterior: tus usuarios y ajustes no se borran.
+2. Abre `Kraken_Media_Server_macOS_Apple-Silicon_v5.0.2.44.30.dmg` y arrastra **Kraken Media Server** a **Aplicaciones**. Si te pregunta, reemplaza la anterior: tus usuarios y ajustes no se borran.
 3. Ábrela desde Aplicaciones, no desde el `.dmg`.
 4. Si macOS la bloquea la primera vez: **Ajustes del Sistema → Privacidad y seguridad → Abrir de todos modos**.
 

@@ -10,6 +10,11 @@ Kraken es un servidor multimedia local con modo online/offline. Permite:
 - Acceso via LAN o Cloudflare tunnel
 
 ## Versión Actual
+- **v5.0.2.44.30** (2026-12-29)
+  - Lo que se borra de la biblioteca va a la Papelera: una canción, varias o una carpeta. Si no se puede, el archivo se queda y se explica por qué.
+  - Duplicados: en lote solo se seleccionan copias idénticas, y el servidor las compara de nuevo justo antes de borrar.
+  - Duplicados: se sugiere conservar la copia de mejor calidad, se puede cambiar, y sus playlists, favoritos e historial pasan a ella.
+  - Duplicados: se respetan títulos como "7 Years" o "Live Forever" y los escritos en japonés, coreano o cirílico, y las sugerencias descartadas no vuelven.
 - **v5.0.2.44.29** (2026-12-29)
   - Corregir portadas: busca la oficial de una canción, de varias o de toda la biblioteca, enseña antes y después, y se puede deshacer.
   - Las portadas de Deezer e iTunes solo se aceptan si coinciden el artista y el título, y se guardan a mayor tamaño (hasta 1080 px).
