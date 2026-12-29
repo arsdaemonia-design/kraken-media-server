@@ -49,7 +49,7 @@ Kraken es un servidor multimedia local con modo online/offline. Permite:
   - Catálogo completo de las TVs en una sola petición, pantallas de carga y botón Volver en el reproductor web.
   - Las órdenes del control remoto funcionan en Roku.
 - **v5.0.2.44.18 a .20** (2026-12-25 y 26)
-  - Rediseño de Android TV y Roku, y revisión de los reproductores, HLS, música y mixes. Detalle en `SESION_REDISENO_TV_Y_REPRODUCTORES_v5.0.2.44.19.md`.
+  - Rediseño de Android TV y Roku, y revisión de los reproductores, HLS, música y mixes.
 - **v5.0.2.44.17** (2026-12-25)
   - Calidad de video y ahorro de datos en música, enlaces para compartir video y Salas de Cine para amigos sin cuenta.
 - **v5.0.2.37** (2026-11-28)

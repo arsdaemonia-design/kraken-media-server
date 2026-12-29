@@ -46,7 +46,6 @@ assets/kraken.icns
 
 # Entornos y compilación local
 .venv/
-.claude/
 KrakenTV/.gradle/
 KrakenTV/.idea/
 KrakenTV/.kotlin/
@@ -58,3 +57,26 @@ KrakenTV/local.properties
 
 # Listas exportadas de la biblioteca: son datos personales
 /export_*.json
+
+# Documentos de desarrollo: solo se publican los de esta lista
+*.md
+!/README.md
+!/GUIA_DE_USUARIO.md
+!/Cambios.md
+!/KrakenTV/README.md
+!/KrakenTV/IMAGENES_Y_CACHE.md
+!/sitio-web/README.md
+/Readme.txt
+/para_redescargar.txt
+/rutas_viejas.txt
+
+# Notas, propuestas y herramientas locales
+/.skills/
+/*hallazgos/
+/Tagmanager/
+/auditar.py
+/exportar_db_a_json.py
+/Kraken.spec
+/kraken_installer_safe.iss
+/assets/poemario.jpg
+/assets/Krakenicon.png

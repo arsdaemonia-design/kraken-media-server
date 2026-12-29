@@ -280,7 +280,7 @@ jobs:
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
           $name = "Kraken_Media_Server_Windows_v$env:VERSION"
-          & $iscc "/F$name" kraken_installer.iss
+          & $iscc "/DMyAppVersion=$env:VERSION" "/F$name" kraken_installer.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $h = (Get-FileHash "dist\$name.exe" -Algorithm SHA256).Hash.ToLower()
           "$h  $name.exe`n" | Set-Content -NoNewline -Encoding ascii "dist\$name.exe.sha256"

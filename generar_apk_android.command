@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 
-export JAVA_HOME="${JAVA_HOME:-/Users/ederzu/Android/jdk17/Contents/Home}"
+export JAVA_HOME="${JAVA_HOME:-$HOME/Android/jdk17/Contents/Home}"
 export PATH="$JAVA_HOME/bin:$PATH"
 
 echo "========================================================"

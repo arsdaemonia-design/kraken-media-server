@@ -11,7 +11,7 @@ Kraken es un servidor de medios para tu casa. Organiza tu **música, películas,
 | Parte | Versión | Archivo |
 | :--- | :--- | :--- |
 | Servidor, web y app de Mac (Apple Silicon) | `5.0.2.44.26` | `Kraken_Media_Server_macOS_Apple-Silicon_v5.0.2.44.26.dmg` |
-| Android TV y Google TV | `5.0.2.44.24` | `KrakenTV.apk` (`KrakenMS.apk` es la misma app) |
+| Android TV y Google TV | `5.0.2.44.24` | `KrakenTV.apk` |
 | Teléfono Android | `5.0.2.44.24` | `KrakenMobile.apk` |
 | Roku | `5.0.50` | `KrakenRoku.zip` |
 | Windows | Se genera en un PC con Windows | `generar_exe_windows.bat` |
@@ -33,6 +33,8 @@ La Mac o el PC es el servidor de todo lo demás: actualízalo primero.
 11. [Compilar y probar](#11-compilar-y-probar)
 12. [Límites conocidos](#12-límites-conocidos)
 13. [Más documentación](#13-más-documentación)
+14. [Publicar una versión](#14-publicar-una-versión)
+15. [Apoya el proyecto](#15-apoya-el-proyecto)
 
 ---
 
@@ -111,7 +113,7 @@ La Mac o el PC es el servidor de todo lo demás: actualízalo primero.
 - Opción para mantener despiertos el equipo y el disco externo.
 - Pantallas de carga que explican qué está pasando.
 
-El detalle por versión está en [Cambios.md](Cambios.md) y en los documentos de la [sección 13](#13-más-documentación).
+El detalle por versión está en [Cambios.md](Cambios.md).
 
 ## 3. Instalación rápida
 
@@ -280,12 +282,23 @@ En iPhone se usa la web, con **Agregar a pantalla de inicio**.
 
 - **[Guía de usuario](GUIA_DE_USUARIO.md)**
 - [Registro de cambios](Cambios.md)
-- [Colecciones, PIN, dispositivos y control remoto (v5.0.2.44.22 y .23)](SESION_COLECCIONES_PIN_Y_DISPOSITIVOS_v5.0.2.44.22.md)
-- [Rediseño de las TVs y revisión de reproductores (v5.0.2.44.19)](SESION_REDISENO_TV_Y_REPRODUCTORES_v5.0.2.44.19.md)
-- [Plan de estabilidad y rendimiento](PLAN_ESTABILIDAD_Y_RENDIMIENTO_2026-12-26.md)
-- [Video, Sinapsis y cómo compilar el APK en Windows (v5.0.2.29)](ACTUALIZACION_VIDEO_UX_SINAPSIS_v5.0.2.29.md)
-- [Auditoría técnica (v5.0.2.28)](AUDITORIA_COMPLETA_v5.0.2.28.md)
-- [Historial técnico y arquitectura](HISTORIAL_TECNICO.md)
-- [Documentación de la v5.0.1 y v5.0.2](version5.md)
-- [Hoja de ruta de las TVs (v4.99)](SESION_v4.99_ROADMAP_TV.md)
-- [Notas de la v4.99](RELEASE_NOTES_v4.99.md)
+- [Android TV y teléfono](KrakenTV/README.md)
+- [Página de Kraken](https://arsdaemonia-design.github.io/kraken-media-server/)
+
+## 14. Publicar una versión
+
+Al subir una etiqueta, GitHub Actions compila Mac (Apple Silicon e Intel), Windows, Android y Roku, y publica todo en [Releases](https://github.com/arsdaemonia-design/kraken-media-server/releases). La etiqueta debe coincidir con `OFFLINE_VERSION`:
+
+```bash
+git tag v5.0.2.44.26
+```
+
+```bash
+git push origin v5.0.2.44.26
+```
+
+Los APK solo se adjuntan si el repositorio tiene el secreto `ANDROID_KEYSTORE_BASE64`: la firma de los APK anteriores, en base64. Con otra firma, Android no deja actualizar encima.
+
+## 15. Apoya el proyecto
+
+Si Kraken te sirve, puedes [invitarme un café en Ko-fi](https://ko-fi.com/I8J82DBPFP).

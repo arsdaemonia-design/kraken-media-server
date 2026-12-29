@@ -418,7 +418,7 @@ En Música, pulsa **Fiesta** y muestra el QR. Tus invitados entran sin cuenta, p
 
 ## 2.12 Android TV y Google TV
 
-**Instalar:** usa `KrakenTV.apk` (`KrakenMS.apk` es la misma app). Con la depuración activada en la TV:
+**Instalar:** usa `KrakenTV.apk`. Con la depuración activada en la TV:
 
 ```bash
 adb install -r -d KrakenTV.apk
